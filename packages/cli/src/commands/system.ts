@@ -1,4 +1,5 @@
 import type { RegistrationContext } from "./shared.js";
+import { bindProtocolCommand } from "./shared.js";
 import { executeRemoteCommand } from "../exec.js";
 
 export function registerSystem({ program, dependencies }: RegistrationContext) {
@@ -7,7 +8,7 @@ export function registerSystem({ program, dependencies }: RegistrationContext) {
     "after",
     "\nResult key (--json): .result.pong + .result.bridge (ping); .result.foundry.* / .result.system.* / .result.world.* / .result.module.* / .result.modules[] / .result.bridge.* / .result.limits.* / .result.commands[] (info)."
   );
-  system.command("ping").action(async function ping() {
+  bindProtocolCommand(system.command("ping"), "system.ping").action(async function ping() {
     await executeRemoteCommand({
       commandName: "system.ping",
       params: {},
@@ -15,7 +16,7 @@ export function registerSystem({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  system.command("info").action(async function info() {
+  bindProtocolCommand(system.command("info"), "system.info").action(async function info() {
     await executeRemoteCommand({
       commandName: "system.info",
       params: {},
@@ -23,17 +24,12 @@ export function registerSystem({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  system
-    .command("reload")
-    .description(
-      "Reload the GM browser page. The bridge drops and reconnects on its own; pair it with a setting whose row reports requiresReload"
-    )
-    .action(async function reload() {
-      await executeRemoteCommand({
-        commandName: "system.reload",
-        params: {},
-        command: this,
-        dependencies
-      });
+  bindProtocolCommand(system.command("reload"), "system.reload").action(async function reload() {
+    await executeRemoteCommand({
+      commandName: "system.reload",
+      params: {},
+      command: this,
+      dependencies
     });
+  });
 }

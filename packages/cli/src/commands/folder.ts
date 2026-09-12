@@ -12,7 +12,8 @@ import {
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 
 export function registerFolder({ program, dependencies }: RegistrationContext) {
@@ -23,9 +24,10 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
   );
   addNameFilterOption(
     addPaginationOptions(
-      folder
-        .command("list")
-        .option("--type <type>", "Filter by document type (e.g. Actor, Item, Scene, JournalEntry)")
+      bindProtocolCommand(folder.command("list"), "folder.list").option(
+        "--type <type>",
+        "Filter by document type (e.g. Actor, Item, Scene, JournalEntry)"
+      )
     )
   ).action(async function listFolders(options: {
     type?: string;
@@ -44,8 +46,7 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  folder
-    .command("get")
+  bindProtocolCommand(folder.command("get"), "folder.get")
     .requiredOption("--folder-id <folderId>", "Folder id")
     .action(async function getFolderCommand(options: { folderId: string }) {
       await executeRemoteCommand({
@@ -56,7 +57,7 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
       });
     });
   addFolderFieldOptions(
-    addIdempotencyKeyOption(folder.command("create"))
+    addIdempotencyKeyOption(bindProtocolCommand(folder.command("create"), "folder.create"))
       .requiredOption("--name <name>", "Folder name")
       .requiredOption("--type <type>", "Document type the folder holds (e.g. Actor)"),
     "create"
@@ -77,8 +78,7 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
       });
     });
   addFolderFieldOptions(
-    folder
-      .command("update")
+    bindProtocolCommand(folder.command("update"), "folder.update")
       .requiredOption("--folder-id <folderId>", "Folder id")
       .option("--name <name>", "New folder name"),
     "update"
@@ -98,7 +98,7 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(folder.command("delete"))
+  addIdempotencyKeyOption(bindProtocolCommand(folder.command("delete"), "folder.delete"))
     .requiredOption("--folder-id <folderId>", "Folder id")
     .option(
       "--delete-subfolders",

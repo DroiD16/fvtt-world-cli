@@ -5,7 +5,8 @@ import {
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 
 export function registerCompendium({ program, dependencies }: RegistrationContext) {
@@ -14,19 +15,23 @@ export function registerCompendium({ program, dependencies }: RegistrationContex
     "after",
     "\nResult key (--json): .result.packs[] (list), .result.entries[] (index), .result.document (get — Foundry's raw source object)."
   );
-  addPaginationOptions(compendium.command("list")).action(async function listCompendiums(options: {
-    limit?: number;
-    offset?: number;
-  }) {
-    await executeRemoteCommand({
-      commandName: "compendium.list",
-      params: paginationParams(options),
-      command: this,
-      dependencies
-    });
-  });
+  addPaginationOptions(bindProtocolCommand(compendium.command("list"), "compendium.list")).action(
+    async function listCompendiums(options: { limit?: number; offset?: number }) {
+      await executeRemoteCommand({
+        commandName: "compendium.list",
+        params: paginationParams(options),
+        command: this,
+        dependencies
+      });
+    }
+  );
   addNameFilterOption(
-    addPaginationOptions(compendium.command("index").requiredOption("--pack <pack>", "Compendium pack id"))
+    addPaginationOptions(
+      bindProtocolCommand(compendium.command("index"), "compendium.index").requiredOption(
+        "--pack <pack>",
+        "Compendium pack id"
+      )
+    )
   )
     .option("--exact", "Match the --name filter as a case-insensitive full-string equality (not substring)")
     .option(
@@ -55,8 +60,7 @@ export function registerCompendium({ program, dependencies }: RegistrationContex
         dependencies
       });
     });
-  compendium
-    .command("get")
+  bindProtocolCommand(compendium.command("get"), "compendium.get")
     .requiredOption("--pack <pack>", "Compendium pack id")
     .requiredOption("--entry-id <entryId>", "Compendium entry id")
     .option(

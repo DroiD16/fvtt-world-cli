@@ -1549,7 +1549,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { description: "Add a script-executing behavior to a scene region.", mutation: true }
+    { description: "Add a region behavior that runs a macro when the region fires.", mutation: true }
   ),
   "scene.region.behavior.executable.update": cmd(
     {
@@ -1564,7 +1564,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { description: "Patch a script-executing behavior of a scene region.", mutation: true }
+    { description: "Edit a macro-running region behavior.", mutation: true }
   ),
   "scene.region.behavior.executable.clone": cmd(
     {
@@ -1580,6 +1580,6 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { description: "Duplicate a script-executing behavior of a scene region.", mutation: true }
+    { description: "Duplicate a macro-running region behavior.", mutation: true }
   )
 };

@@ -21,7 +21,8 @@ import {
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 import { write } from "../deps.js";
 
@@ -63,20 +64,17 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
     commandName: "cards.ownership.set",
     noun: "cards"
   });
-  addNameFilterOption(addPaginationOptions(cards.command("list"))).action(async function listCards(options: {
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
-    await executeRemoteCommand({
-      commandName: "cards.list",
-      params: { ...nameFilterParams(options), ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
-  cards
-    .command("get")
+  addNameFilterOption(addPaginationOptions(bindProtocolCommand(cards.command("list"), "cards.list"))).action(
+    async function listCards(options: { name?: string; limit?: number; offset?: number }) {
+      await executeRemoteCommand({
+        commandName: "cards.list",
+        params: { ...nameFilterParams(options), ...paginationParams(options) },
+        command: this,
+        dependencies
+      });
+    }
+  );
+  bindProtocolCommand(cards.command("get"), "cards.get")
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .action(async function getCards(options: { cardsId: string }) {
       await executeRemoteCommand({
@@ -86,8 +84,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  cards
-    .command("get-many")
+  bindProtocolCommand(cards.command("get-many"), "cards.get-many")
     .requiredOption("--ids <list>", "Comma-separated card stack ids (atomic: all must exist)", parseIdList)
     .action(async function getManyCards(options: { ids: string[] }) {
       await executeRemoteCommand({
@@ -98,7 +95,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   addCardsFieldOptions(
-    addIdempotencyKeyOption(cards.command("create"))
+    addIdempotencyKeyOption(bindProtocolCommand(cards.command("create"), "cards.create"))
       .requiredOption("--name <name>", "Card stack name")
       .addOption(
         new Option("--type <type>", "Stack kind (CREATE-ONLY — it cannot be changed later)")
@@ -123,8 +120,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   addCardsFieldOptions(
-    cards
-      .command("update")
+    bindProtocolCommand(cards.command("update"), "cards.update")
       .requiredOption("--cards-id <cardsId>", "Card stack id")
       .option("--name <name>", "New stack name"),
     "update"
@@ -141,10 +137,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   addCardsFieldOptions(
-    addIdempotencyKeyOption(cards.command("clone"))
-      .description(
-        "Copy a card stack. The copied CARDS get NEW ids and arrive drawn=false while keeping their `origin`, so a cloned hand's cards can never be returned to their origin deck — see .result.cardsCopy."
-      )
+    addIdempotencyKeyOption(bindProtocolCommand(cards.command("clone"), "cards.clone"))
       .requiredOption("--cards-id <cardsId>", "Source card stack id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
@@ -160,10 +153,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(cards.command("delete"))
-    .description(
-      "Delete a card stack. Foundry RECALLS it first (Cards#_preDelete), so this also mutates OTHER stacks and posts one unsuppressible chat notification — run with --dry-run to see the full affected set."
-    )
+  addIdempotencyKeyOption(bindProtocolCommand(cards.command("delete"), "cards.delete"))
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .action(async function deleteCards(options: { cardsId: string }) {
       await executeRemoteCommand({
@@ -196,8 +186,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
     " its notification).";
   cards.addHelpText("after", cardsActionHelp);
 
-  addIdempotencyKeyOption(cards.command("shuffle"))
-    .description("Randomize the sort order of every card in a stack (Foundry's Cards#shuffle).")
+  addIdempotencyKeyOption(bindProtocolCommand(cards.command("shuffle"), "cards.shuffle"))
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .option("--no-chat", "Suppress Foundry's chat notification")
     .action(async function shuffleCards(options: {
@@ -217,10 +206,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  addIdempotencyKeyOption(cards.command("reset"))
-    .description(
-      "Recall a stack (Foundry's Cards#recall). A DECK pulls its cards back out of EVERY other stack; a HAND/PILE pushes its cards back to their origin decks. Run with --dry-run to see every affected stack first."
-    )
+  addIdempotencyKeyOption(bindProtocolCommand(cards.command("reset"), "cards.reset"))
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .option("--no-chat", "Suppress Foundry's chat notification")
     .action(async function resetCards(options: { cardsId: string; chat?: boolean; idempotencyKey?: string }) {
@@ -236,14 +222,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  cards
-    .command("deal")
-    .description(
-      "Deal cards FROM --cards-id TO each --to stack (each receives --count). Requires --idempotency-key: a retry deals ANOTHER batch." +
-        " NEVER use this to give dealt cards BACK: `deal` has no return-to-origin branch, so dealing a card into a stack that already holds its id" +
-        " DESTROYS it (Foundry rejects the destination's create while the source-side delete in the same batch lands) — use `cards pass --card-ids`" +
-        " or `cards draw` from the origin stack instead. An UNAVOIDABLE collision is refused with INVALID_PARAMS; an avoidable one is left to Foundry."
-    )
+  bindProtocolCommand(cards.command("deal"), "cards.deal")
     .requiredOption("--cards-id <cardsId>", "SOURCE card stack id (the stack dealt FROM)")
     .requiredOption(
       "--idempotency-key <key>",
@@ -283,11 +262,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  cards
-    .command("draw")
-    .description(
-      "Draw cards INTO --cards-id FROM --from. NOTE THE INVERSION: here --cards-id is the DESTINATION. Requires --idempotency-key."
-    )
+  bindProtocolCommand(cards.command("draw"), "cards.draw")
     .requiredOption("--cards-id <cardsId>", "DESTINATION card stack id (the stack drawn INTO)")
     .requiredOption(
       "--idempotency-key <key>",
@@ -325,11 +300,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  cards
-    .command("pass")
-    .description(
-      "Pass NAMED cards FROM --cards-id TO --to. No --how (you name the cards) and no availability check. Requires --idempotency-key."
-    )
+  bindProtocolCommand(cards.command("pass"), "cards.pass")
     .requiredOption("--cards-id <cardsId>", "SOURCE card stack id (the stack passed FROM)")
     .requiredOption(
       "--idempotency-key <key>",
@@ -392,8 +363,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
   );
   addNameFilterOption(
     addPaginationOptions(
-      card
-        .command("list")
+      bindProtocolCommand(card.command("list"), "cards.card.list")
         // --cards-id is OPTIONAL: omit it to list cards across ALL stacks.
         .option("--cards-id <cardsId>", "Card stack id (omit to list across all card stacks)")
     )
@@ -414,8 +384,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  card
-    .command("get")
+  bindProtocolCommand(card.command("get"), "cards.card.get")
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .requiredOption("--card-id <cardId>", "Card id")
     .action(async function getCard(options: { cardsId: string; cardId: string }) {
@@ -427,7 +396,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   addCardFieldOptions(
-    addIdempotencyKeyOption(card.command("create"))
+    addIdempotencyKeyOption(bindProtocolCommand(card.command("create"), "cards.card.create"))
       .requiredOption("--cards-id <cardsId>", "Card stack id")
       .requiredOption(
         "--name <name>",
@@ -448,8 +417,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   addCardFieldOptions(
-    card
-      .command("update")
+    bindProtocolCommand(card.command("update"), "cards.card.update")
       .requiredOption("--cards-id <cardsId>", "Card stack id")
       .requiredOption("--card-id <cardId>", "Card id")
       .option("--name <name>", "New card name"),
@@ -467,10 +435,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   addCardFieldOptions(
-    addIdempotencyKeyOption(card.command("clone"))
-      .description(
-        "Copy a card inside its stack. The copy gets a NEW id but keeps `drawn` and `origin` verbatim, so a copy of a card dealt in from a deck can never be returned to that deck."
-      )
+    addIdempotencyKeyOption(bindProtocolCommand(card.command("clone"), "cards.card.clone"))
       .requiredOption("--cards-id <cardsId>", "Card stack id")
       .requiredOption("--card-id <cardId>", "Source card id")
       .option("--name <name>", "Name override for the copy"),
@@ -487,8 +452,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  card
-    .command("delete")
+  bindProtocolCommand(card.command("delete"), "cards.card.delete")
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .requiredOption("--card-id <cardId>", "Card id")
     .action(async function deleteCard2(options: { cardsId: string; cardId: string }) {

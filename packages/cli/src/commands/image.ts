@@ -1,4 +1,5 @@
 import type { RegistrationContext } from "./shared.js";
+import { bindProtocolCommand } from "./shared.js";
 import { executeRemoteCommand } from "../exec.js";
 import { parseCsvList } from "../parse.js";
 
@@ -16,9 +17,7 @@ export function registerImage({ program, dependencies }: RegistrationContext) {
       "mutation: nothing is written and nothing can be confirmed afterwards."
     ].join("\n")
   );
-  image
-    .command("show")
-    .description("Pop an image out in other users' browsers")
+  bindProtocolCommand(image.command("show"), "image.show")
     .requiredOption("--src <src>", "Managed data-relative image path or http(s) URL")
     .option("--title <title>", "Window title (default: derived by Foundry from the source)")
     .option(

@@ -17,7 +17,8 @@ import {
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 import { write } from "../deps.js";
 
@@ -42,20 +43,18 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
     commandName: "item.ownership.set",
     noun: "item"
   });
-  addNameFilterOption(addPaginationOptions(item.command("list"))).action(async function listItems(options: {
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
-    await executeRemoteCommand({
-      commandName: "item.list",
-      params: { ...nameFilterParams(options), ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
+  addNameFilterOption(addPaginationOptions(bindProtocolCommand(item.command("list"), "item.list"))).action(
+    async function listItems(options: { name?: string; limit?: number; offset?: number }) {
+      await executeRemoteCommand({
+        commandName: "item.list",
+        params: { ...nameFilterParams(options), ...paginationParams(options) },
+        command: this,
+        dependencies
+      });
+    }
+  );
   addReservedIncludeOption(
-    item.command("get").requiredOption("--item-id <itemId>", "Item id"),
+    bindProtocolCommand(item.command("get"), "item.get").requiredOption("--item-id <itemId>", "Item id"),
     "on this command"
   ).action(async function getItem(options: { itemId: string; include?: string[] }) {
     await executeRemoteCommand({
@@ -69,9 +68,11 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
     });
   });
   addReservedIncludeOption(
-    item
-      .command("get-many")
-      .requiredOption("--ids <list>", "Comma-separated item ids (atomic: all must exist)", parseIdList),
+    bindProtocolCommand(item.command("get-many"), "item.get-many").requiredOption(
+      "--ids <list>",
+      "Comma-separated item ids (atomic: all must exist)",
+      parseIdList
+    ),
     "on this command"
   ).action(async function getManyItems(options: { ids: string[]; include?: string[] }) {
     await executeRemoteCommand({
@@ -86,7 +87,7 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
   });
   addReservedIncludeOption(
     addItemFieldOptions(
-      addIdempotencyKeyOption(item.command("create"))
+      addIdempotencyKeyOption(bindProtocolCommand(item.command("create"), "item.create"))
         .requiredOption("--name <name>", "Item name")
         .requiredOption("--type <type>", "Item type"),
       "create"
@@ -112,8 +113,7 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
   });
   addReservedIncludeOption(
     addItemFieldOptions(
-      item
-        .command("update")
+      bindProtocolCommand(item.command("update"), "item.update")
         .requiredOption("--item-id <itemId>", "Item id")
         .option("--name <name>", "New item name"),
       "update"
@@ -138,7 +138,7 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
     });
   });
   addItemFieldOptions(
-    addIdempotencyKeyOption(item.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(item.command("clone"), "item.clone"))
       .requiredOption("--item-id <itemId>", "Source item id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
@@ -158,8 +158,7 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  item
-    .command("delete")
+  bindProtocolCommand(item.command("delete"), "item.delete")
     .requiredOption("--item-id <itemId>", "Item id")
     .action(async function deleteItem(options: { itemId: string }) {
       await executeRemoteCommand({
@@ -180,7 +179,12 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
 
   registerBatchWriteCommands(itemEffect, { prefix: "item.effect", noun: "effect", scope: "item" });
   addNameFilterOption(
-    addPaginationOptions(itemEffect.command("list").requiredOption("--item-id <itemId>", "Item id"))
+    addPaginationOptions(
+      bindProtocolCommand(itemEffect.command("list"), "item.effect.list").requiredOption(
+        "--item-id <itemId>",
+        "Item id"
+      )
+    )
   ).action(async function listItemEffects(options: {
     itemId: string;
     name?: string;
@@ -194,8 +198,7 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  itemEffect
-    .command("get")
+  bindProtocolCommand(itemEffect.command("get"), "item.effect.get")
     .requiredOption("--item-id <itemId>", "Item id")
     .requiredOption("--effect-id <effectId>", "Effect id")
     .action(async function getItemEffect(options: { itemId: string; effectId: string }) {
@@ -207,7 +210,9 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    addIdempotencyKeyOption(itemEffect.command("create")).requiredOption("--item-id <itemId>", "Item id"),
+    addIdempotencyKeyOption(
+      bindProtocolCommand(itemEffect.command("create"), "item.effect.create")
+    ).requiredOption("--item-id <itemId>", "Item id"),
     "create"
   )
     .option("--data-json <json>", "Effect payload as JSON object (merged last, overrides typed flags)")
@@ -220,8 +225,7 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    itemEffect
-      .command("update")
+    bindProtocolCommand(itemEffect.command("update"), "item.effect.update")
       .requiredOption("--item-id <itemId>", "Item id")
       .requiredOption("--effect-id <effectId>", "Effect id"),
     "update"
@@ -242,7 +246,7 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    addIdempotencyKeyOption(itemEffect.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(itemEffect.command("clone"), "item.effect.clone"))
       .requiredOption("--item-id <itemId>", "Item id")
       .requiredOption("--effect-id <effectId>", "Source effect id"),
     "clone"
@@ -258,8 +262,7 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  itemEffect
-    .command("delete")
+  bindProtocolCommand(itemEffect.command("delete"), "item.effect.delete")
     .requiredOption("--item-id <itemId>", "Item id")
     .requiredOption("--effect-id <effectId>", "Effect id")
     .action(async function deleteItemEffect(options: { itemId: string; effectId: string }) {

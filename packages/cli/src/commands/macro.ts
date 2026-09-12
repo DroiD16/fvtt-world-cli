@@ -18,7 +18,8 @@ import {
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 import { write } from "../deps.js";
 
@@ -35,20 +36,17 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
     commandName: "macro.ownership.set",
     noun: "macro"
   });
-  addNameFilterOption(addPaginationOptions(macro.command("list"))).action(async function listMacros(options: {
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
-    await executeRemoteCommand({
-      commandName: "macro.list",
-      params: { ...nameFilterParams(options), ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
-  macro
-    .command("get")
+  addNameFilterOption(addPaginationOptions(bindProtocolCommand(macro.command("list"), "macro.list"))).action(
+    async function listMacros(options: { name?: string; limit?: number; offset?: number }) {
+      await executeRemoteCommand({
+        commandName: "macro.list",
+        params: { ...nameFilterParams(options), ...paginationParams(options) },
+        command: this,
+        dependencies
+      });
+    }
+  );
+  bindProtocolCommand(macro.command("get"), "macro.get")
     .requiredOption("--macro-id <macroId>", "Macro id")
     .action(async function getMacro(options: { macroId: string }) {
       await executeRemoteCommand({
@@ -58,8 +56,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  macro
-    .command("get-many")
+  bindProtocolCommand(macro.command("get-many"), "macro.get-many")
     .requiredOption("--ids <list>", "Comma-separated macro ids (atomic: all must exist)", parseIdList)
     .action(async function getManyMacros(options: { ids: string[] }) {
       await executeRemoteCommand({
@@ -70,7 +67,10 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
       });
     });
   addMacroFieldOptions(
-    addIdempotencyKeyOption(macro.command("create")).requiredOption("--name <name>", "Macro name"),
+    addIdempotencyKeyOption(bindProtocolCommand(macro.command("create"), "macro.create")).requiredOption(
+      "--name <name>",
+      "Macro name"
+    ),
     "create"
   )
     .option("--data-json <json>", "Extra macro fields (e.g. flags) as a JSON object (merged last)")
@@ -95,8 +95,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
       });
     });
   addMacroFieldOptions(
-    macro
-      .command("update")
+    bindProtocolCommand(macro.command("update"), "macro.update")
       .requiredOption("--macro-id <macroId>", "Macro id")
       .option("--name <name>", "New macro name"),
     "update"
@@ -124,7 +123,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
       });
     });
   addMacroFieldOptions(
-    addIdempotencyKeyOption(macro.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(macro.command("clone"), "macro.clone"))
       .requiredOption("--macro-id <macroId>", "Source macro id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
@@ -148,8 +147,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  macro
-    .command("delete")
+  bindProtocolCommand(macro.command("delete"), "macro.delete")
     .requiredOption("--macro-id <macroId>", "Macro id")
     .action(async function deleteMacro(options: { macroId: string }) {
       await executeRemoteCommand({
@@ -160,9 +158,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  macro
-    .command("execute")
-    .description("Run a macro in the GM client and wait for it to finish")
+  bindProtocolCommand(macro.command("execute"), "macro.execute")
     .requiredOption("--macro-id <macroId>", "Macro id")
     .option("--actor-id <actorId>", "Actor the macro receives as its `actor`/speaker")
     .option("--scene-id <sceneId>", "Scene the token belongs to (required with --token-id)")

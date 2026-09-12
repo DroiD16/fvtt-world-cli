@@ -219,7 +219,7 @@ export const sceneCommands = {
       },
       additionalProperties: false
     },
-    { description: "Make a scene the active scene of the world.", mutation: true }
+    { description: "Make a scene the active one for the whole world.", mutation: true }
   ),
   "scene.pull-users": cmd(
     {
@@ -231,7 +231,7 @@ export const sceneCommands = {
       },
       additionalProperties: false
     },
-    { description: "Move connected users to view a scene.", sideEffect: true }
+    { description: "Pull the views of currently online users to a scene.", sideEffect: true }
   ),
   "scene.ownership.set": cmd(ownershipSetSchema("sceneId", { levelSchema: ownershipLevelSchema }), {
     description: "Set the default and per-user ownership levels of a scene.",

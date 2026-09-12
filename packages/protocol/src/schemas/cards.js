@@ -173,7 +173,11 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { description: "Duplicate a card stack, optionally with field overrides.", mutation: true }
+    {
+      description:
+        "Duplicate a card stack; the copied cards get new ids and arrive undrawn while keeping their origin.",
+      mutation: true
+    }
   ),
   "cards.import-from-compendium": cmd(compendiumImportSchema(cardsPatchSchema), {
     description: "Import a card stack from a compendium pack into the world.",
@@ -190,7 +194,10 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { description: "Delete a card stack.", mutation: true }
+    {
+      description: "Delete a card stack after Foundry recalls its cards to their origin stacks.",
+      mutation: true
+    }
   ),
   "cards.ownership.set": cmd(ownershipSetSchema("cardsId", { levelSchema: ownershipLevelSchema }), {
     description: "Set the default and per-user ownership levels of a card stack.",
@@ -222,7 +229,11 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { description: "Return the cards of a stack to their origin stacks or reset the deck.", mutation: true }
+    {
+      description:
+        "Recall a stack: a deck pulls its cards back from every other stack, a hand or pile returns its cards to their origin deck.",
+      mutation: true
+    }
   ),
   "cards.deal": cmd(
     {
@@ -243,7 +254,7 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { description: "Deal cards from a stack into other stacks.", mutation: true }
+    { description: "Deal a number of cards from a stack into each destination stack.", mutation: true }
   ),
   "cards.draw": cmd(
     {
@@ -260,7 +271,7 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { description: "Draw cards from one stack into another.", mutation: true }
+    { description: "Draw cards from a source stack into the target stack.", mutation: true }
   ),
   "cards.pass": cmd(
     {
@@ -281,7 +292,10 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { description: "Pass selected cards from one stack to another.", mutation: true }
+    {
+      description: "Pass named cards from a stack to a destination stack without an availability check.",
+      mutation: true
+    }
   ),
   "cards.card.list": cmd(
     {
@@ -350,7 +364,7 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { description: "Duplicate a card within its stack.", mutation: true }
+    { description: "Duplicate a card inside its stack, keeping its drawn state and origin.", mutation: true }
   ),
   "cards.card.delete": cmd(
     {

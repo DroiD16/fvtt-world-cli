@@ -27,6 +27,6 @@ const worldSearchSchema = {
 
 export const worldSearchCommands = {
   "world.search": cmd(worldSearchSchema, {
-    description: "Search world documents and optionally compendium indexes by name or full text."
+    description: "Search world and optionally compendium documents through the bridge's text index."
   })
 };

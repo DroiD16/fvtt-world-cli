@@ -20,7 +20,8 @@ import {
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 
 export function registerPlaylist({ program, dependencies }: RegistrationContext) {
@@ -36,18 +37,17 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
     commandName: "playlist.ownership.set",
     noun: "playlist"
   });
-  addNameFilterOption(addPaginationOptions(playlist.command("list"))).action(
-    async function listPlaylists(options: { name?: string; limit?: number; offset?: number }) {
-      await executeRemoteCommand({
-        commandName: "playlist.list",
-        params: { ...nameFilterParams(options), ...paginationParams(options) },
-        command: this,
-        dependencies
-      });
-    }
-  );
-  playlist
-    .command("get")
+  addNameFilterOption(
+    addPaginationOptions(bindProtocolCommand(playlist.command("list"), "playlist.list"))
+  ).action(async function listPlaylists(options: { name?: string; limit?: number; offset?: number }) {
+    await executeRemoteCommand({
+      commandName: "playlist.list",
+      params: { ...nameFilterParams(options), ...paginationParams(options) },
+      command: this,
+      dependencies
+    });
+  });
+  bindProtocolCommand(playlist.command("get"), "playlist.get")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .action(async function getPlaylist(options: { playlistId: string }) {
       await executeRemoteCommand({
@@ -57,8 +57,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
         dependencies
       });
     });
-  playlist
-    .command("get-many")
+  bindProtocolCommand(playlist.command("get-many"), "playlist.get-many")
     .requiredOption("--ids <list>", "Comma-separated playlist ids (atomic: all must exist)", parseIdList)
     .action(async function getManyPlaylists(options: { ids: string[] }) {
       await executeRemoteCommand({
@@ -69,7 +68,9 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
       });
     });
   addPlaylistFieldOptions(
-    addIdempotencyKeyOption(playlist.command("create")).requiredOption("--name <name>", "Playlist name"),
+    addIdempotencyKeyOption(
+      bindProtocolCommand(playlist.command("create"), "playlist.create")
+    ).requiredOption("--name <name>", "Playlist name"),
     "create"
   )
     .option("--sounds-json <json>", "Inline PlaylistSounds as a JSON array (each requires path)")
@@ -85,8 +86,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
       });
     });
   addPlaylistFieldOptions(
-    playlist
-      .command("update")
+    bindProtocolCommand(playlist.command("update"), "playlist.update")
       .requiredOption("--playlist-id <playlistId>", "Playlist id")
       .option("--name <name>", "New playlist name"),
     "update"
@@ -103,7 +103,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
       });
     });
   addPlaylistFieldOptions(
-    addIdempotencyKeyOption(playlist.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(playlist.command("clone"), "playlist.clone"))
       .requiredOption("--playlist-id <playlistId>", "Source playlist id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
@@ -119,8 +119,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
         dependencies
       });
     });
-  playlist
-    .command("delete")
+  bindProtocolCommand(playlist.command("delete"), "playlist.delete")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .action(async function deletePlaylist(options: { playlistId: string }) {
       await executeRemoteCommand({
@@ -131,8 +130,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
       });
     });
 
-  playlist
-    .command("play")
+  bindProtocolCommand(playlist.command("play"), "playlist.play")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .action(async function playPlaylistCommand(options: { playlistId: string }) {
       await executeRemoteCommand({
@@ -142,8 +140,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
         dependencies
       });
     });
-  playlist
-    .command("stop")
+  bindProtocolCommand(playlist.command("stop"), "playlist.stop")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .action(async function stopPlaylistCommand(options: { playlistId: string }) {
       await executeRemoteCommand({
@@ -153,8 +150,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
         dependencies
       });
     });
-  playlist
-    .command("play-next")
+  bindProtocolCommand(playlist.command("play-next"), "playlist.playNext")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .option("--sound-id <soundId>", "Current sound id to advance from")
     .addOption(new Option("--direction <direction>", "1 (forward) or -1 (backward)").argParser(parseNumber))
@@ -178,8 +174,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
   const playlistSound = playlist.command("sound").description("Playlist-embedded sound (track) commands");
   addNameFilterOption(
     addPaginationOptions(
-      playlistSound
-        .command("list")
+      bindProtocolCommand(playlistSound.command("list"), "playlist.sound.list")
         // --playlist-id is OPTIONAL: omit it to list sounds across ALL playlists.
         .option("--playlist-id <playlistId>", "Playlist id (omit to list across all playlists)")
         .option("--path <substring>", "Case-insensitive substring filter on the sound path")
@@ -203,8 +198,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
       dependencies
     });
   });
-  playlistSound
-    .command("get")
+  bindProtocolCommand(playlistSound.command("get"), "playlist.sound.get")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .requiredOption("--sound-id <soundId>", "Sound id")
     .action(async function getPlaylistSound(options: { playlistId: string; soundId: string }) {
@@ -216,7 +210,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
       });
     });
   addPlaylistSoundFieldOptions(
-    addIdempotencyKeyOption(playlistSound.command("create"))
+    addIdempotencyKeyOption(bindProtocolCommand(playlistSound.command("create"), "playlist.sound.create"))
       .requiredOption("--playlist-id <playlistId>", "Playlist id")
       .requiredOption("--path <path>", "Audio file path"),
     "create"
@@ -233,8 +227,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
       });
     });
   addPlaylistSoundFieldOptions(
-    playlistSound
-      .command("update")
+    bindProtocolCommand(playlistSound.command("update"), "playlist.sound.update")
       .requiredOption("--playlist-id <playlistId>", "Playlist id")
       .requiredOption("--sound-id <soundId>", "Sound id"),
     "update"
@@ -251,7 +244,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
       });
     });
   addPlaylistSoundFieldOptions(
-    addIdempotencyKeyOption(playlistSound.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(playlistSound.command("clone"), "playlist.sound.clone"))
       .requiredOption("--playlist-id <playlistId>", "Playlist id")
       .requiredOption("--sound-id <soundId>", "Source sound id"),
     "clone"
@@ -267,8 +260,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
         dependencies
       });
     });
-  playlistSound
-    .command("delete")
+  bindProtocolCommand(playlistSound.command("delete"), "playlist.sound.delete")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .requiredOption("--sound-id <soundId>", "Sound id")
     .action(async function deletePlaylistSound(options: { playlistId: string; soundId: string }) {
@@ -280,8 +272,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
       });
     });
 
-  playlistSound
-    .command("play")
+  bindProtocolCommand(playlistSound.command("play"), "playlist.sound.play")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .requiredOption("--sound-id <soundId>", "Sound id")
     .action(async function playPlaylistSoundCommand(options: { playlistId: string; soundId: string }) {
@@ -292,8 +283,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
         dependencies
       });
     });
-  playlistSound
-    .command("stop")
+  bindProtocolCommand(playlistSound.command("stop"), "playlist.sound.stop")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .requiredOption("--sound-id <soundId>", "Sound id")
     .action(async function stopPlaylistSoundCommand(options: { playlistId: string; soundId: string }) {

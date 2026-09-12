@@ -138,7 +138,7 @@ export const macroCommands = {
       },
       additionalProperties: false
     },
-    { description: "Run an existing world macro in the GM client and return its result.", mutation: true }
+    { description: "Run a macro in the GM client and wait for it to finish.", mutation: true }
   ),
   "macro.import-from-compendium": cmd(compendiumImportSchema(macroPatchSchema), {
     description: "Import a macro from a compendium pack into the world.",

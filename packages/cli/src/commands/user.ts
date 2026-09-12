@@ -10,7 +10,8 @@ import {
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 
 export function registerUser({ program, dependencies }: RegistrationContext) {
@@ -29,20 +30,17 @@ export function registerUser({ program, dependencies }: RegistrationContext) {
       "Roles are integers: 1=player, 2=trusted player, 3=assistant GM, 4=gamemaster."
     ].join("\n")
   );
-  addNameFilterOption(addPaginationOptions(user.command("list"))).action(async function listUsers(options: {
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
-    await executeRemoteCommand({
-      commandName: "user.list",
-      params: { ...nameFilterParams(options), ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
-  user
-    .command("get")
+  addNameFilterOption(addPaginationOptions(bindProtocolCommand(user.command("list"), "user.list"))).action(
+    async function listUsers(options: { name?: string; limit?: number; offset?: number }) {
+      await executeRemoteCommand({
+        commandName: "user.list",
+        params: { ...nameFilterParams(options), ...paginationParams(options) },
+        command: this,
+        dependencies
+      });
+    }
+  );
+  bindProtocolCommand(user.command("get"), "user.get")
     .requiredOption("--user-id <userId>", "User id")
     .action(async function getUser(options: { userId: string }) {
       await executeRemoteCommand({
@@ -53,8 +51,7 @@ export function registerUser({ program, dependencies }: RegistrationContext) {
       });
     });
   addUserFieldOptions(
-    addIdempotencyKeyOption(user.command("create"))
-      .description("Create a player account (no password is set)")
+    addIdempotencyKeyOption(bindProtocolCommand(user.command("create"), "user.create"))
       .requiredOption("--name <name>", "User name")
       .addOption(
         new Option(
@@ -74,9 +71,7 @@ export function registerUser({ program, dependencies }: RegistrationContext) {
       });
     });
   addUserFieldOptions(
-    user
-      .command("update")
-      .description("Edit a user's presentation fields (the role has its own command)")
+    bindProtocolCommand(user.command("update"), "user.update")
       .requiredOption("--user-id <userId>", "User id")
       .option("--name <name>", "New user name"),
     "update"
@@ -90,9 +85,7 @@ export function registerUser({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  user
-    .command("delete")
-    .description("Delete a user account (refuses the bridge's own GM user)")
+  bindProtocolCommand(user.command("delete"), "user.delete")
     .requiredOption("--user-id <userId>", "User id")
     .action(async function deleteUser(options: { userId: string }) {
       await executeRemoteCommand({
@@ -103,9 +96,7 @@ export function registerUser({ program, dependencies }: RegistrationContext) {
       });
     });
   const userRole = user.command("role").description("User role (which capabilities the role grants)");
-  userRole
-    .command("set")
-    .description("Set a user's role (refuses the bridge's own GM user)")
+  bindProtocolCommand(userRole.command("set"), "user.role.set")
     .requiredOption("--user-id <userId>", "User id")
     .requiredOption(
       "--role <role>",
@@ -123,9 +114,7 @@ export function registerUser({ program, dependencies }: RegistrationContext) {
   const userPermissions = user
     .command("permissions")
     .description("Per-user permission overrides on top of the role defaults");
-  userPermissions
-    .command("set")
-    .description("Grant, revoke or drop per-user permission overrides")
+  bindProtocolCommand(userPermissions.command("set"), "user.permissions.set")
     .requiredOption("--user-id <userId>", "User id")
     .requiredOption(
       "--permissions-json <json>",

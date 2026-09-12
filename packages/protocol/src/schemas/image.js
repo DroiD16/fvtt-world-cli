@@ -12,6 +12,6 @@ export const imageCommands = {
       },
       additionalProperties: false
     },
-    { description: "Display an image to connected users.", sideEffect: true }
+    { description: "Open an image popout in the browsers of connected users.", sideEffect: true }
   )
 };

@@ -273,7 +273,10 @@ export const journalCommands = {
       },
       additionalProperties: false
     },
-    { description: "Display a journal entry or one of its pages to connected users.", sideEffect: true }
+    {
+      description: "Open a journal entry or one of its pages in the browsers of connected users.",
+      sideEffect: true
+    }
   ),
   "journal.ownership.set": cmd(
     ownershipSetSchema("journalId", {

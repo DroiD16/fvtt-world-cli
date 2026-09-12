@@ -74,7 +74,8 @@ import {
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 import { write } from "../deps.js";
 
@@ -92,20 +93,17 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     commandName: "scene.ownership.set",
     noun: "scene"
   });
-  addNameFilterOption(addPaginationOptions(scene.command("list"))).action(async function listScenes(options: {
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
-    await executeRemoteCommand({
-      commandName: "scene.list",
-      params: { ...nameFilterParams(options), ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
-  scene
-    .command("get")
+  addNameFilterOption(addPaginationOptions(bindProtocolCommand(scene.command("list"), "scene.list"))).action(
+    async function listScenes(options: { name?: string; limit?: number; offset?: number }) {
+      await executeRemoteCommand({
+        commandName: "scene.list",
+        params: { ...nameFilterParams(options), ...paginationParams(options) },
+        command: this,
+        dependencies
+      });
+    }
+  );
+  bindProtocolCommand(scene.command("get"), "scene.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .action(async function getScene(options: { sceneId: string }) {
       await executeRemoteCommand({
@@ -115,8 +113,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  scene
-    .command("get-many")
+  bindProtocolCommand(scene.command("get-many"), "scene.get-many")
     .requiredOption("--ids <list>", "Comma-separated scene ids (atomic: all must exist)", parseIdList)
     .action(async function getManyScenes(options: { ids: string[] }) {
       await executeRemoteCommand({
@@ -127,8 +124,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addSceneFieldOptions(
-    scene
-      .command("update")
+    bindProtocolCommand(scene.command("update"), "scene.update")
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .option("--name <name>", "New scene name"),
     "update"
@@ -143,7 +139,10 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addSceneFieldOptions(
-    addIdempotencyKeyOption(scene.command("create")).requiredOption("--name <name>", "Scene name"),
+    addIdempotencyKeyOption(bindProtocolCommand(scene.command("create"), "scene.create")).requiredOption(
+      "--name <name>",
+      "Scene name"
+    ),
     "create"
   )
     .option("--data-json <json>", "Extra scene fields (e.g. flags) as a JSON object (merged last)")
@@ -158,7 +157,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addSceneFieldOptions(
-    addIdempotencyKeyOption(scene.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(scene.command("clone"), "scene.clone"))
       .requiredOption("--scene-id <sceneId>", "Source scene id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
@@ -170,8 +169,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  scene
-    .command("delete")
+  bindProtocolCommand(scene.command("delete"), "scene.delete")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .option("--force", "Allow deleting the active scene")
     .action(async function deleteScene(options: { sceneId: string; force?: boolean }) {
@@ -183,9 +181,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  scene
-    .command("activate")
-    .description("Make a scene the active one for the whole world (a no-op reports changed:false)")
+  bindProtocolCommand(scene.command("activate"), "scene.activate")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .action(async function activateScene(options: { sceneId: string }) {
       await executeRemoteCommand({
@@ -195,11 +191,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  scene
-    .command("pull-users")
-    .description(
-      "Pull users' views to a scene (a broadcast, not a mutation: only currently ONLINE users are reachable and nothing can be confirmed afterwards)"
-    )
+  bindProtocolCommand(scene.command("pull-users"), "scene.pull-users")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .option(
       "--user-ids <list>",
@@ -219,8 +211,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     });
 
   const sceneThumbnail = scene.command("thumbnail").description("Scene thumbnail commands");
-  sceneThumbnail
-    .command("generate")
+  bindProtocolCommand(sceneThumbnail.command("generate"), "scene.thumbnail.generate")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .addOption(
       new Option("--width <width>", "Thumbnail width in px (16–1024, default 300)").argParser(parseNumber)
@@ -252,8 +243,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     });
 
   const sceneFog = scene.command("fog").description("Scene fog of war commands");
-  sceneFog
-    .command("reset")
+  bindProtocolCommand(sceneFog.command("reset"), "scene.fog.reset")
     .requiredOption("--scene-id <sceneId>", "Scene id (must be the scene the GM client is viewing)")
     .action(async function resetSceneFog(options: { sceneId: string }) {
       await executeRemoteCommand({
@@ -266,7 +256,12 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
 
   const sceneToken = scene.command("token").description("Scene-embedded token commands");
   addNameFilterOption(
-    addPaginationOptions(sceneToken.command("list").requiredOption("--scene-id <sceneId>", "Scene id"))
+    addPaginationOptions(
+      bindProtocolCommand(sceneToken.command("list"), "scene.token.list").requiredOption(
+        "--scene-id <sceneId>",
+        "Scene id"
+      )
+    )
   ).action(async function listSceneTokens(options: {
     sceneId: string;
     name?: string;
@@ -280,8 +275,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  sceneToken
-    .command("get")
+  bindProtocolCommand(sceneToken.command("get"), "scene.token.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--token-id <tokenId>", "Token id")
     .option(
@@ -302,7 +296,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addTokenFieldOptions(
-    addIdempotencyKeyOption(sceneToken.command("create"))
+    addIdempotencyKeyOption(bindProtocolCommand(sceneToken.command("create"), "scene.token.create"))
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .option("--actor-id <actorId>", "Create the token from this actor's prototype token"),
     "create"
@@ -319,8 +313,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addTokenFieldOptions(
-    sceneToken
-      .command("update")
+    bindProtocolCommand(sceneToken.command("update"), "scene.token.update")
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--token-id <tokenId>", "Token id"),
     "update"
@@ -337,7 +330,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addTokenFieldOptions(
-    addIdempotencyKeyOption(sceneToken.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(sceneToken.command("clone"), "scene.token.clone"))
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--token-id <tokenId>", "Source token id"),
     "clone"
@@ -353,8 +346,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneToken
-    .command("delete")
+  bindProtocolCommand(sceneToken.command("delete"), "scene.token.delete")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--token-id <tokenId>", "Token id")
     .action(async function deleteSceneToken(options: { sceneId: string; tokenId: string }) {
@@ -376,8 +368,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
   const sceneTokenItem = sceneToken
     .command("item")
     .description("Items on a scene token's effective actor (delta for unlinked tokens)");
-  const sceneTokenItemList = sceneTokenItem
-    .command("list")
+  const sceneTokenItemList = bindProtocolCommand(sceneTokenItem.command("list"), "scene.token.item.list")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--token-id <tokenId>", "Token id");
   addNameFilterOption(addPaginationOptions(sceneTokenItemList)).action(
@@ -401,8 +392,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     }
   );
-  sceneTokenItem
-    .command("get")
+  bindProtocolCommand(sceneTokenItem.command("get"), "scene.token.item.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--token-id <tokenId>", "Token id")
     .requiredOption("--item-id <itemId>", "Item id")
@@ -416,7 +406,9 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     });
   addReservedIncludeOption(
     addEmbeddedItemFieldOptions(
-      addIdempotencyKeyOption(sceneTokenItem.command("create"))
+      addIdempotencyKeyOption(
+        bindProtocolCommand(sceneTokenItem.command("create"), "scene.token.item.create")
+      )
         .requiredOption("--scene-id <sceneId>", "Scene id")
         .requiredOption("--token-id <tokenId>", "Token id")
         .requiredOption("--name <name>", "Item name")
@@ -448,8 +440,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
   });
   addReservedIncludeOption(
     addEmbeddedItemFieldOptions(
-      sceneTokenItem
-        .command("update")
+      bindProtocolCommand(sceneTokenItem.command("update"), "scene.token.item.update")
         .requiredOption("--scene-id <sceneId>", "Scene id")
         .requiredOption("--token-id <tokenId>", "Token id")
         .requiredOption("--item-id <itemId>", "Item id")
@@ -480,7 +471,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     });
   });
   addEmbeddedItemFieldOptions(
-    addIdempotencyKeyOption(sceneTokenItem.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(sceneTokenItem.command("clone"), "scene.token.item.clone"))
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--token-id <tokenId>", "Token id")
       .requiredOption("--item-id <itemId>", "Source item id")
@@ -513,8 +504,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  sceneTokenItem
-    .command("delete")
+  bindProtocolCommand(sceneTokenItem.command("delete"), "scene.token.item.delete")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--token-id <tokenId>", "Token id")
     .requiredOption("--item-id <itemId>", "Item id")
@@ -544,8 +534,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
   });
   addNameFilterOption(
     addPaginationOptions(
-      sceneTokenItemEffect
-        .command("list")
+      bindProtocolCommand(sceneTokenItemEffect.command("list"), "scene.token.item.effect.list")
         .requiredOption("--scene-id <sceneId>", "Scene id")
         .requiredOption("--token-id <tokenId>", "Token id")
         .requiredOption("--item-id <itemId>", "Item id")
@@ -571,8 +560,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  sceneTokenItemEffect
-    .command("get")
+  bindProtocolCommand(sceneTokenItemEffect.command("get"), "scene.token.item.effect.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--token-id <tokenId>", "Token id")
     .requiredOption("--item-id <itemId>", "Item id")
@@ -596,7 +584,9 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    addIdempotencyKeyOption(sceneTokenItemEffect.command("create"))
+    addIdempotencyKeyOption(
+      bindProtocolCommand(sceneTokenItemEffect.command("create"), "scene.token.item.effect.create")
+    )
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--token-id <tokenId>", "Token id")
       .requiredOption("--item-id <itemId>", "Item id"),
@@ -619,8 +609,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    sceneTokenItemEffect
-      .command("update")
+    bindProtocolCommand(sceneTokenItemEffect.command("update"), "scene.token.item.effect.update")
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--token-id <tokenId>", "Token id")
       .requiredOption("--item-id <itemId>", "Item id")
@@ -645,7 +634,9 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    addIdempotencyKeyOption(sceneTokenItemEffect.command("clone"))
+    addIdempotencyKeyOption(
+      bindProtocolCommand(sceneTokenItemEffect.command("clone"), "scene.token.item.effect.clone")
+    )
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--token-id <tokenId>", "Token id")
       .requiredOption("--item-id <itemId>", "Item id")
@@ -669,8 +660,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneTokenItemEffect
-    .command("delete")
+  bindProtocolCommand(sceneTokenItemEffect.command("delete"), "scene.token.item.effect.delete")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--token-id <tokenId>", "Token id")
     .requiredOption("--item-id <itemId>", "Item id")
@@ -695,18 +685,20 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     });
 
   const sceneTile = scene.command("tile").description("Scene-embedded tile commands");
-  addPaginationOptions(sceneTile.command("list").requiredOption("--scene-id <sceneId>", "Scene id")).action(
-    async function listSceneTiles(options: { sceneId: string; limit?: number; offset?: number }) {
-      await executeRemoteCommand({
-        commandName: "scene.tile.list",
-        params: { sceneId: options.sceneId, ...paginationParams(options) },
-        command: this,
-        dependencies
-      });
-    }
-  );
-  sceneTile
-    .command("get")
+  addPaginationOptions(
+    bindProtocolCommand(sceneTile.command("list"), "scene.tile.list").requiredOption(
+      "--scene-id <sceneId>",
+      "Scene id"
+    )
+  ).action(async function listSceneTiles(options: { sceneId: string; limit?: number; offset?: number }) {
+    await executeRemoteCommand({
+      commandName: "scene.tile.list",
+      params: { sceneId: options.sceneId, ...paginationParams(options) },
+      command: this,
+      dependencies
+    });
+  });
+  bindProtocolCommand(sceneTile.command("get"), "scene.tile.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--tile-id <tileId>", "Tile id")
     .action(async function getSceneTile(options: { sceneId: string; tileId: string }) {
@@ -718,7 +710,9 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addTileFieldOptions(
-    addIdempotencyKeyOption(sceneTile.command("create")).requiredOption("--scene-id <sceneId>", "Scene id"),
+    addIdempotencyKeyOption(
+      bindProtocolCommand(sceneTile.command("create"), "scene.tile.create")
+    ).requiredOption("--scene-id <sceneId>", "Scene id"),
     "create"
   )
     .option("--data-json <json>", "Full/extra tile data as a JSON object (e.g. texture; merged last)")
@@ -733,8 +727,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addTileFieldOptions(
-    sceneTile
-      .command("update")
+    bindProtocolCommand(sceneTile.command("update"), "scene.tile.update")
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--tile-id <tileId>", "Tile id"),
     "update"
@@ -751,7 +744,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addTileFieldOptions(
-    addIdempotencyKeyOption(sceneTile.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(sceneTile.command("clone"), "scene.tile.clone"))
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--tile-id <tileId>", "Source tile id"),
     "clone"
@@ -767,8 +760,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneTile
-    .command("delete")
+  bindProtocolCommand(sceneTile.command("delete"), "scene.tile.delete")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--tile-id <tileId>", "Tile id")
     .action(async function deleteSceneTile(options: { sceneId: string; tileId: string }) {
@@ -783,18 +775,20 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
   registerBatchWriteCommands(sceneTile, { prefix: "scene.tile", noun: "tile" });
 
   const sceneSound = scene.command("sound").description("Scene-embedded ambient sound commands");
-  addPaginationOptions(sceneSound.command("list").requiredOption("--scene-id <sceneId>", "Scene id")).action(
-    async function listSceneSounds(options: { sceneId: string; limit?: number; offset?: number }) {
-      await executeRemoteCommand({
-        commandName: "scene.sound.list",
-        params: { sceneId: options.sceneId, ...paginationParams(options) },
-        command: this,
-        dependencies
-      });
-    }
-  );
-  sceneSound
-    .command("get")
+  addPaginationOptions(
+    bindProtocolCommand(sceneSound.command("list"), "scene.sound.list").requiredOption(
+      "--scene-id <sceneId>",
+      "Scene id"
+    )
+  ).action(async function listSceneSounds(options: { sceneId: string; limit?: number; offset?: number }) {
+    await executeRemoteCommand({
+      commandName: "scene.sound.list",
+      params: { sceneId: options.sceneId, ...paginationParams(options) },
+      command: this,
+      dependencies
+    });
+  });
+  bindProtocolCommand(sceneSound.command("get"), "scene.sound.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--sound-id <soundId>", "Sound id")
     .action(async function getSceneSound(options: { sceneId: string; soundId: string }) {
@@ -806,7 +800,9 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addSceneSoundFieldOptions(
-    addIdempotencyKeyOption(sceneSound.command("create")).requiredOption("--scene-id <sceneId>", "Scene id"),
+    addIdempotencyKeyOption(
+      bindProtocolCommand(sceneSound.command("create"), "scene.sound.create")
+    ).requiredOption("--scene-id <sceneId>", "Scene id"),
     "create"
   )
     .option("--data-json <json>", "Full/extra sound data as a JSON object (merged last)")
@@ -821,8 +817,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addSceneSoundFieldOptions(
-    sceneSound
-      .command("update")
+    bindProtocolCommand(sceneSound.command("update"), "scene.sound.update")
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--sound-id <soundId>", "Sound id"),
     "update"
@@ -839,7 +834,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addSceneSoundFieldOptions(
-    addIdempotencyKeyOption(sceneSound.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(sceneSound.command("clone"), "scene.sound.clone"))
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--sound-id <soundId>", "Source sound id"),
     "clone"
@@ -855,8 +850,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneSound
-    .command("delete")
+  bindProtocolCommand(sceneSound.command("delete"), "scene.sound.delete")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--sound-id <soundId>", "Sound id")
     .action(async function deleteSceneSound(options: { sceneId: string; soundId: string }) {
@@ -871,7 +865,12 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
   registerBatchWriteCommands(sceneSound, { prefix: "scene.sound", noun: "sound" });
 
   const sceneWall = scene.command("wall").description("Scene-embedded wall commands");
-  addPaginationOptions(sceneWall.command("list").requiredOption("--scene-id <sceneId>", "Scene id"))
+  addPaginationOptions(
+    bindProtocolCommand(sceneWall.command("list"), "scene.wall.list").requiredOption(
+      "--scene-id <sceneId>",
+      "Scene id"
+    )
+  )
     .addOption(new Option("--door", "Return only doors and secret doors (door > 0)"))
     .action(async function listSceneWalls(options: {
       sceneId: string;
@@ -890,8 +889,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneWall
-    .command("get")
+  bindProtocolCommand(sceneWall.command("get"), "scene.wall.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--wall-id <wallId>", "Wall id")
     .action(async function getSceneWall(options: { sceneId: string; wallId: string }) {
@@ -902,7 +900,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(sceneWall.command("create"))
+  addIdempotencyKeyOption(bindProtocolCommand(sceneWall.command("create"), "scene.wall.create"))
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .option("--data-json <json>", "Wall data as a JSON object (e.g. c/door/ds/doorSound)")
     .action(async function createSceneWall(options: { sceneId: string; dataJson?: string }) {
@@ -913,8 +911,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneWall
-    .command("update")
+  bindProtocolCommand(sceneWall.command("update"), "scene.wall.update")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--wall-id <wallId>", "Wall id")
     .option("--patch-json <json>", "Wall patch as a JSON object (e.g. doorSound/ds)")
@@ -926,7 +923,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(sceneWall.command("clone"))
+  addIdempotencyKeyOption(bindProtocolCommand(sceneWall.command("clone"), "scene.wall.clone"))
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--wall-id <wallId>", "Source wall id")
     .option("--patch-json <json>", "Override fields for the clone as a JSON object")
@@ -938,8 +935,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneWall
-    .command("delete")
+  bindProtocolCommand(sceneWall.command("delete"), "scene.wall.delete")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--wall-id <wallId>", "Wall id")
     .action(async function deleteSceneWall(options: { sceneId: string; wallId: string }) {
@@ -954,18 +950,20 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
   registerBatchWriteCommands(sceneWall, { prefix: "scene.wall", noun: "wall" });
 
   const sceneNote = scene.command("note").description("Scene-embedded note (map pin) commands");
-  addPaginationOptions(sceneNote.command("list").requiredOption("--scene-id <sceneId>", "Scene id")).action(
-    async function listSceneNotes(options: { sceneId: string; limit?: number; offset?: number }) {
-      await executeRemoteCommand({
-        commandName: "scene.note.list",
-        params: { sceneId: options.sceneId, ...paginationParams(options) },
-        command: this,
-        dependencies
-      });
-    }
-  );
-  sceneNote
-    .command("get")
+  addPaginationOptions(
+    bindProtocolCommand(sceneNote.command("list"), "scene.note.list").requiredOption(
+      "--scene-id <sceneId>",
+      "Scene id"
+    )
+  ).action(async function listSceneNotes(options: { sceneId: string; limit?: number; offset?: number }) {
+    await executeRemoteCommand({
+      commandName: "scene.note.list",
+      params: { sceneId: options.sceneId, ...paginationParams(options) },
+      command: this,
+      dependencies
+    });
+  });
+  bindProtocolCommand(sceneNote.command("get"), "scene.note.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--note-id <noteId>", "Note id")
     .action(async function getSceneNote(options: { sceneId: string; noteId: string }) {
@@ -976,7 +974,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(sceneNote.command("create"))
+  addIdempotencyKeyOption(bindProtocolCommand(sceneNote.command("create"), "scene.note.create"))
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .option("--data-json <json>", "Note data as a JSON object (e.g. entryId/x/y/text/texture)")
     .action(async function createSceneNote(options: { sceneId: string; dataJson?: string }) {
@@ -987,8 +985,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneNote
-    .command("update")
+  bindProtocolCommand(sceneNote.command("update"), "scene.note.update")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--note-id <noteId>", "Note id")
     .option("--patch-json <json>", "Note patch as a JSON object (e.g. texture.src/text)")
@@ -1000,7 +997,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(sceneNote.command("clone"))
+  addIdempotencyKeyOption(bindProtocolCommand(sceneNote.command("clone"), "scene.note.clone"))
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--note-id <noteId>", "Source note id")
     .option("--patch-json <json>", "Override fields for the clone as a JSON object")
@@ -1012,8 +1009,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneNote
-    .command("delete")
+  bindProtocolCommand(sceneNote.command("delete"), "scene.note.delete")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--note-id <noteId>", "Note id")
     .action(async function deleteSceneNote(options: { sceneId: string; noteId: string }) {
@@ -1029,7 +1025,10 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
 
   const sceneDrawing = scene.command("drawing").description("Scene-embedded drawing commands");
   addPaginationOptions(
-    sceneDrawing.command("list").requiredOption("--scene-id <sceneId>", "Scene id")
+    bindProtocolCommand(sceneDrawing.command("list"), "scene.drawing.list").requiredOption(
+      "--scene-id <sceneId>",
+      "Scene id"
+    )
   ).action(async function listSceneDrawings(options: { sceneId: string; limit?: number; offset?: number }) {
     await executeRemoteCommand({
       commandName: "scene.drawing.list",
@@ -1038,8 +1037,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  sceneDrawing
-    .command("get")
+  bindProtocolCommand(sceneDrawing.command("get"), "scene.drawing.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--drawing-id <drawingId>", "Drawing id")
     .action(async function getSceneDrawing(options: { sceneId: string; drawingId: string }) {
@@ -1050,7 +1048,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(sceneDrawing.command("create"))
+  addIdempotencyKeyOption(bindProtocolCommand(sceneDrawing.command("create"), "scene.drawing.create"))
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .option("--data-json <json>", "Drawing data as a JSON object (e.g. shape/text/x/y)")
     .action(async function createSceneDrawing(options: { sceneId: string; dataJson?: string }) {
@@ -1061,8 +1059,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneDrawing
-    .command("update")
+  bindProtocolCommand(sceneDrawing.command("update"), "scene.drawing.update")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--drawing-id <drawingId>", "Drawing id")
     .option("--patch-json <json>", "Drawing patch as a JSON object (e.g. text/hidden)")
@@ -1078,7 +1075,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(sceneDrawing.command("clone"))
+  addIdempotencyKeyOption(bindProtocolCommand(sceneDrawing.command("clone"), "scene.drawing.clone"))
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--drawing-id <drawingId>", "Source drawing id")
     .option("--patch-json <json>", "Override fields for the clone as a JSON object")
@@ -1094,8 +1091,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneDrawing
-    .command("delete")
+  bindProtocolCommand(sceneDrawing.command("delete"), "scene.drawing.delete")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--drawing-id <drawingId>", "Drawing id")
     .action(async function deleteSceneDrawing(options: { sceneId: string; drawingId: string }) {
@@ -1115,18 +1111,20 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
   });
 
   const sceneLight = scene.command("light").description("Scene-embedded ambient light commands");
-  addPaginationOptions(sceneLight.command("list").requiredOption("--scene-id <sceneId>", "Scene id")).action(
-    async function listSceneLights(options: { sceneId: string; limit?: number; offset?: number }) {
-      await executeRemoteCommand({
-        commandName: "scene.light.list",
-        params: { sceneId: options.sceneId, ...paginationParams(options) },
-        command: this,
-        dependencies
-      });
-    }
-  );
-  sceneLight
-    .command("get")
+  addPaginationOptions(
+    bindProtocolCommand(sceneLight.command("list"), "scene.light.list").requiredOption(
+      "--scene-id <sceneId>",
+      "Scene id"
+    )
+  ).action(async function listSceneLights(options: { sceneId: string; limit?: number; offset?: number }) {
+    await executeRemoteCommand({
+      commandName: "scene.light.list",
+      params: { sceneId: options.sceneId, ...paginationParams(options) },
+      command: this,
+      dependencies
+    });
+  });
+  bindProtocolCommand(sceneLight.command("get"), "scene.light.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--light-id <lightId>", "Light id")
     .action(async function getSceneLight(options: { sceneId: string; lightId: string }) {
@@ -1137,7 +1135,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(sceneLight.command("create"))
+  addIdempotencyKeyOption(bindProtocolCommand(sceneLight.command("create"), "scene.light.create"))
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .option("--data-json <json>", "Light data as a JSON object (e.g. x/y/config.dim/config.bright)")
     .action(async function createSceneLight(options: { sceneId: string; dataJson?: string }) {
@@ -1148,8 +1146,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneLight
-    .command("update")
+  bindProtocolCommand(sceneLight.command("update"), "scene.light.update")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--light-id <lightId>", "Light id")
     .option("--patch-json <json>", "Light patch as a JSON object (e.g. config.dim/hidden)")
@@ -1165,7 +1162,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(sceneLight.command("clone"))
+  addIdempotencyKeyOption(bindProtocolCommand(sceneLight.command("clone"), "scene.light.clone"))
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--light-id <lightId>", "Source light id")
     .option("--patch-json <json>", "Override fields for the clone as a JSON object")
@@ -1181,8 +1178,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneLight
-    .command("delete")
+  bindProtocolCommand(sceneLight.command("delete"), "scene.light.delete")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--light-id <lightId>", "Light id")
     .action(async function deleteSceneLight(options: { sceneId: string; lightId: string }) {
@@ -1198,7 +1194,10 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
 
   const sceneTemplate = scene.command("template").description("Scene-embedded measured template commands");
   addPaginationOptions(
-    sceneTemplate.command("list").requiredOption("--scene-id <sceneId>", "Scene id")
+    bindProtocolCommand(sceneTemplate.command("list"), "scene.template.list").requiredOption(
+      "--scene-id <sceneId>",
+      "Scene id"
+    )
   ).action(async function listSceneTemplates(options: { sceneId: string; limit?: number; offset?: number }) {
     await executeRemoteCommand({
       commandName: "scene.template.list",
@@ -1207,8 +1206,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  sceneTemplate
-    .command("get")
+  bindProtocolCommand(sceneTemplate.command("get"), "scene.template.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--template-id <templateId>", "Template id")
     .action(async function getSceneTemplate(options: { sceneId: string; templateId: string }) {
@@ -1219,7 +1217,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(sceneTemplate.command("create"))
+  addIdempotencyKeyOption(bindProtocolCommand(sceneTemplate.command("create"), "scene.template.create"))
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .option("--data-json <json>", "Template data as a JSON object (e.g. t/x/y/distance)")
     .action(async function createSceneTemplate(options: { sceneId: string; dataJson?: string }) {
@@ -1230,8 +1228,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneTemplate
-    .command("update")
+  bindProtocolCommand(sceneTemplate.command("update"), "scene.template.update")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--template-id <templateId>", "Template id")
     .option("--patch-json <json>", "Template patch as a JSON object (e.g. distance/hidden)")
@@ -1247,7 +1244,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(sceneTemplate.command("clone"))
+  addIdempotencyKeyOption(bindProtocolCommand(sceneTemplate.command("clone"), "scene.template.clone"))
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--template-id <templateId>", "Source template id")
     .option("--patch-json <json>", "Override fields for the clone as a JSON object")
@@ -1263,8 +1260,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneTemplate
-    .command("delete")
+  bindProtocolCommand(sceneTemplate.command("delete"), "scene.template.delete")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--template-id <templateId>", "Template id")
     .action(async function deleteSceneTemplate(options: { sceneId: string; templateId: string }) {
@@ -1285,7 +1281,12 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       "\nTo edit or remove ONE behavior use `scene region behavior update` / `scene region behavior delete`; the inline array replaces the whole collection."
   );
   addNameFilterOption(
-    addPaginationOptions(sceneRegion.command("list").requiredOption("--scene-id <sceneId>", "Scene id"))
+    addPaginationOptions(
+      bindProtocolCommand(sceneRegion.command("list"), "scene.region.list").requiredOption(
+        "--scene-id <sceneId>",
+        "Scene id"
+      )
+    )
   ).action(async function listSceneRegions(options: {
     sceneId: string;
     name?: string;
@@ -1299,8 +1300,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  sceneRegion
-    .command("get")
+  bindProtocolCommand(sceneRegion.command("get"), "scene.region.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--region-id <regionId>", "Region id")
     .action(async function getSceneRegion(options: { sceneId: string; regionId: string }) {
@@ -1311,7 +1311,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(sceneRegion.command("create"))
+  addIdempotencyKeyOption(bindProtocolCommand(sceneRegion.command("create"), "scene.region.create"))
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .option("--data-json <json>", "Region data as a JSON object (e.g. name/shapes/behaviors)")
     .action(async function createSceneRegion(options: { sceneId: string; dataJson?: string }) {
@@ -1322,8 +1322,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneRegion
-    .command("update")
+  bindProtocolCommand(sceneRegion.command("update"), "scene.region.update")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--region-id <regionId>", "Region id")
     .option("--patch-json <json>", "Region patch as a JSON object (e.g. name/color/visibility)")
@@ -1339,7 +1338,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(sceneRegion.command("clone"))
+  addIdempotencyKeyOption(bindProtocolCommand(sceneRegion.command("clone"), "scene.region.clone"))
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--region-id <regionId>", "Source region id")
     .option("--patch-json <json>", "Override fields for the clone as a JSON object")
@@ -1355,8 +1354,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneRegion
-    .command("delete")
+  bindProtocolCommand(sceneRegion.command("delete"), "scene.region.delete")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--region-id <regionId>", "Region id")
     .action(async function deleteSceneRegion(options: { sceneId: string; regionId: string }) {
@@ -1387,8 +1385,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
   );
   addNameFilterOption(
     addPaginationOptions(
-      sceneRegionBehavior
-        .command("list")
+      bindProtocolCommand(sceneRegionBehavior.command("list"), "scene.region.behavior.list")
         .requiredOption("--scene-id <sceneId>", "Scene id")
         .requiredOption("--region-id <regionId>", "Region id")
     )
@@ -1411,8 +1408,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  sceneRegionBehavior
-    .command("get")
+  bindProtocolCommand(sceneRegionBehavior.command("get"), "scene.region.behavior.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--region-id <regionId>", "Region id")
     .requiredOption("--behavior-id <behaviorId>", "Behavior id")
@@ -1429,7 +1425,9 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addRegionBehaviorFieldOptions(
-    addIdempotencyKeyOption(sceneRegionBehavior.command("create"))
+    addIdempotencyKeyOption(
+      bindProtocolCommand(sceneRegionBehavior.command("create"), "scene.region.behavior.create")
+    )
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--region-id <regionId>", "Region id")
       // REQUIRED: Foundry throws on an omitted/blank/unregistered behavior type (measured on both
@@ -1458,8 +1456,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addRegionBehaviorFieldOptions(
-    sceneRegionBehavior
-      .command("update")
+    bindProtocolCommand(sceneRegionBehavior.command("update"), "scene.region.behavior.update")
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--region-id <regionId>", "Region id")
       .requiredOption("--behavior-id <behaviorId>", "Behavior id"),
@@ -1482,7 +1479,9 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addRegionBehaviorFieldOptions(
-    addIdempotencyKeyOption(sceneRegionBehavior.command("clone"))
+    addIdempotencyKeyOption(
+      bindProtocolCommand(sceneRegionBehavior.command("clone"), "scene.region.behavior.clone")
+    )
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--region-id <regionId>", "Region id")
       .requiredOption("--behavior-id <behaviorId>", "Source behavior id"),
@@ -1504,8 +1503,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneRegionBehavior
-    .command("delete")
+  bindProtocolCommand(sceneRegionBehavior.command("delete"), "scene.region.behavior.delete")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--region-id <regionId>", "Region id")
     .requiredOption("--behavior-id <behaviorId>", "Behavior id")
@@ -1534,8 +1532,9 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       "\nclone with no patch flags mints a second armed trigger on the same region; audit the region afterwards."
   );
   addExecutableBehaviorFieldOptions(
-    addIdempotencyKeyOption(executableBehavior.command("create"))
-      .description("Arm a region with an executeMacro behavior")
+    addIdempotencyKeyOption(
+      bindProtocolCommand(executableBehavior.command("create"), "scene.region.behavior.executable.create")
+    )
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--region-id <regionId>", "Region id"),
     "create"
@@ -1556,9 +1555,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addExecutableBehaviorFieldOptions(
-    executableBehavior
-      .command("update")
-      .description("Edit an executeMacro behavior (the only route the ordinary update refuses)")
+    bindProtocolCommand(executableBehavior.command("update"), "scene.region.behavior.executable.update")
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--region-id <regionId>", "Region id")
       .requiredOption("--behavior-id <behaviorId>", "Behavior id"),
@@ -1581,8 +1578,9 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addExecutableBehaviorFieldOptions(
-    addIdempotencyKeyOption(executableBehavior.command("clone"))
-      .description("Copy an executeMacro behavior into a second armed trigger")
+    addIdempotencyKeyOption(
+      bindProtocolCommand(executableBehavior.command("clone"), "scene.region.behavior.executable.clone")
+    )
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--region-id <regionId>", "Region id")
       .requiredOption("--behavior-id <behaviorId>", "Source behavior id"),
@@ -1622,8 +1620,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
   });
   addNameFilterOption(
     addPaginationOptions(
-      sceneTokenEffect
-        .command("list")
+      bindProtocolCommand(sceneTokenEffect.command("list"), "scene.token.effect.list")
         .requiredOption("--scene-id <sceneId>", "Scene id")
         .requiredOption("--token-id <tokenId>", "Token id")
     )
@@ -1647,8 +1644,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     });
   });
   addPaginationOptions(
-    sceneTokenEffect
-      .command("applied")
+    bindProtocolCommand(sceneTokenEffect.command("applied"), "scene.token.effect.applied")
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--token-id <tokenId>", "Token id")
   ).action(async function listAppliedSceneTokenEffects(options: {
@@ -1664,8 +1660,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  sceneTokenEffect
-    .command("get")
+  bindProtocolCommand(sceneTokenEffect.command("get"), "scene.token.effect.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--token-id <tokenId>", "Token id")
     .requiredOption("--effect-id <effectId>", "Effect id")
@@ -1682,7 +1677,9 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    addIdempotencyKeyOption(sceneTokenEffect.command("create"))
+    addIdempotencyKeyOption(
+      bindProtocolCommand(sceneTokenEffect.command("create"), "scene.token.effect.create")
+    )
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--token-id <tokenId>", "Token id"),
     "create"
@@ -1699,8 +1696,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    sceneTokenEffect
-      .command("update")
+    bindProtocolCommand(sceneTokenEffect.command("update"), "scene.token.effect.update")
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--token-id <tokenId>", "Token id")
       .requiredOption("--effect-id <effectId>", "Effect id"),
@@ -1723,7 +1719,9 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    addIdempotencyKeyOption(sceneTokenEffect.command("clone"))
+    addIdempotencyKeyOption(
+      bindProtocolCommand(sceneTokenEffect.command("clone"), "scene.token.effect.clone")
+    )
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--token-id <tokenId>", "Token id")
       .requiredOption("--effect-id <effectId>", "Source effect id"),
@@ -1745,8 +1743,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  sceneTokenEffect
-    .command("delete")
+  bindProtocolCommand(sceneTokenEffect.command("delete"), "scene.token.effect.delete")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--token-id <tokenId>", "Token id")
     .requiredOption("--effect-id <effectId>", "Effect id")

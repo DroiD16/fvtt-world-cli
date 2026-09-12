@@ -8,7 +8,8 @@ import {
   type RegistrationContext,
   addIdempotencyKeyOption,
   addPaginationOptions,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 
 export function registerFile({ program, dependencies }: RegistrationContext) {
@@ -18,8 +19,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
     "\nResult key (--json): .result.entries[] (list), .result.entry (stat), .result.content (read; also .result.file), .result.directory (mkdir), .result.file (upload/delete/move; delete also .result.deleted/.result.exists; move also .result.from)."
   );
   addPaginationOptions(
-    file
-      .command("list")
+    bindProtocolCommand(file.command("list"), "file.list")
       .option("--path <path>", "Data-relative directory path", "")
       .option("--recursive", "Walk subdirectories depth-first (bounded by --max-depth/--max-entries)")
       .addOption(
@@ -54,8 +54,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  file
-    .command("stat")
+  bindProtocolCommand(file.command("stat"), "file.stat")
     .option("--path <path>", "Data-relative file or directory path", "")
     .action(async function statFile(options: { path: string }) {
       await executeRemoteCommand({
@@ -65,8 +64,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  file
-    .command("read")
+  bindProtocolCommand(file.command("read"), "file.read")
     .requiredOption("--path <path>", "Data-relative file path")
     .addOption(
       new Option("--encoding <encoding>", "Read encoding").choices(["text", "base64"]).makeOptionMandatory()
@@ -82,8 +80,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  file
-    .command("mkdir")
+  bindProtocolCommand(file.command("mkdir"), "file.mkdir")
     .requiredOption("--path <path>", "Data-relative directory path")
     .action(async function mkdirFile(options: { path: string }) {
       await executeRemoteCommand({
@@ -93,7 +90,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(file.command("upload"))
+  addIdempotencyKeyOption(bindProtocolCommand(file.command("upload"), "file.upload"))
     .requiredOption("--path <path>", "Data-relative destination file path")
     .requiredOption("--from-file <localPath>", "Read upload content from a local file")
     .option("--mime-type <type>", "Optional MIME type override")
@@ -105,8 +102,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  file
-    .command("delete")
+  bindProtocolCommand(file.command("delete"), "file.delete")
     .requiredOption("--path <path>", "Data-relative file path to delete")
     .action(async function deleteFileCommand(options: { path: string }) {
       await executeRemoteCommand({
@@ -116,10 +112,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(file.command("move"))
-    .description(
-      "Move/rename a managed file (capability-gated: returns UNSUPPORTED_OPERATION on stock Foundry v13/v14)"
-    )
+  addIdempotencyKeyOption(bindProtocolCommand(file.command("move"), "file.move"))
     .requiredOption("--from <path>", "Data-relative source file path")
     .requiredOption("--to <path>", "Data-relative destination file path")
     .action(async function moveFileCommand(options: { from: string; to: string }) {
@@ -131,8 +124,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  addIdempotencyKeyOption(file.command("rename"))
-    .description("Rename a managed file's leaf (alias for file.move; same capability gate)")
+  addIdempotencyKeyOption(bindProtocolCommand(file.command("rename"), "file.move"))
     .requiredOption("--from <path>", "Data-relative source file path")
     .requiredOption("--to-name <name>", "New leaf filename (no path separators)")
     .action(async function renameFileCommand(options: { from: string; toName: string }) {

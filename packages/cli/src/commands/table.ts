@@ -21,7 +21,8 @@ import {
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 
 export function registerTable({ program, dependencies }: RegistrationContext) {
@@ -45,20 +46,17 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
     commandName: "table.ownership.set",
     noun: "table"
   });
-  addNameFilterOption(addPaginationOptions(table.command("list"))).action(async function listTables(options: {
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
-    await executeRemoteCommand({
-      commandName: "table.list",
-      params: { ...nameFilterParams(options), ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
-  table
-    .command("get")
+  addNameFilterOption(addPaginationOptions(bindProtocolCommand(table.command("list"), "table.list"))).action(
+    async function listTables(options: { name?: string; limit?: number; offset?: number }) {
+      await executeRemoteCommand({
+        commandName: "table.list",
+        params: { ...nameFilterParams(options), ...paginationParams(options) },
+        command: this,
+        dependencies
+      });
+    }
+  );
+  bindProtocolCommand(table.command("get"), "table.get")
     .requiredOption("--table-id <tableId>", "Roll table id")
     .action(async function getTable(options: { tableId: string }) {
       await executeRemoteCommand({
@@ -68,8 +66,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  table
-    .command("get-many")
+  bindProtocolCommand(table.command("get-many"), "table.get-many")
     .requiredOption("--ids <list>", "Comma-separated roll table ids (atomic: all must exist)", parseIdList)
     .action(async function getManyTables(options: { ids: string[] }) {
       await executeRemoteCommand({
@@ -80,7 +77,10 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
   addTableFieldOptions(
-    addIdempotencyKeyOption(table.command("create")).requiredOption("--name <name>", "Roll table name"),
+    addIdempotencyKeyOption(bindProtocolCommand(table.command("create"), "table.create")).requiredOption(
+      "--name <name>",
+      "Roll table name"
+    ),
     "create"
   )
     .option(
@@ -99,8 +99,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
   addTableFieldOptions(
-    table
-      .command("update")
+    bindProtocolCommand(table.command("update"), "table.update")
       .requiredOption("--table-id <tableId>", "Roll table id")
       .option("--name <name>", "New table name"),
     "update"
@@ -117,7 +116,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
   addTableFieldOptions(
-    addIdempotencyKeyOption(table.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(table.command("clone"), "table.clone"))
       .requiredOption("--table-id <tableId>", "Source roll table id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
@@ -133,8 +132,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  table
-    .command("delete")
+  bindProtocolCommand(table.command("delete"), "table.delete")
     .requiredOption("--table-id <tableId>", "Roll table id")
     .action(async function deleteTable(options: { tableId: string }) {
       await executeRemoteCommand({
@@ -145,9 +143,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  table
-    .command("draw")
-    .description("Draw one or more results from a roll table (Foundry's own RollTable#draw)")
+  bindProtocolCommand(table.command("draw"), "table.draw")
     .requiredOption("--table-id <tableId>", "Roll table id")
     .requiredOption(
       "--idempotency-key <key>",
@@ -189,8 +185,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  addIdempotencyKeyOption(table.command("reset"))
-    .description("Clear the `drawn` flag on every result of a roll table")
+  addIdempotencyKeyOption(bindProtocolCommand(table.command("reset"), "table.reset"))
     .requiredOption("--table-id <tableId>", "Roll table id")
     .action(async function resetTableCommand(options: { tableId: string }) {
       await executeRemoteCommand({
@@ -205,8 +200,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
   tableResult.addHelpText("after", `\nResult key (--json): ${TABLE_RESULT_KEY_HELP}.`);
   addNameFilterOption(
     addPaginationOptions(
-      tableResult
-        .command("list")
+      bindProtocolCommand(tableResult.command("list"), "table.result.list")
         // --table-id is OPTIONAL: omit it to list rows across ALL roll tables.
         .option("--table-id <tableId>", "Roll table id (omit to list across all roll tables)")
     )
@@ -227,8 +221,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  tableResult
-    .command("get")
+  bindProtocolCommand(tableResult.command("get"), "table.result.get")
     .requiredOption("--table-id <tableId>", "Roll table id")
     .requiredOption("--result-id <resultId>", "Result (row) id")
     .action(async function getTableResult(options: { tableId: string; resultId: string }) {
@@ -240,7 +233,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
   addTableResultFieldOptions(
-    addIdempotencyKeyOption(tableResult.command("create"))
+    addIdempotencyKeyOption(bindProtocolCommand(tableResult.command("create"), "table.result.create"))
       .requiredOption("--table-id <tableId>", "Roll table id")
       .requiredOption(
         "--range <low,high>",
@@ -261,8 +254,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
   addTableResultFieldOptions(
-    tableResult
-      .command("update")
+    bindProtocolCommand(tableResult.command("update"), "table.result.update")
       .requiredOption("--table-id <tableId>", "Roll table id")
       .requiredOption("--result-id <resultId>", "Result (row) id")
       .addOption(
@@ -284,7 +276,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
   addTableResultFieldOptions(
-    addIdempotencyKeyOption(tableResult.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(tableResult.command("clone"), "table.result.clone"))
       .requiredOption("--table-id <tableId>", "Roll table id")
       .requiredOption("--result-id <resultId>", "Source result (row) id")
       .addOption(
@@ -305,8 +297,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  tableResult
-    .command("delete")
+  bindProtocolCommand(tableResult.command("delete"), "table.result.delete")
     .requiredOption("--table-id <tableId>", "Roll table id")
     .requiredOption("--result-id <resultId>", "Result (row) id")
     .action(async function deleteTableResult(options: { tableId: string; resultId: string }) {

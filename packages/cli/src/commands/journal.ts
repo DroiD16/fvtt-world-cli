@@ -23,7 +23,8 @@ import {
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 import { write } from "../deps.js";
 
@@ -49,18 +50,17 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
     noun: "journal",
     withPageId: true
   });
-  addNameFilterOption(addPaginationOptions(journal.command("list"))).action(
-    async function listJournals(options: { name?: string; limit?: number; offset?: number }) {
-      await executeRemoteCommand({
-        commandName: "journal.list",
-        params: { ...nameFilterParams(options), ...paginationParams(options) },
-        command: this,
-        dependencies
-      });
-    }
-  );
-  journal
-    .command("get")
+  addNameFilterOption(
+    addPaginationOptions(bindProtocolCommand(journal.command("list"), "journal.list"))
+  ).action(async function listJournals(options: { name?: string; limit?: number; offset?: number }) {
+    await executeRemoteCommand({
+      commandName: "journal.list",
+      params: { ...nameFilterParams(options), ...paginationParams(options) },
+      command: this,
+      dependencies
+    });
+  });
+  bindProtocolCommand(journal.command("get"), "journal.get")
     .requiredOption("--journal-id <journalId>", "Journal id")
     .action(async function getJournal(options: { journalId: string }) {
       await executeRemoteCommand({
@@ -70,8 +70,7 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
         dependencies
       });
     });
-  journal
-    .command("get-many")
+  bindProtocolCommand(journal.command("get-many"), "journal.get-many")
     .requiredOption("--ids <list>", "Comma-separated journal ids (atomic: all must exist)", parseIdList)
     .action(async function getManyJournals(options: { ids: string[] }) {
       await executeRemoteCommand({
@@ -82,7 +81,10 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
       });
     });
   addJournalFieldOptions(
-    addIdempotencyKeyOption(journal.command("create")).requiredOption("--name <name>", "Journal name"),
+    addIdempotencyKeyOption(bindProtocolCommand(journal.command("create"), "journal.create")).requiredOption(
+      "--name <name>",
+      "Journal name"
+    ),
     "create"
   )
     .option(
@@ -106,8 +108,7 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
       });
     });
   addJournalFieldOptions(
-    journal
-      .command("update")
+    bindProtocolCommand(journal.command("update"), "journal.update")
       .requiredOption("--journal-id <journalId>", "Journal id")
       .option("--name <name>", "New journal name"),
     "update"
@@ -140,7 +141,7 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
       });
     });
   addJournalFieldOptions(
-    addIdempotencyKeyOption(journal.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(journal.command("clone"), "journal.clone"))
       .requiredOption("--journal-id <journalId>", "Source journal id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
@@ -158,8 +159,7 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
       dependencies
     });
   });
-  journal
-    .command("delete")
+  bindProtocolCommand(journal.command("delete"), "journal.delete")
     .requiredOption("--journal-id <journalId>", "Journal id")
     .action(async function deleteJournal(options: { journalId: string }) {
       await executeRemoteCommand({
@@ -182,7 +182,10 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
   );
   addNameFilterOption(
     addPaginationOptions(
-      journalCategory.command("list").requiredOption("--journal-id <journalId>", "Journal id")
+      bindProtocolCommand(journalCategory.command("list"), "journal.category.list").requiredOption(
+        "--journal-id <journalId>",
+        "Journal id"
+      )
     )
   ).action(async function listJournalCategories(options: {
     journalId: string;
@@ -201,8 +204,7 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
       dependencies
     });
   });
-  journalCategory
-    .command("get")
+  bindProtocolCommand(journalCategory.command("get"), "journal.category.get")
     .requiredOption("--journal-id <journalId>", "Journal id")
     .requiredOption("--category-id <categoryId>", "Category id")
     .action(async function getJournalCategory(options: { journalId: string; categoryId: string }) {
@@ -214,7 +216,7 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
       });
     });
   addJournalCategoryFieldOptions(
-    addIdempotencyKeyOption(journalCategory.command("create"))
+    addIdempotencyKeyOption(bindProtocolCommand(journalCategory.command("create"), "journal.category.create"))
       .requiredOption("--journal-id <journalId>", "Journal id")
       // REQUIRED but BLANK-ALLOWED: Foundry itself accepts an omitted name and stores "", so requiring
       // the flag is bridge policy — it makes an unnamed category an explicit `--name ""`.
@@ -233,8 +235,7 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
       });
     });
   addJournalCategoryFieldOptions(
-    journalCategory
-      .command("update")
+    bindProtocolCommand(journalCategory.command("update"), "journal.category.update")
       .requiredOption("--journal-id <journalId>", "Journal id")
       .requiredOption("--category-id <categoryId>", "Category id"),
     "update"
@@ -254,8 +255,7 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
         dependencies
       });
     });
-  journalCategory
-    .command("delete")
+  bindProtocolCommand(journalCategory.command("delete"), "journal.category.delete")
     .requiredOption("--journal-id <journalId>", "Journal id")
     .requiredOption("--category-id <categoryId>", "Category id")
     .action(async function deleteJournalCategory(options: { journalId: string; categoryId: string }) {
@@ -267,9 +267,7 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
       });
     });
 
-  journal
-    .command("show")
-    .description("Open a journal entry in other users' browsers (a broadcast, not a mutation)")
+  bindProtocolCommand(journal.command("show"), "journal.show")
     .requiredOption("--journal-id <journalId>", "Journal entry id")
     .addOption(
       new Option(

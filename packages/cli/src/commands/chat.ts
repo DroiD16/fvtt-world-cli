@@ -7,7 +7,8 @@ import {
   type RegistrationContext,
   addIdempotencyKeyOption,
   addPaginationOptions,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 import { write } from "../deps.js";
 
@@ -18,19 +19,17 @@ export function registerChat({ program, dependencies }: RegistrationContext) {
     "\nResult key (--json): .result.message (single/write) / .result.messages[] (list)."
   );
 
-  addPaginationOptions(chat.command("list")).action(async function listChat(options: {
-    limit?: number;
-    offset?: number;
-  }) {
-    await executeRemoteCommand({
-      commandName: "chat.list",
-      params: { ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
-  chat
-    .command("get")
+  addPaginationOptions(bindProtocolCommand(chat.command("list"), "chat.list")).action(
+    async function listChat(options: { limit?: number; offset?: number }) {
+      await executeRemoteCommand({
+        commandName: "chat.list",
+        params: { ...paginationParams(options) },
+        command: this,
+        dependencies
+      });
+    }
+  );
+  bindProtocolCommand(chat.command("get"), "chat.get")
     .requiredOption("--message-id <messageId>", "Chat message id")
     .action(async function getChat(options: { messageId: string }) {
       await executeRemoteCommand({
@@ -40,7 +39,7 @@ export function registerChat({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(chat.command("create"))
+  addIdempotencyKeyOption(bindProtocolCommand(chat.command("create"), "chat.create"))
     .option("--content <content>", "Message text/HTML")
     .option("--whisper <userIds>", "Comma-separated user ids to whisper to (raw ids)", parseWhisperIds)
     .option("--roll <formula>", "Dice/roll formula (e.g. 2d6+3) evaluated via the Roll API")
@@ -72,21 +71,15 @@ export function registerChat({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  chat
-    .command("flush")
-    .description(
-      "Delete the ENTIRE chat log (irreversible). --dry-run reports the message count without deleting anything"
-    )
-    .action(async function flushChat() {
-      await executeRemoteCommand({
-        commandName: "chat.flush",
-        params: {},
-        command: this,
-        dependencies
-      });
+  bindProtocolCommand(chat.command("flush"), "chat.flush").action(async function flushChat() {
+    await executeRemoteCommand({
+      commandName: "chat.flush",
+      params: {},
+      command: this,
+      dependencies
     });
-  chat
-    .command("delete")
+  });
+  bindProtocolCommand(chat.command("delete"), "chat.delete")
     .requiredOption("--message-id <messageId>", "Chat message id")
     .action(async function deleteChat(options: { messageId: string }) {
       await executeRemoteCommand({

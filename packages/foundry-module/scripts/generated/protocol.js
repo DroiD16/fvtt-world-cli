@@ -625,7 +625,7 @@ var userCommands = {
       },
       additionalProperties: false
     },
-    { description: "Create a user account in the world.", mutation: true }
+    { description: "Create a user account without a password.", mutation: true }
   ),
   "user.update": cmd(
     {
@@ -638,7 +638,7 @@ var userCommands = {
       },
       additionalProperties: false
     },
-    { description: "Patch the stored fields of a user.", mutation: true }
+    { description: "Edit a user's presentation fields other than the role.", mutation: true }
   ),
   "user.delete": cmd(
     {
@@ -650,7 +650,7 @@ var userCommands = {
       },
       additionalProperties: false
     },
-    { description: "Delete a user account.", mutation: true }
+    { description: "Delete a user account other than the bridge's own GM user.", mutation: true }
   ),
   "user.role.set": cmd(
     {
@@ -663,7 +663,7 @@ var userCommands = {
       },
       additionalProperties: false
     },
-    { description: "Change the role of a user.", mutation: true }
+    { description: "Set the role of a user other than the bridge's own GM user.", mutation: true }
   ),
   "user.permissions.set": cmd(
     {
@@ -676,7 +676,10 @@ var userCommands = {
       },
       additionalProperties: false
     },
-    { description: "Change the per-user permission overrides of a user.", mutation: true }
+    {
+      description: "Grant, revoke, or drop per-user permission overrides on top of the role defaults.",
+      mutation: true
+    }
   )
 };
 
@@ -1274,7 +1277,10 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { description: "Duplicate a card stack, optionally with field overrides.", mutation: true }
+    {
+      description: "Duplicate a card stack; the copied cards get new ids and arrive undrawn while keeping their origin.",
+      mutation: true
+    }
   ),
   "cards.import-from-compendium": cmd(compendiumImportSchema(cardsPatchSchema), {
     description: "Import a card stack from a compendium pack into the world.",
@@ -1291,7 +1297,10 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { description: "Delete a card stack.", mutation: true }
+    {
+      description: "Delete a card stack after Foundry recalls its cards to their origin stacks.",
+      mutation: true
+    }
   ),
   "cards.ownership.set": cmd(ownershipSetSchema("cardsId", { levelSchema: ownershipLevelSchema }), {
     description: "Set the default and per-user ownership levels of a card stack.",
@@ -1323,7 +1332,10 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { description: "Return the cards of a stack to their origin stacks or reset the deck.", mutation: true }
+    {
+      description: "Recall a stack: a deck pulls its cards back from every other stack, a hand or pile returns its cards to their origin deck.",
+      mutation: true
+    }
   ),
   "cards.deal": cmd(
     {
@@ -1344,7 +1356,7 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { description: "Deal cards from a stack into other stacks.", mutation: true }
+    { description: "Deal a number of cards from a stack into each destination stack.", mutation: true }
   ),
   "cards.draw": cmd(
     {
@@ -1361,7 +1373,7 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { description: "Draw cards from one stack into another.", mutation: true }
+    { description: "Draw cards from a source stack into the target stack.", mutation: true }
   ),
   "cards.pass": cmd(
     {
@@ -1382,7 +1394,10 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { description: "Pass selected cards from one stack to another.", mutation: true }
+    {
+      description: "Pass named cards from a stack to a destination stack without an availability check.",
+      mutation: true
+    }
   ),
   "cards.card.list": cmd(
     {
@@ -1450,7 +1465,7 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { description: "Duplicate a card within its stack.", mutation: true }
+    { description: "Duplicate a card inside its stack, keeping its drawn state and origin.", mutation: true }
   ),
   "cards.card.delete": cmd(
     {
@@ -1544,7 +1559,7 @@ var chatCommands = {
       properties: { ...dryRunProperty },
       additionalProperties: false
     },
-    { description: "Delete every chat message of the world.", mutation: true }
+    { description: "Delete the entire chat log of the world.", mutation: true }
   )
 };
 
@@ -1738,19 +1753,19 @@ var combatCommands = {
     { description: "Delete a combat encounter.", mutation: true }
   ),
   "combat.start": cmd(combatActionSchema(), {
-    description: "Begin the first round of a combat encounter.",
+    description: "Begin an encounter at round 1, turn 0.",
     mutation: true
   }),
   "combat.activate": cmd(combatActionSchema(), {
-    description: "Make a combat encounter the active one for its scene.",
+    description: "Make an encounter the world's active one, deactivating every other active encounter.",
     mutation: true
   }),
   "combat.next-turn": cmd(combatAdvanceSchema(), {
-    description: "Advance a combat encounter to the next turn.",
+    description: "Advance a combat encounter to the next turn, rolling into the next round at the end of the order.",
     mutation: true
   }),
   "combat.previous-turn": cmd(combatAdvanceSchema(), {
-    description: "Rewind a combat encounter to the previous turn.",
+    description: "Rewind a combat encounter to the previous turn, which at turn 0 rewinds the round and at round 1 unstarts the encounter.",
     mutation: true
   }),
   "combat.next-round": cmd(combatAdvanceSchema(), {
@@ -1758,7 +1773,7 @@ var combatCommands = {
     mutation: true
   }),
   "combat.previous-round": cmd(combatAdvanceSchema(), {
-    description: "Rewind a combat encounter to the previous round.",
+    description: "Rewind a combat encounter to the previous round, which at round 1 unstarts the encounter.",
     mutation: true
   }),
   "combat.reset-initiative": cmd(combatActionSchema(), {
@@ -1766,11 +1781,11 @@ var combatCommands = {
     mutation: true
   }),
   "combat.roll-initiative": cmd(combatRollInitiativeSchema, {
-    description: "Roll initiative for selected combatants of an encounter.",
+    description: "Roll initiative for all, NPC-only, or selected combatants through Foundry's own rolls.",
     mutation: true
   }),
   "combat.set-initiative": cmd(combatSetInitiativeSchema, {
-    description: "Assign an initiative value to one combatant.",
+    description: "Assign an initiative value to one combatant without rolling or chat.",
     mutation: true
   }),
   "combat.combatant.list": cmd(
@@ -2049,12 +2064,15 @@ var fileCommands = {
       },
       additionalProperties: false
     },
-    { description: "Move or rename a file inside the active world's managed data tree.", mutation: true }
+    {
+      description: "Move or rename a file inside the active world's managed data tree where Foundry supports it.",
+      mutation: true
+    }
   )
 };
 var worldAuditCommands = {
   "world.audit-files": cmd(auditFilesSchema, {
-    description: "Find document file references that point to missing managed files."
+    description: "Report document references that point at files missing from the data source."
   })
 };
 
@@ -2166,7 +2184,7 @@ var gameCommands = {
       },
       additionalProperties: false
     },
-    { description: "Pause or resume the game for every connected user.", mutation: true }
+    { description: "Pause or unpause the game for every connected client.", mutation: true }
   )
 };
 
@@ -2183,7 +2201,7 @@ var imageCommands = {
       },
       additionalProperties: false
     },
-    { description: "Display an image to connected users.", sideEffect: true }
+    { description: "Open an image popout in the browsers of connected users.", sideEffect: true }
   )
 };
 
@@ -2607,7 +2625,10 @@ var journalCommands = {
       },
       additionalProperties: false
     },
-    { description: "Display a journal entry or one of its pages to connected users.", sideEffect: true }
+    {
+      description: "Open a journal entry or one of its pages in the browsers of connected users.",
+      sideEffect: true
+    }
   ),
   "journal.ownership.set": cmd(
     ownershipSetSchema("journalId", {
@@ -2801,7 +2822,7 @@ var macroCommands = {
       },
       additionalProperties: false
     },
-    { description: "Run an existing world macro in the GM client and return its result.", mutation: true }
+    { description: "Run a macro in the GM client and wait for it to finish.", mutation: true }
   ),
   "macro.import-from-compendium": cmd(compendiumImportSchema(macroPatchSchema), {
     description: "Import a macro from a compendium pack into the world.",
@@ -4576,7 +4597,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { description: "Add a script-executing behavior to a scene region.", mutation: true }
+    { description: "Add a region behavior that runs a macro when the region fires.", mutation: true }
   ),
   "scene.region.behavior.executable.update": cmd(
     {
@@ -4591,7 +4612,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { description: "Patch a script-executing behavior of a scene region.", mutation: true }
+    { description: "Edit a macro-running region behavior.", mutation: true }
   ),
   "scene.region.behavior.executable.clone": cmd(
     {
@@ -4607,7 +4628,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { description: "Duplicate a script-executing behavior of a scene region.", mutation: true }
+    { description: "Duplicate a macro-running region behavior.", mutation: true }
   )
 };
 
@@ -4807,7 +4828,7 @@ var sceneCommands = {
       },
       additionalProperties: false
     },
-    { description: "Make a scene the active scene of the world.", mutation: true }
+    { description: "Make a scene the active one for the whole world.", mutation: true }
   ),
   "scene.pull-users": cmd(
     {
@@ -4819,7 +4840,7 @@ var sceneCommands = {
       },
       additionalProperties: false
     },
-    { description: "Move connected users to view a scene.", sideEffect: true }
+    { description: "Pull the views of currently online users to a scene.", sideEffect: true }
   ),
   "scene.ownership.set": cmd(ownershipSetSchema("sceneId", { levelSchema: ownershipLevelSchema }), {
     description: "Set the default and per-user ownership levels of a scene.",
@@ -4844,7 +4865,7 @@ var worldSearchSchema = {
 };
 var worldSearchCommands = {
   "world.search": cmd(worldSearchSchema, {
-    description: "Search world documents and optionally compendium indexes by name or full text."
+    description: "Search world and optionally compendium documents through the bridge's text index."
   })
 };
 
@@ -4886,7 +4907,7 @@ var settingCommands = {
       properties: { ...batchIdsProperty },
       additionalProperties: false
     },
-    { description: "Read several world settings in one request." }
+    { description: "Read several settings in one request, reporting unknown ids per element." }
   ),
   "setting.set": cmd(
     {
@@ -4898,7 +4919,7 @@ var settingCommands = {
       },
       additionalProperties: false
     },
-    { description: "Write a registered world setting.", mutation: true }
+    { description: "Write one registered setting.", mutation: true }
   ),
   "setting.set-many": cmd(
     {
@@ -4915,7 +4936,10 @@ var settingCommands = {
       },
       additionalProperties: false
     },
-    { description: "Write several registered world settings in one request.", mutation: true }
+    {
+      description: "Write several registered settings in one request, stopping at the first element Foundry refuses.",
+      mutation: true
+    }
   )
 };
 
@@ -5087,7 +5111,7 @@ var tableCommands = {
     mutation: true
   }),
   "table.draw": cmd(tableDrawSchema, {
-    description: "Roll on a table and record the drawn results.",
+    description: "Draw one or more results from a roll table through Foundry's own draw.",
     mutation: true
   }),
   "table.reset": cmd(
@@ -5101,7 +5125,7 @@ var tableCommands = {
       },
       additionalProperties: false
     },
-    { description: "Mark every result of a roll table as not yet drawn.", mutation: true }
+    { description: "Clear the drawn flag on every result of a roll table.", mutation: true }
   ),
   "table.ownership.set": cmd(ownershipSetSchema("tableId", { levelSchema: ownershipLevelSchema }), {
     description: "Set the default and per-user ownership levels of a roll table.",

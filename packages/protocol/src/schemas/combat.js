@@ -211,19 +211,21 @@ export const combatCommands = {
     { description: "Delete a combat encounter.", mutation: true }
   ),
   "combat.start": cmd(combatActionSchema(), {
-    description: "Begin the first round of a combat encounter.",
+    description: "Begin an encounter at round 1, turn 0.",
     mutation: true
   }),
   "combat.activate": cmd(combatActionSchema(), {
-    description: "Make a combat encounter the active one for its scene.",
+    description: "Make an encounter the world's active one, deactivating every other active encounter.",
     mutation: true
   }),
   "combat.next-turn": cmd(combatAdvanceSchema(), {
-    description: "Advance a combat encounter to the next turn.",
+    description:
+      "Advance a combat encounter to the next turn, rolling into the next round at the end of the order.",
     mutation: true
   }),
   "combat.previous-turn": cmd(combatAdvanceSchema(), {
-    description: "Rewind a combat encounter to the previous turn.",
+    description:
+      "Rewind a combat encounter to the previous turn, which at turn 0 rewinds the round and at round 1 unstarts the encounter.",
     mutation: true
   }),
   "combat.next-round": cmd(combatAdvanceSchema(), {
@@ -231,7 +233,7 @@ export const combatCommands = {
     mutation: true
   }),
   "combat.previous-round": cmd(combatAdvanceSchema(), {
-    description: "Rewind a combat encounter to the previous round.",
+    description: "Rewind a combat encounter to the previous round, which at round 1 unstarts the encounter.",
     mutation: true
   }),
   "combat.reset-initiative": cmd(combatActionSchema(), {
@@ -239,11 +241,11 @@ export const combatCommands = {
     mutation: true
   }),
   "combat.roll-initiative": cmd(combatRollInitiativeSchema, {
-    description: "Roll initiative for selected combatants of an encounter.",
+    description: "Roll initiative for all, NPC-only, or selected combatants through Foundry's own rolls.",
     mutation: true
   }),
   "combat.set-initiative": cmd(combatSetInitiativeSchema, {
-    description: "Assign an initiative value to one combatant.",
+    description: "Assign an initiative value to one combatant without rolling or chat.",
     mutation: true
   }),
   "combat.combatant.list": cmd(

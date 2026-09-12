@@ -169,7 +169,7 @@ export const tableCommands = {
     mutation: true
   }),
   "table.draw": cmd(tableDrawSchema, {
-    description: "Roll on a table and record the drawn results.",
+    description: "Draw one or more results from a roll table through Foundry's own draw.",
     mutation: true
   }),
   "table.reset": cmd(
@@ -183,7 +183,7 @@ export const tableCommands = {
       },
       additionalProperties: false
     },
-    { description: "Mark every result of a roll table as not yet drawn.", mutation: true }
+    { description: "Clear the drawn flag on every result of a roll table.", mutation: true }
   ),
   "table.ownership.set": cmd(ownershipSetSchema("tableId", { levelSchema: ownershipLevelSchema }), {
     description: "Set the default and per-user ownership levels of a roll table.",

@@ -8,7 +8,8 @@ import {
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 
 export function registerSetting({ program, dependencies }: RegistrationContext) {
@@ -33,18 +34,17 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
       "(or a manual browser reload) before Foundry acts on it."
     ].join("\n")
   );
-  addNameFilterOption(addPaginationOptions(setting.command("list"))).action(
-    async function listSettings(options: { name?: string; limit?: number; offset?: number }) {
-      await executeRemoteCommand({
-        commandName: "setting.list",
-        params: { ...nameFilterParams(options), ...paginationParams(options) },
-        command: this,
-        dependencies
-      });
-    }
-  );
-  setting
-    .command("get")
+  addNameFilterOption(
+    addPaginationOptions(bindProtocolCommand(setting.command("list"), "setting.list"))
+  ).action(async function listSettings(options: { name?: string; limit?: number; offset?: number }) {
+    await executeRemoteCommand({
+      commandName: "setting.list",
+      params: { ...nameFilterParams(options), ...paginationParams(options) },
+      command: this,
+      dependencies
+    });
+  });
+  bindProtocolCommand(setting.command("get"), "setting.get")
     .requiredOption("--namespace <namespace>", 'Setting namespace (e.g. "core" or a module id)')
     .requiredOption("--key <key>", "Setting key within the namespace")
     .action(async function getSetting(options: { namespace: string; key: string }) {
@@ -55,11 +55,7 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
         dependencies
       });
     });
-  setting
-    .command("get-many")
-    .description(
-      "Read several settings in ONE call (an unknown id reports its own error, not the whole call)"
-    )
+  bindProtocolCommand(setting.command("get-many"), "setting.get-many")
     .requiredOption(
       "--ids <list>",
       'Comma-separated setting ids in "namespace.key" form (e.g. core.chatBubbles,my-module.apiKey)',
@@ -73,9 +69,7 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
         dependencies
       });
     });
-  setting
-    .command("set")
-    .description("Write one registered setting")
+  bindProtocolCommand(setting.command("set"), "setting.set")
     .requiredOption("--namespace <namespace>", 'Setting namespace (e.g. "core" or a module id)')
     .requiredOption("--key <key>", "Setting key within the namespace")
     .requiredOption(
@@ -91,9 +85,7 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
         dependencies
       });
     });
-  setting
-    .command("set-many")
-    .description("Write several settings in ONE call (stops at the first element Foundry refuses)")
+  bindProtocolCommand(setting.command("set-many"), "setting.set-many")
     .addOption(
       new Option(
         "--items-json <json>",

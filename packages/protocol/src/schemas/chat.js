@@ -85,6 +85,6 @@ export const chatCommands = {
       properties: { ...dryRunProperty },
       additionalProperties: false
     },
-    { description: "Delete every chat message of the world.", mutation: true }
+    { description: "Delete the entire chat log of the world.", mutation: true }
   )
 };

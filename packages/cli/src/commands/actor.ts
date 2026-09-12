@@ -31,7 +31,8 @@ import {
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 import { write } from "../deps.js";
 
@@ -56,35 +57,35 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     commandName: "actor.ownership.set",
     noun: "actor"
   });
-  addNameFilterOption(addPaginationOptions(actor.command("list"))).action(async function listActors(options: {
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
-    await executeRemoteCommand({
-      commandName: "actor.list",
-      params: { ...nameFilterParams(options), ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
-  addActorIncludeOption(actor.command("get").requiredOption("--actor-id <actorId>", "Actor id")).action(
-    async function getActor(options: { actorId: string; include?: string[] }) {
+  addNameFilterOption(addPaginationOptions(bindProtocolCommand(actor.command("list"), "actor.list"))).action(
+    async function listActors(options: { name?: string; limit?: number; offset?: number }) {
       await executeRemoteCommand({
-        commandName: "actor.get",
-        params: {
-          actorId: options.actorId,
-          ...(options.include ? { include: options.include } : {})
-        },
+        commandName: "actor.list",
+        params: { ...nameFilterParams(options), ...paginationParams(options) },
         command: this,
         dependencies
       });
     }
   );
   addActorIncludeOption(
-    actor
-      .command("get-many")
-      .requiredOption("--ids <list>", "Comma-separated actor ids (atomic: all must exist)", parseIdList)
+    bindProtocolCommand(actor.command("get"), "actor.get").requiredOption("--actor-id <actorId>", "Actor id")
+  ).action(async function getActor(options: { actorId: string; include?: string[] }) {
+    await executeRemoteCommand({
+      commandName: "actor.get",
+      params: {
+        actorId: options.actorId,
+        ...(options.include ? { include: options.include } : {})
+      },
+      command: this,
+      dependencies
+    });
+  });
+  addActorIncludeOption(
+    bindProtocolCommand(actor.command("get-many"), "actor.get-many").requiredOption(
+      "--ids <list>",
+      "Comma-separated actor ids (atomic: all must exist)",
+      parseIdList
+    )
   ).action(async function getManyActors(options: { ids: string[]; include?: string[] }) {
     await executeRemoteCommand({
       commandName: "actor.get-many",
@@ -98,7 +99,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
   });
   addReservedIncludeOption(
     addActorFieldOptions(
-      addIdempotencyKeyOption(actor.command("create"))
+      addIdempotencyKeyOption(bindProtocolCommand(actor.command("create"), "actor.create"))
         .requiredOption("--name <name>", "Actor name")
         .requiredOption("--type <type>", "Actor type (e.g. character, npc)"),
       "create"
@@ -119,8 +120,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
   });
   addReservedIncludeOption(
     addActorFieldOptions(
-      actor
-        .command("update")
+      bindProtocolCommand(actor.command("update"), "actor.update")
         .requiredOption("--actor-id <actorId>", "Actor id")
         .option("--name <name>", "New actor name"),
       "update"
@@ -140,7 +140,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     });
   });
   addActorFieldOptions(
-    addIdempotencyKeyOption(actor.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(actor.command("clone"), "actor.clone"))
       .requiredOption("--actor-id <actorId>", "Source actor id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
@@ -152,8 +152,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  actor
-    .command("delete")
+  bindProtocolCommand(actor.command("delete"), "actor.delete")
     .requiredOption("--actor-id <actorId>", "Actor id")
     .option("--force", "Allow deleting an actor referenced by tokens")
     .action(async function deleteActorCommand(options: { actorId: string; force?: boolean }) {
@@ -164,7 +163,9 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(actor.command("import-from-compendium"))
+  addIdempotencyKeyOption(
+    bindProtocolCommand(actor.command("import-from-compendium"), "actor.import-from-compendium")
+  )
     .requiredOption("--pack <pack>", "Compendium pack id (e.g. dnd5e.monsters)")
     .requiredOption("--entry-id <entryId>", "Compendium entry id")
     .option("--folder <folder>", "Destination folder id")
@@ -195,7 +196,12 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
 
   const actorItem = actor.command("item").description("Foundry actor embedded item commands");
   addNameFilterOption(
-    addPaginationOptions(actorItem.command("list").requiredOption("--actor-id <actorId>", "Actor id")).option(
+    addPaginationOptions(
+      bindProtocolCommand(actorItem.command("list"), "actor.item.list").requiredOption(
+        "--actor-id <actorId>",
+        "Actor id"
+      )
+    ).option(
       "--include <fields>",
       "Comma-separated extra fields to include per row (allowed: flags, effects)",
       parseIncludeFields
@@ -221,7 +227,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
   });
   addReservedIncludeOption(
     addEmbeddedItemFieldOptions(
-      addIdempotencyKeyOption(actorItem.command("create"))
+      addIdempotencyKeyOption(bindProtocolCommand(actorItem.command("create"), "actor.item.create"))
         .requiredOption("--actor-id <actorId>", "Actor id")
         .requiredOption("--name <name>", "Item name")
         .requiredOption("--type <type>", "Item type"),
@@ -247,8 +253,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
   });
   addReservedIncludeOption(
     addEmbeddedItemFieldOptions(
-      actorItem
-        .command("update")
+      bindProtocolCommand(actorItem.command("update"), "actor.item.update")
         .requiredOption("--actor-id <actorId>", "Actor id")
         .requiredOption("--item-id <itemId>", "Item id")
         .option("--name <name>", "New item name"),
@@ -273,8 +278,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     });
   });
   addReservedIncludeOption(
-    actorItem
-      .command("get")
+    bindProtocolCommand(actorItem.command("get"), "actor.item.get")
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--item-id <itemId>", "Item id"),
     "on this command"
@@ -291,7 +295,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     });
   });
   addEmbeddedItemFieldOptions(
-    addIdempotencyKeyOption(actorItem.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(actorItem.command("clone"), "actor.item.clone"))
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--item-id <itemId>", "Source item id")
       .option("--name <name>", "Name override for the clone"),
@@ -312,7 +316,9 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     });
   });
   addReservedIncludeOption(
-    addIdempotencyKeyOption(actorItem.command("import-from-compendium"))
+    addIdempotencyKeyOption(
+      bindProtocolCommand(actorItem.command("import-from-compendium"), "actor.item.import-from-compendium")
+    )
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--pack <pack>", "Compendium pack id (e.g. dnd5e.items)")
       .requiredOption("--entry-id <entryId>", "Compendium entry id")
@@ -340,8 +346,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  actorItem
-    .command("delete")
+  bindProtocolCommand(actorItem.command("delete"), "actor.item.delete")
     .requiredOption("--actor-id <actorId>", "Actor id")
     .requiredOption("--item-id <itemId>", "Item id")
     .action(async function deleteActorItem(options: { actorId: string; itemId: string }) {
@@ -357,7 +362,12 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
 
   registerBatchWriteCommands(actorEffect, { prefix: "actor.effect", noun: "effect", scope: "actor" });
   addNameFilterOption(
-    addPaginationOptions(actorEffect.command("list").requiredOption("--actor-id <actorId>", "Actor id"))
+    addPaginationOptions(
+      bindProtocolCommand(actorEffect.command("list"), "actor.effect.list").requiredOption(
+        "--actor-id <actorId>",
+        "Actor id"
+      )
+    )
   ).action(async function listActorEffects(options: {
     actorId: string;
     name?: string;
@@ -372,7 +382,10 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     });
   });
   addPaginationOptions(
-    actorEffect.command("applied").requiredOption("--actor-id <actorId>", "Actor id")
+    bindProtocolCommand(actorEffect.command("applied"), "actor.effect.applied").requiredOption(
+      "--actor-id <actorId>",
+      "Actor id"
+    )
   ).action(async function listAppliedActorEffects(options: {
     actorId: string;
     limit?: number;
@@ -385,8 +398,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  actorEffect
-    .command("get")
+  bindProtocolCommand(actorEffect.command("get"), "actor.effect.get")
     .requiredOption("--actor-id <actorId>", "Actor id")
     .requiredOption("--effect-id <effectId>", "Effect id")
     .action(async function getActorEffect(options: { actorId: string; effectId: string }) {
@@ -398,7 +410,9 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    addIdempotencyKeyOption(actorEffect.command("create")).requiredOption("--actor-id <actorId>", "Actor id"),
+    addIdempotencyKeyOption(
+      bindProtocolCommand(actorEffect.command("create"), "actor.effect.create")
+    ).requiredOption("--actor-id <actorId>", "Actor id"),
     "create",
     " (item parents only)"
   )
@@ -412,8 +426,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    actorEffect
-      .command("update")
+    bindProtocolCommand(actorEffect.command("update"), "actor.effect.update")
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--effect-id <effectId>", "Effect id"),
     "update",
@@ -435,7 +448,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    addIdempotencyKeyOption(actorEffect.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(actorEffect.command("clone"), "actor.effect.clone"))
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--effect-id <effectId>", "Source effect id"),
     "clone",
@@ -452,8 +465,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  actorEffect
-    .command("delete")
+  bindProtocolCommand(actorEffect.command("delete"), "actor.effect.delete")
     .requiredOption("--actor-id <actorId>", "Actor id")
     .requiredOption("--effect-id <effectId>", "Effect id")
     .action(async function deleteActorEffect(options: { actorId: string; effectId: string }) {
@@ -478,8 +490,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
   });
   addNameFilterOption(
     addPaginationOptions(
-      actorItemEffect
-        .command("list")
+      bindProtocolCommand(actorItemEffect.command("list"), "actor.item.effect.list")
         .requiredOption("--actor-id <actorId>", "Actor id")
         .requiredOption("--item-id <itemId>", "Item id")
     )
@@ -502,8 +513,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  actorItemEffect
-    .command("get")
+  bindProtocolCommand(actorItemEffect.command("get"), "actor.item.effect.get")
     .requiredOption("--actor-id <actorId>", "Actor id")
     .requiredOption("--item-id <itemId>", "Item id")
     .requiredOption("--effect-id <effectId>", "Effect id")
@@ -520,7 +530,9 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    addIdempotencyKeyOption(actorItemEffect.command("create"))
+    addIdempotencyKeyOption(
+      bindProtocolCommand(actorItemEffect.command("create"), "actor.item.effect.create")
+    )
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--item-id <itemId>", "Item id"),
     "create"
@@ -537,8 +549,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    actorItemEffect
-      .command("update")
+    bindProtocolCommand(actorItemEffect.command("update"), "actor.item.effect.update")
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--item-id <itemId>", "Item id")
       .requiredOption("--effect-id <effectId>", "Effect id"),
@@ -561,7 +572,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    addIdempotencyKeyOption(actorItemEffect.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(actorItemEffect.command("clone"), "actor.item.effect.clone"))
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--item-id <itemId>", "Item id")
       .requiredOption("--effect-id <effectId>", "Source effect id"),
@@ -583,8 +594,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  actorItemEffect
-    .command("delete")
+  bindProtocolCommand(actorItemEffect.command("delete"), "actor.item.effect.delete")
     .requiredOption("--actor-id <actorId>", "Actor id")
     .requiredOption("--item-id <itemId>", "Item id")
     .requiredOption("--effect-id <effectId>", "Effect id")

@@ -42,7 +42,7 @@ export const settingCommands = {
       properties: { ...batchIdsProperty },
       additionalProperties: false
     },
-    { description: "Read several world settings in one request." }
+    { description: "Read several settings in one request, reporting unknown ids per element." }
   ),
   "setting.set": cmd(
     {
@@ -54,7 +54,7 @@ export const settingCommands = {
       },
       additionalProperties: false
     },
-    { description: "Write a registered world setting.", mutation: true }
+    { description: "Write one registered setting.", mutation: true }
   ),
   "setting.set-many": cmd(
     {
@@ -71,6 +71,10 @@ export const settingCommands = {
       },
       additionalProperties: false
     },
-    { description: "Write several registered world settings in one request.", mutation: true }
+    {
+      description:
+        "Write several registered settings in one request, stopping at the first element Foundry refuses.",
+      mutation: true
+    }
   )
 };

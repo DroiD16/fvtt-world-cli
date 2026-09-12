@@ -145,12 +145,16 @@ export const fileCommands = {
       },
       additionalProperties: false
     },
-    { description: "Move or rename a file inside the active world's managed data tree.", mutation: true }
+    {
+      description:
+        "Move or rename a file inside the active world's managed data tree where Foundry supports it.",
+      mutation: true
+    }
   )
 };
 
 export const worldAuditCommands = {
   "world.audit-files": cmd(auditFilesSchema, {
-    description: "Find document file references that point to missing managed files."
+    description: "Report document references that point at files missing from the data source."
   })
 };
