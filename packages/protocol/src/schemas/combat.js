@@ -170,8 +170,8 @@ const combatantGroupIdSchema = {
 };
 
 export const combatCommands = {
-  "combat.list": cmd(paginatedListSchema),
-  "combat.get": cmd(combatIdSchema),
+  "combat.list": cmd(paginatedListSchema, { description: "List the combat encounters of the world." }),
+  "combat.get": cmd(combatIdSchema, { description: "Read one combat encounter with its combatants." }),
   "combat.create": cmd(
     {
       type: "object",
@@ -183,7 +183,7 @@ export const combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a combat encounter.", mutation: true }
   ),
   "combat.update": cmd(
     {
@@ -196,7 +196,7 @@ export const combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a combat encounter.", mutation: true }
   ),
   "combat.delete": cmd(
     {
@@ -208,27 +208,57 @@ export const combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a combat encounter.", mutation: true }
   ),
-  "combat.start": cmd(combatActionSchema(), { mutation: true }),
-  "combat.activate": cmd(combatActionSchema(), { mutation: true }),
-  "combat.next-turn": cmd(combatAdvanceSchema(), { mutation: true }),
-  "combat.previous-turn": cmd(combatAdvanceSchema(), { mutation: true }),
-  "combat.next-round": cmd(combatAdvanceSchema(), { mutation: true }),
-  "combat.previous-round": cmd(combatAdvanceSchema(), { mutation: true }),
-  "combat.reset-initiative": cmd(combatActionSchema(), { mutation: true }),
-  "combat.roll-initiative": cmd(combatRollInitiativeSchema, { mutation: true }),
-  "combat.set-initiative": cmd(combatSetInitiativeSchema, { mutation: true }),
-  "combat.combatant.list": cmd({
-    type: "object",
-    required: ["combatId"],
-    properties: {
-      combatId: { type: "string", minLength: 1 },
-      ...paginationProperties
-    },
-    additionalProperties: false
+  "combat.start": cmd(combatActionSchema(), {
+    description: "Begin the first round of a combat encounter.",
+    mutation: true
   }),
-  "combat.combatant.get": cmd(combatantIdSchema),
+  "combat.activate": cmd(combatActionSchema(), {
+    description: "Make a combat encounter the active one for its scene.",
+    mutation: true
+  }),
+  "combat.next-turn": cmd(combatAdvanceSchema(), {
+    description: "Advance a combat encounter to the next turn.",
+    mutation: true
+  }),
+  "combat.previous-turn": cmd(combatAdvanceSchema(), {
+    description: "Rewind a combat encounter to the previous turn.",
+    mutation: true
+  }),
+  "combat.next-round": cmd(combatAdvanceSchema(), {
+    description: "Advance a combat encounter to the next round.",
+    mutation: true
+  }),
+  "combat.previous-round": cmd(combatAdvanceSchema(), {
+    description: "Rewind a combat encounter to the previous round.",
+    mutation: true
+  }),
+  "combat.reset-initiative": cmd(combatActionSchema(), {
+    description: "Clear the initiative of every combatant in an encounter.",
+    mutation: true
+  }),
+  "combat.roll-initiative": cmd(combatRollInitiativeSchema, {
+    description: "Roll initiative for selected combatants of an encounter.",
+    mutation: true
+  }),
+  "combat.set-initiative": cmd(combatSetInitiativeSchema, {
+    description: "Assign an initiative value to one combatant.",
+    mutation: true
+  }),
+  "combat.combatant.list": cmd(
+    {
+      type: "object",
+      required: ["combatId"],
+      properties: {
+        combatId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
+    },
+    { description: "List the combatants of an encounter." }
+  ),
+  "combat.combatant.get": cmd(combatantIdSchema, { description: "Read one combatant of an encounter." }),
   "combat.combatant.create": cmd(
     {
       type: "object",
@@ -241,7 +271,7 @@ export const combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a combatant to an encounter.", mutation: true }
   ),
   "combat.combatant.update": cmd(
     {
@@ -255,7 +285,7 @@ export const combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a combatant.", mutation: true }
   ),
   "combat.combatant.delete": cmd(
     {
@@ -268,18 +298,23 @@ export const combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a combatant from an encounter.", mutation: true }
   ),
-  "combat.group.list": cmd({
-    type: "object",
-    required: ["combatId"],
-    properties: {
-      combatId: { type: "string", minLength: 1 },
-      ...paginationProperties
+  "combat.group.list": cmd(
+    {
+      type: "object",
+      required: ["combatId"],
+      properties: {
+        combatId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
+    { description: "List the combatant groups of an encounter." }
+  ),
+  "combat.group.get": cmd(combatantGroupIdSchema, {
+    description: "Read one combatant group of an encounter."
   }),
-  "combat.group.get": cmd(combatantGroupIdSchema),
   "combat.group.create": cmd(
     {
       type: "object",
@@ -292,7 +327,7 @@ export const combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a combatant group in an encounter.", mutation: true }
   ),
   "combat.group.update": cmd(
     {
@@ -306,7 +341,7 @@ export const combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a combatant group.", mutation: true }
   ),
   "combat.group.delete": cmd(
     {
@@ -319,6 +354,6 @@ export const combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a combatant group of an encounter.", mutation: true }
   )
 };

@@ -122,14 +122,19 @@ const cardsIdSchema = {
 };
 
 export const cardsCommands = {
-  "cards.list": cmd(nameFilteredListSchema),
-  "cards.get": cmd(cardsIdSchema),
-  "cards.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty },
-    additionalProperties: false
+  "cards.list": cmd(nameFilteredListSchema, {
+    description: "List the card stacks with optional name filter and pagination."
   }),
+  "cards.get": cmd(cardsIdSchema, { description: "Read one card stack with its cards." }),
+  "cards.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty },
+      additionalProperties: false
+    },
+    { description: "Read several card stacks by id in one request." }
+  ),
   "cards.create": cmd(
     {
       type: "object",
@@ -141,7 +146,7 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a card stack.", mutation: true }
   ),
   "cards.update": cmd(
     {
@@ -154,7 +159,7 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a card stack.", mutation: true }
   ),
   "cards.clone": cmd(
     {
@@ -168,9 +173,12 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a card stack, optionally with field overrides.", mutation: true }
   ),
-  "cards.import-from-compendium": cmd(compendiumImportSchema(cardsPatchSchema), { mutation: true }),
+  "cards.import-from-compendium": cmd(compendiumImportSchema(cardsPatchSchema), {
+    description: "Import a card stack from a compendium pack into the world.",
+    mutation: true
+  }),
   "cards.delete": cmd(
     {
       type: "object",
@@ -182,9 +190,10 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a card stack.", mutation: true }
   ),
   "cards.ownership.set": cmd(ownershipSetSchema("cardsId", { levelSchema: ownershipLevelSchema }), {
+    description: "Set the default and per-user ownership levels of a card stack.",
     mutation: true
   }),
   "cards.shuffle": cmd(
@@ -199,7 +208,7 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Shuffle the cards of a stack.", mutation: true }
   ),
   "cards.reset": cmd(
     {
@@ -213,7 +222,7 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Return the cards of a stack to their origin stacks or reset the deck.", mutation: true }
   ),
   "cards.deal": cmd(
     {
@@ -234,7 +243,7 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Deal cards from a stack into other stacks.", mutation: true }
   ),
   "cards.draw": cmd(
     {
@@ -251,7 +260,7 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Draw cards from one stack into another.", mutation: true }
   ),
   "cards.pass": cmd(
     {
@@ -272,27 +281,33 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Pass selected cards from one stack to another.", mutation: true }
   ),
-  "cards.card.list": cmd({
-    type: "object",
-    required: [],
-    properties: {
-      cardsId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "cards.card.list": cmd(
+    {
+      type: "object",
+      required: [],
+      properties: {
+        cardsId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "cards.card.get": cmd({
-    type: "object",
-    required: ["cardsId", "cardId"],
-    properties: {
-      cardsId: { type: "string", minLength: 1 },
-      cardId: { type: "string", minLength: 1 }
+    { description: "List the cards of a stack." }
+  ),
+  "cards.card.get": cmd(
+    {
+      type: "object",
+      required: ["cardsId", "cardId"],
+      properties: {
+        cardsId: { type: "string", minLength: 1 },
+        cardId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one card of a stack." }
+  ),
   "cards.card.create": cmd(
     {
       type: "object",
@@ -306,7 +321,7 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a card to a stack.", mutation: true }
   ),
   "cards.card.update": cmd(
     {
@@ -320,7 +335,7 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a card.", mutation: true }
   ),
   "cards.card.clone": cmd(
     {
@@ -335,7 +350,7 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a card within its stack.", mutation: true }
   ),
   "cards.card.delete": cmd(
     {
@@ -348,6 +363,6 @@ export const cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a card from a stack.", mutation: true }
   )
 };

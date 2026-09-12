@@ -34,6 +34,18 @@ export const BRIDGE_TAKEOVER_CLOSE_REASON = "Bridge session taken over by the sa
 export const BRIDGE_RELEASE_CLOSE_CODE = 4002;
 export const BRIDGE_RELEASE_CLOSE_REASON = "Bridge released";
 
+export const DAEMON_STOP_CLOSE_CODE = 4003;
+export const DAEMON_STOP_CLOSE_REASON_MAX_BYTES = 123;
+export const DAEMON_STOP_REASONS = Object.freeze(["explicit", "replacement", "idle"]);
+export const DAEMON_SHUTDOWN_MODES = Object.freeze(["ifIdle", "explicit"]);
+export const DAEMON_STATES = Object.freeze(["running", "stopping"]);
+export const DAEMON_HTTP_ROUTES = Object.freeze({
+  INFO: "/daemon/info",
+  SHUTDOWN: "/daemon/shutdown"
+});
+export const DAEMON_HTTP_BODY_MAX_BYTES = 4_096;
+export const DAEMON_IDLE_GRACE_DEFAULT_MS = 10 * 60 * 1_000;
+
 export const APPROVAL_AWAIT_PARK_CAP_MS = 25_000;
 export const APPROVAL_RESULT_RETENTION_MS = 5 * 60 * 1_000;
 export const APPROVAL_PENDING_MAX = 20;
@@ -336,5 +348,13 @@ export const ERROR_CODES = Object.freeze({
 
   APPROVAL_UNKNOWN: "APPROVAL_UNKNOWN",
 
-  APPROVAL_STALE: "APPROVAL_STALE"
+  APPROVAL_STALE: "APPROVAL_STALE",
+
+  DAEMON_VERSION_MISMATCH: "DAEMON_VERSION_MISMATCH",
+  DAEMON_PORT_OCCUPIED: "DAEMON_PORT_OCCUPIED",
+  DAEMON_NOT_MANAGED: "DAEMON_NOT_MANAGED",
+  DAEMON_START_FAILED: "DAEMON_START_FAILED",
+  DAEMON_BUSY: "DAEMON_BUSY",
+  DAEMON_INSTANCE_CHANGED: "DAEMON_INSTANCE_CHANGED",
+  DAEMON_STOP_TIMEOUT: "DAEMON_STOP_TIMEOUT"
 });

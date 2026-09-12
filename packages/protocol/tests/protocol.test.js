@@ -15,6 +15,33 @@ import * as protocol from "../src/index.js";
 import {
   APPROVAL_AWAIT_PARK_CAP_MS,
   APPROVAL_PENDING_MAX,
+  COMMAND_FAMILIES,
+  DAEMON_HTTP_BODY_MAX_BYTES,
+  DAEMON_HTTP_ROUTES,
+  DAEMON_INFO_SCHEMA,
+  DAEMON_SHUTDOWN_ACCEPTED_SCHEMA,
+  DAEMON_SHUTDOWN_MODES,
+  DAEMON_SHUTDOWN_REQUEST_SCHEMA,
+  DAEMON_STATES,
+  DAEMON_STOP_CLOSE_CODE,
+  DAEMON_STOP_CLOSE_REASON_MAX_BYTES,
+  DAEMON_STOP_NOTICE_SCHEMA,
+  DAEMON_STOP_REASONS,
+  READ_ONLY_COMMANDS,
+  SIDE_EFFECT_COMMANDS,
+  createDaemonStopCloseReason,
+  familyOf,
+  getCommandDescription,
+  getCommandMetadata,
+  hasSideEffect,
+  isMutationCommand,
+  isReadOnlyCommand,
+  parseDaemonStopCloseReason,
+  supportsDryRun,
+  validateDaemonInfo,
+  validateDaemonShutdownAccepted,
+  validateDaemonShutdownRequest,
+  validateDaemonStopNotice,
   APPROVAL_RESULT_RETENTION_MS,
   APPROVAL_TIMEOUT_DEFAULT_MINUTES,
   APPROVAL_TIMEOUT_MAX_MINUTES,
@@ -119,7 +146,7 @@ import {
   validateTransportMessage,
   wsMaxPayloadForUploadLimit
 } from "../src/index.js";
-import { mergeCommandFamilies } from "../src/schemas/shared.js";
+import { cmd, mergeCommandFamilies } from "../src/schemas/shared.js";
 
 const REPO_ROOT = path.resolve(path.dirname(OUTPUT_PATH), "../../../..");
 
@@ -7787,5 +7814,227 @@ describe("protocol contract", () => {
 
       expect(SEARCH_RESULT_MAX_LIMIT * SEARCH_SNIPPET_MAX_CHARS * 4).toBeLessThan(SEARCH_RESPONSE_MAX_BYTES);
     });
+  });
+});
+
+describe("command descriptions and metadata", () => {
+  const POLICY_WORDS = /\b(allow(s|ed|ing)?|approv(e|es|ed|al|als|ing)|den(y|ies|ied|ial|ials))\b/i;
+
+  it("gives every registry command one bounded English sentence free of policy posture words", () => {
+    for (const name of COMMAND_NAMES) {
+      const description = COMMAND_DEFINITIONS[name].description;
+      expect(typeof description, name).toBe("string");
+      expect(description.trim(), name).toBe(description);
+      expect(description.length, name).toBeGreaterThanOrEqual(12);
+      expect(description.length, name).toBeLessThanOrEqual(160);
+      expect(description, name).toMatch(/^[A-Z].*\.$/);
+      expect(description.slice(0, -1), name).not.toMatch(/[.!?]/);
+      expect(description, name).not.toMatch(POLICY_WORDS);
+      expect(getCommandDescription(name)).toBe(description);
+    }
+    expect(getCommandDescription("nope.command")).toBeNull();
+  });
+
+  it("refuses a command definition without a description", () => {
+    expect(() => cmd({ type: "object" }, /** @type {any} */ ({}))).toThrow(/description/);
+    expect(() => cmd({ type: "object" }, { description: "   " })).toThrow(/description/);
+  });
+
+  it("derives the family list from the registry prefixes", () => {
+    expect([...COMMAND_FAMILIES]).toEqual([...new Set(COMMAND_NAMES.map((name) => name.split(".")[0]))]);
+    expect(familyOf("scene.token.item.effect.list")).toBe("scene");
+    for (const name of COMMAND_NAMES) expect(COMMAND_FAMILIES).toContain(familyOf(name));
+  });
+
+  it("keeps isMutationCommand aligned with the mutation flag of every entry", () => {
+    for (const name of COMMAND_NAMES) {
+      expect(isMutationCommand(name), name).toBe(COMMAND_DEFINITIONS[name].mutation === true);
+      expect(isMutationCommand(name), name).toBe(WRITE_COMMANDS.includes(name));
+    }
+    expect(isMutationCommand("nope.command")).toBe(false);
+  });
+
+  it("stores sideEffect only on non-mutating commands whose effect is not a document write", () => {
+    expect([...SIDE_EFFECT_COMMANDS]).toEqual([
+      "system.reload",
+      "scene.pull-users",
+      "journal.show",
+      "image.show",
+      "approval.cancel"
+    ]);
+    for (const name of SIDE_EFFECT_COMMANDS) {
+      expect(COMMAND_DEFINITIONS[name].mutation, name).toBe(false);
+      expect(COMMAND_DEFINITIONS[name].sideEffect, name).toBe(true);
+      expect(isReadOnlyCommand(name), name).toBe(false);
+      expect(hasSideEffect(name), name).toBe(true);
+    }
+    for (const name of COMMAND_NAMES) {
+      if (COMMAND_DEFINITIONS[name].mutation) {
+        expect(Object.hasOwn(COMMAND_DEFINITIONS[name], "sideEffect"), name).toBe(false);
+        expect(hasSideEffect(name), name).toBe(true);
+        expect(isReadOnlyCommand(name), name).toBe(false);
+      }
+    }
+    expect(() =>
+      cmd({ type: "object" }, { description: "Writes.", mutation: true, sideEffect: true })
+    ).toThrow(/sideEffect/);
+  });
+
+  it("classifies reads as read-only and everything else as an effect", () => {
+    expect([...READ_ONLY_COMMANDS]).toEqual(
+      COMMAND_NAMES.filter((name) => !WRITE_COMMANDS.includes(name) && !SIDE_EFFECT_COMMANDS.includes(name))
+    );
+    for (const name of ["system.info", "scene.list", "approval.await", "policy.snapshot", "world.search"]) {
+      expect(isReadOnlyCommand(name), name).toBe(true);
+    }
+    for (const name of [
+      "system.reload",
+      "scene.pull-users",
+      "journal.show",
+      "image.show",
+      "approval.cancel"
+    ]) {
+      expect(isReadOnlyCommand(name), name).toBe(false);
+    }
+    expect(isReadOnlyCommand("nope.command")).toBe(false);
+  });
+
+  it("reports dryRun support from the params schema and full metadata per command", () => {
+    expect(supportsDryRun("scene.update")).toBe(true);
+    expect(supportsDryRun("scene.list")).toBe(false);
+    expect(getCommandMetadata("scene.update")).toEqual({
+      command: "scene.update",
+      family: "scene",
+      description: COMMAND_DEFINITIONS["scene.update"].description,
+      mutation: true,
+      sideEffect: false,
+      readOnly: false,
+      dryRun: true,
+      discoverable: true
+    });
+    expect(getCommandMetadata("approval.cancel")).toMatchObject({
+      mutation: false,
+      sideEffect: true,
+      readOnly: false,
+      discoverable: false
+    });
+    expect(getCommandMetadata("nope.command")).toBeNull();
+  });
+
+  it("mirrors descriptions and metadata into the module protocol bundle", () => {
+    for (const name of COMMAND_NAMES) {
+      expect(moduleProtocol.COMMAND_DEFINITIONS[name].description).toBe(
+        COMMAND_DEFINITIONS[name].description
+      );
+    }
+    expect(moduleProtocol.SIDE_EFFECT_COMMANDS).toEqual(SIDE_EFFECT_COMMANDS);
+  });
+});
+
+describe("daemon control contract", () => {
+  const INSTANCE_ID = "0f3c1c9e-1b2a-4c3d-8e4f-5a6b7c8d9e0f";
+
+  const validInfo = () => ({
+    productVersion: "1.1.2",
+    protocolVersion: "1.1.2",
+    managed: true,
+    instanceId: INSTANCE_ID,
+    pid: 4242,
+    startedAt: "2026-09-12T10:00:00.000Z",
+    uptimeMs: 1000,
+    daemonUrl: "ws://127.0.0.1:47833/",
+    state: "running",
+    clients: { authorized: 1 },
+    bridge: { connected: false, worldId: null, worldTitle: null },
+    requests: { pending: 0 },
+    approvals: { pending: 0 },
+    protectedResults: { count: 0, latestExpiresAt: null },
+    idle: { graceMs: 600000, exitAt: null }
+  });
+
+  it("pins the routes, enums, limits and the stop close code", () => {
+    expect(DAEMON_HTTP_ROUTES).toEqual({ INFO: "/daemon/info", SHUTDOWN: "/daemon/shutdown" });
+    expect(DAEMON_HTTP_BODY_MAX_BYTES).toBe(4096);
+    expect([...DAEMON_STATES]).toEqual(["running", "stopping"]);
+    expect([...DAEMON_STOP_REASONS]).toEqual(["explicit", "replacement", "idle"]);
+    expect([...DAEMON_SHUTDOWN_MODES]).toEqual(["ifIdle", "explicit"]);
+    expect(DAEMON_STOP_CLOSE_CODE).toBe(4003);
+    expect(DAEMON_STOP_CLOSE_REASON_MAX_BYTES).toBe(123);
+    for (const code of [
+      "DAEMON_VERSION_MISMATCH",
+      "DAEMON_PORT_OCCUPIED",
+      "DAEMON_NOT_MANAGED",
+      "DAEMON_START_FAILED",
+      "DAEMON_BUSY",
+      "DAEMON_INSTANCE_CHANGED",
+      "DAEMON_STOP_TIMEOUT"
+    ]) {
+      expect(ERROR_CODES[code]).toBe(code);
+    }
+  });
+
+  it("keeps the control routes out of the world-command registry and the WebSocket control operations", () => {
+    expect(COMMAND_NAMES.filter((name) => name.startsWith("daemon."))).toEqual([]);
+    expect(DAEMON_OPERATIONS.filter((name) => name.startsWith("daemon."))).toEqual([]);
+    expect(Object.keys(TRANSPORT_MESSAGE_SCHEMAS)).not.toContain("daemon.info");
+  });
+
+  it("closes every control schema and carries no protocol version field", () => {
+    for (const [name, schema] of Object.entries({
+      DAEMON_SHUTDOWN_REQUEST_SCHEMA,
+      DAEMON_SHUTDOWN_ACCEPTED_SCHEMA,
+      DAEMON_INFO_SCHEMA,
+      DAEMON_STOP_NOTICE_SCHEMA
+    })) {
+      expect(schema.additionalProperties, name).toBe(false);
+      expect(Object.keys(schema.properties), name).not.toContain("type");
+      expect(schema.properties.protocolVersion?.const, name).toBeUndefined();
+    }
+  });
+
+  it("accepts a closed shutdown request and rejects unknown fields, modes and instance ids", () => {
+    expect(validateDaemonShutdownRequest({ instanceId: INSTANCE_ID, mode: "ifIdle" })).toEqual({
+      ok: true,
+      errors: []
+    });
+    expect(validateDaemonShutdownRequest({ instanceId: INSTANCE_ID, mode: "explicit" }).ok).toBe(true);
+    for (const body of [
+      { instanceId: INSTANCE_ID },
+      { mode: "explicit" },
+      { instanceId: INSTANCE_ID, mode: "now" },
+      { instanceId: "not-a-uuid", mode: "explicit" },
+      { instanceId: INSTANCE_ID, mode: "explicit", force: true },
+      { instanceId: INSTANCE_ID, mode: "explicit", credential: "x" }
+    ]) {
+      expect(validateDaemonShutdownRequest(body).ok, JSON.stringify(body)).toBe(false);
+    }
+  });
+
+  it("validates the info shape including the stopping-state reason rule", () => {
+    expect(validateDaemonInfo(validInfo())).toEqual({ ok: true, errors: [] });
+    expect(validateDaemonInfo({ ...validInfo(), state: "stopping", stopReason: "idle" }).ok).toBe(true);
+    expect(validateDaemonInfo({ ...validInfo(), state: "stopping" }).ok).toBe(false);
+    expect(validateDaemonInfo({ ...validInfo(), stopReason: "explicit" }).ok).toBe(false);
+    expect(validateDaemonInfo({ ...validInfo(), extra: 1 }).ok).toBe(false);
+    expect(validateDaemonInfo({ ...validInfo(), managed: "yes" }).ok).toBe(false);
+    expect(validateDaemonInfo({ ...validInfo(), idle: { graceMs: null, exitAt: null } }).ok).toBe(true);
+    expect(validateDaemonShutdownAccepted({ status: "stopping", instanceId: INSTANCE_ID }).ok).toBe(true);
+    expect(validateDaemonShutdownAccepted({ status: "stopped", instanceId: INSTANCE_ID }).ok).toBe(false);
+  });
+
+  it("round-trips a stop notice through a bounded WebSocket close reason", () => {
+    for (const reason of DAEMON_STOP_REASONS) {
+      const encoded = createDaemonStopCloseReason({ instanceId: INSTANCE_ID, reason });
+      expect(Buffer.byteLength(encoded, "utf8")).toBeLessThanOrEqual(DAEMON_STOP_CLOSE_REASON_MAX_BYTES);
+      expect(parseDaemonStopCloseReason(encoded)).toEqual({ instanceId: INSTANCE_ID, reason });
+    }
+    expect(() => createDaemonStopCloseReason({ instanceId: INSTANCE_ID, reason: "crash" })).toThrow(/reason/);
+    expect(parseDaemonStopCloseReason("Bridge released")).toBeNull();
+    expect(parseDaemonStopCloseReason(JSON.stringify({ instanceId: INSTANCE_ID }))).toBeNull();
+    expect(
+      parseDaemonStopCloseReason(JSON.stringify({ instanceId: INSTANCE_ID, reason: "idle", x: 1 }))
+    ).toBeNull();
+    expect(parseDaemonStopCloseReason(`${"x".repeat(DAEMON_STOP_CLOSE_REASON_MAX_BYTES + 1)}`)).toBeNull();
+    expect(validateDaemonStopNotice({ instanceId: INSTANCE_ID, reason: "replacement" }).ok).toBe(true);
   });
 });

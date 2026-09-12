@@ -76,8 +76,8 @@ const userPermissionsSchema = {
 };
 
 export const userCommands = {
-  "user.list": cmd(nameFilteredListSchema),
-  "user.get": cmd(userIdSchema),
+  "user.list": cmd(nameFilteredListSchema, { description: "List the users of the world." }),
+  "user.get": cmd(userIdSchema, { description: "Read one user by id." }),
   "user.create": cmd(
     {
       type: "object",
@@ -89,7 +89,7 @@ export const userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a user account in the world.", mutation: true }
   ),
   "user.update": cmd(
     {
@@ -102,7 +102,7 @@ export const userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a user.", mutation: true }
   ),
   "user.delete": cmd(
     {
@@ -114,7 +114,7 @@ export const userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a user account.", mutation: true }
   ),
   "user.role.set": cmd(
     {
@@ -127,7 +127,7 @@ export const userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Change the role of a user.", mutation: true }
   ),
   "user.permissions.set": cmd(
     {
@@ -140,6 +140,6 @@ export const userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Change the per-user permission overrides of a user.", mutation: true }
   )
 };

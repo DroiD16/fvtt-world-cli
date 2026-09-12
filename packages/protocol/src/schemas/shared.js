@@ -1,10 +1,26 @@
 import { BATCH_GET_MAX_IDS, BATCH_WRITE_MAX_ITEMS } from "../constants.js";
 
-export const cmd = (paramsSchema, { mutation = false, discovery = true } = {}) => ({
-  mutation,
-  ...(discovery ? {} : { discovery: false }),
-  paramsSchema
-});
+/**
+ * @param {object} paramsSchema
+ * @param {{ description: string, mutation?: boolean, discovery?: boolean, sideEffect?: boolean }} options
+ */
+export function cmd(paramsSchema, { description, mutation = false, discovery = true, sideEffect = false }) {
+  if (typeof description !== "string" || description.trim().length === 0) {
+    throw new Error("Every command definition needs a description");
+  }
+  if (mutation && sideEffect) {
+    throw new Error(
+      "A mutation already implies an effect: sideEffect is only stored on non-mutating commands"
+    );
+  }
+  return {
+    description,
+    mutation,
+    ...(sideEffect ? { sideEffect: true } : {}),
+    ...(discovery ? {} : { discovery: false }),
+    paramsSchema
+  };
+}
 
 /**
  * @param {Record<string, object>[]} families
@@ -159,13 +175,23 @@ const batchDeleteManyProperties = {
   }
 };
 
+const BATCH_VERB_DESCRIPTIONS = {
+  "create-many": (noun) =>
+    `Create several ${noun} documents in one request and report each element's outcome.`,
+  "update-many": (noun) =>
+    `Patch several ${noun} documents in one request and report each element's outcome.`,
+  "delete-many": (noun) =>
+    `Delete several ${noun} documents in one request and report each element's outcome.`
+};
+
 /**
  * @param {string} prefix
- * @param {{ scopeProperties: Record<string, object>, createSchema?: object, patchSchema?: object, verbs?: string[], extraProperties?: Record<string, Record<string, object>> }} config
+ * @param {{ noun: string, scopeProperties: Record<string, object>, createSchema?: object, patchSchema?: object, verbs?: string[], extraProperties?: Record<string, Record<string, object>> }} config
  */
 export function batchWriteCommands(
   prefix,
   {
+    noun,
     scopeProperties,
     createSchema,
     patchSchema,
@@ -188,7 +214,7 @@ export function batchWriteCommands(
         },
         additionalProperties: false
       },
-      { mutation: true }
+      { description: BATCH_VERB_DESCRIPTIONS[suffix](noun), mutation: true }
     );
 
   const builders = {

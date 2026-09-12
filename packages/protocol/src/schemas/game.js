@@ -11,6 +11,6 @@ export const gameCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Pause or resume the game for every connected user.", mutation: true }
   )
 };

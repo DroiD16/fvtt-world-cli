@@ -76,14 +76,19 @@ const playlistIdSchema = {
 };
 
 export const playlistCommands = {
-  "playlist.list": cmd(nameFilteredListSchema),
-  "playlist.get": cmd(playlistIdSchema),
-  "playlist.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty },
-    additionalProperties: false
+  "playlist.list": cmd(nameFilteredListSchema, {
+    description: "List the playlists with optional name filter and pagination."
   }),
+  "playlist.get": cmd(playlistIdSchema, { description: "Read one playlist with its sounds." }),
+  "playlist.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty },
+      additionalProperties: false
+    },
+    { description: "Read several playlists by id in one request." }
+  ),
   "playlist.create": cmd(
     {
       type: "object",
@@ -95,7 +100,7 @@ export const playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a playlist.", mutation: true }
   ),
   "playlist.update": cmd(
     {
@@ -108,7 +113,7 @@ export const playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a playlist.", mutation: true }
   ),
   "playlist.delete": cmd(
     {
@@ -120,7 +125,7 @@ export const playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a playlist.", mutation: true }
   ),
   "playlist.clone": cmd(
     {
@@ -134,24 +139,31 @@ export const playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a playlist, optionally with field overrides.", mutation: true }
   ),
-  "playlist.import-from-compendium": cmd(compendiumImportSchema(playlistPatchSchema), { mutation: true }),
-  "playlist.ownership.set": cmd(ownershipSetSchema("playlistId", { levelSchema: ownershipLevelSchema }), {
+  "playlist.import-from-compendium": cmd(compendiumImportSchema(playlistPatchSchema), {
+    description: "Import a playlist from a compendium pack into the world.",
     mutation: true
   }),
-  "playlist.sound.list": cmd({
-    type: "object",
-    required: [],
-    properties: {
-      playlistId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      path: { type: "string", minLength: 1 },
-      ...paginationProperties
-    },
-    additionalProperties: false
+  "playlist.ownership.set": cmd(ownershipSetSchema("playlistId", { levelSchema: ownershipLevelSchema }), {
+    description: "Set the default and per-user ownership levels of a playlist.",
+    mutation: true
   }),
-  "playlist.sound.get": cmd(playlistSoundIdSchema),
+  "playlist.sound.list": cmd(
+    {
+      type: "object",
+      required: [],
+      properties: {
+        playlistId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        path: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
+    },
+    { description: "List the sounds of a playlist." }
+  ),
+  "playlist.sound.get": cmd(playlistSoundIdSchema, { description: "Read one sound of a playlist." }),
   "playlist.sound.create": cmd(
     {
       type: "object",
@@ -164,7 +176,7 @@ export const playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a sound to a playlist.", mutation: true }
   ),
   "playlist.sound.update": cmd(
     {
@@ -178,7 +190,7 @@ export const playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a playlist sound.", mutation: true }
   ),
   "playlist.sound.delete": cmd(
     {
@@ -191,7 +203,7 @@ export const playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a sound from a playlist.", mutation: true }
   ),
   "playlist.sound.clone": cmd(
     {
@@ -206,7 +218,7 @@ export const playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a sound within its playlist.", mutation: true }
   ),
   "playlist.play": cmd(
     {
@@ -218,7 +230,7 @@ export const playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Start playback of a playlist.", mutation: true }
   ),
   "playlist.stop": cmd(
     {
@@ -230,7 +242,7 @@ export const playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Stop playback of a playlist.", mutation: true }
   ),
   "playlist.playNext": cmd(
     {
@@ -246,7 +258,7 @@ export const playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Advance a playing playlist to the next or previous sound.", mutation: true }
   ),
   "playlist.sound.play": cmd(
     {
@@ -259,7 +271,7 @@ export const playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Start playback of one sound in a playlist.", mutation: true }
   ),
   "playlist.sound.stop": cmd(
     {
@@ -272,6 +284,6 @@ export const playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Stop playback of one sound in a playlist.", mutation: true }
   )
 };

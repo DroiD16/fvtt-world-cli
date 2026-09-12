@@ -94,9 +94,20 @@ const folderIdSchema = {
 };
 
 export const folderCommands = {
-  "folder.list": cmd(folderListSchema),
-  "folder.get": cmd(folderIdSchema),
-  "folder.create": cmd(folderCreateSchema, { mutation: true }),
-  "folder.update": cmd(folderUpdateSchema, { mutation: true }),
-  "folder.delete": cmd(folderDeleteSchema, { mutation: true })
+  "folder.list": cmd(folderListSchema, {
+    description: "List the folders of the world, optionally by document type."
+  }),
+  "folder.get": cmd(folderIdSchema, { description: "Read one folder by id." }),
+  "folder.create": cmd(folderCreateSchema, {
+    description: "Create a folder for a document type.",
+    mutation: true
+  }),
+  "folder.update": cmd(folderUpdateSchema, {
+    description: "Patch the stored fields of a folder.",
+    mutation: true
+  }),
+  "folder.delete": cmd(folderDeleteSchema, {
+    description: "Delete a folder, keeping or removing its contents as requested.",
+    mutation: true
+  })
 };
