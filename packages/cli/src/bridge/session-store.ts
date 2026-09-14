@@ -326,11 +326,14 @@ export class BridgeSessionStore {
     return [];
   }
 
-  failPendingForBridge(socket: WebSocket, reason: "disconnected" | "taken-over"): LostKeyedRequest[] {
+  failPendingForBridge(
+    socket: WebSocket | null,
+    reason: "disconnected" | "taken-over" | "daemon-stopping"
+  ): LostKeyedRequest[] {
     const lostKeyedRequests: LostKeyedRequest[] = [];
 
     for (const [requestId, pendingRequest] of this.pendingRequests.entries()) {
-      if (pendingRequest.bridgeSocket !== socket) {
+      if (socket !== null && pendingRequest.bridgeSocket !== socket) {
         continue;
       }
       clearTimeout(pendingRequest.timeout);
@@ -346,7 +349,9 @@ export class BridgeSessionStore {
       const cause =
         reason === "taken-over"
           ? "Authenticated Foundry bridge session was replaced by a newer socket from the same pairing while the request was pending"
-          : "Authenticated Foundry bridge session disconnected while the request was pending";
+          : reason === "daemon-stopping"
+            ? "The daemon stopped while the request was pending"
+            : "Authenticated Foundry bridge session disconnected while the request was pending";
       const retryAdvice = keyed
         ? "verify world state before retrying, then send the command again under a FRESH idempotencyKey (reusing the same key is refused for the dedupe window on this daemon)"
         : "verify world state before retrying";

@@ -121,6 +121,21 @@ export class IdempotencyCache {
     return this.entries.size;
   }
 
+  prune() {
+    const now = this.now();
+    for (const [key, entry] of this.entries) {
+      if (entry.expiresAt <= now) this.entries.delete(key);
+    }
+  }
+
+  latestExpiresAt(): number | null {
+    let latest: number | null = null;
+    for (const entry of this.entries.values()) {
+      if (latest === null || entry.expiresAt > latest) latest = entry.expiresAt;
+    }
+    return latest;
+  }
+
   clear() {
     this.entries.clear();
   }
