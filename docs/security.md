@@ -30,6 +30,11 @@ players.
   dispatch and ends the connection.
 - Another pairing cannot displace the active bridge. Only the authenticated active socket may
   release ownership or revoke its own pairing.
+- The two process control routes, `/daemon/info` and `/daemon/shutdown`, require the same local
+  client credential as a bearer token, the exact configured Host, and no browser Origin. They send
+  no CORS headers, cap request bodies at 4 KiB, and validate every body against a closed schema.
+  The client never places the credential in a URL and never follows a redirect with it. The
+  routes only report and stop the local daemon process; they run no world command.
 
 Unpair deletes the browser's credential only after the daemon confirms revocation. *Forget local*
 removes that local credential without revoking the daemon record. Local commands can revoke a
@@ -165,6 +170,24 @@ not rewrite document references. Reference changes require a separate document c
 
 `image show` also accepts off-host HTTP(S) URLs. These make the targeted players' browsers fetch
 and display the remote image; they are outside the managed-file boundary.
+
+## Daemon lifecycle
+
+A daemon accepts a stop over its control route only when it was started with `--managed`, and an
+automatic replacement only when nothing holds it; a daemon serving other clients or protecting
+results stays up and the caller gets `DAEMON_BUSY`. Replacement also requires a successful
+authentication and the expected control contract, so a daemon from another configuration, a
+release without the routes, or a non-managed one is left alone. Neither the CLI nor the library
+ever ends a process by pid: an unresponsive daemon yields a diagnostic and is handled with the
+operating system's tools.
+
+The start lock `daemon.lock` in the configuration directory keeps two concurrent starts from
+creating two credentials or two daemons. It records the holder's pid and a random token; a lock
+older than a minute is removed only when that pid is gone, and a holder removes only its own lock.
+The shutdown record `daemon-shutdown.json` names the stopped instance and the reason so that a
+client which missed the close frame does not restart a daemon the user stopped on purpose. The
+detached daemon's `logs/daemon.log` contains what the daemon prints, never a credential. Processes
+of the same OS user can read all three files, as they can read the configuration.
 
 ## Availability and resource limits
 

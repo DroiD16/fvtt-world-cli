@@ -238,13 +238,53 @@ There is no dry run. `--older-than 0` selects all idle pairings, subject to acti
 lease protection. An empty initial listing skips the prompt but still runs the prune operation.
 For scripts and JSON output, pass `--yes` to skip the listing and prompt.
 
+## Daemon lifecycle
+
+`bridge serve` runs the daemon in the foreground until Ctrl+C or a termination signal. It never
+exits on its own and refuses stop requests from other processes, so a daemon started this way
+belongs to the terminal that started it.
+
+`bridge serve --managed` is the form that other programs start on the user's behalf. A managed
+daemon accepts authenticated stop requests over its control routes and exits by itself once nobody
+uses it. Four things count as use: an authenticated local client socket, a request waiting for
+Foundry, a GM decision that a client is waiting on, and a result kept for idempotent retries. A
+connected GM browser alone does not. When the last of these is gone, the daemon waits one idle
+grace, ten minutes by default, checks again, and exits. `--idle-minutes <n>` sets the grace for one
+run; the `daemonIdleGraceMs` config key sets it for every managed run. Retry results live for their
+own retention, so the exit can come up to retention plus grace after the last operation. An idle
+exit closes the bridge; the next daemon start needs *Connect* in the GM client, as after any other
+daemon restart.
+
+| Command | Effect |
+|---|---|
+| `bridge status [--json]` | Report the running daemon: version, instance id, pid, uptime, clients, bridge session, pending work, and the idle exit time |
+| `bridge stop [--json]` | Ask a managed daemon to stop and wait until its address is free |
+
+Both commands use the daemon's HTTP control routes, which keep the same contract across releases.
+`bridge status` therefore also reports a daemon from another release and marks it incompatible,
+where world commands would only get `UNSUPPORTED_PROTOCOL_VERSION`. Against a daemon started
+without `--managed`, `bridge stop` fails with `DAEMON_NOT_MANAGED` and leaves it running. An
+explicit stop cancels GM decisions that are still open, gives in-flight requests a few seconds to
+finish, and then reports any it could not settle as indeterminate. A daemon that accepted the stop
+but kept its address past the wait yields `DAEMON_STOP_TIMEOUT`; the CLI never kills a process by
+pid, so a hung daemon is ended with the operating system's tools.
+
+Every stop, including Ctrl+C, tells connected local clients why the daemon left: `explicit` for a
+requested stop or an operator signal, `idle` for an idle exit, and `replacement` when a newer
+release replaced an idle managed daemon of an older one.
+
 ## Local configuration
 
 `config get` shows the config path and non-secret settings. `config set-upload-limit <size>`
-changes the raw upload-byte limit; restart the daemon for it to take effect.
+changes the raw upload-byte limit; restart the daemon for it to take effect. `daemonIdleGraceMs`
+has no dedicated command and is edited in the config file.
 
 If set, `XDG_CONFIG_HOME` places configuration under `$XDG_CONFIG_HOME/fvtt-world-cli`. Otherwise:
 
 - Linux: `~/.config/fvtt-world-cli`.
 - macOS: `~/Library/Application Support/fvtt-world-cli`.
 - Windows: `%APPDATA%\fvtt-world-cli`.
+
+The same directory holds the daemon's lifecycle files: `daemon.lock` while a start is in progress,
+`daemon-shutdown.json` with the instance id and reason of the last requested stop, and
+`logs/daemon.log` for a daemon started by another program. None of them contains a credential.
