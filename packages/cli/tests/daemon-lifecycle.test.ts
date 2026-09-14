@@ -1,0 +1,496 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { ERROR_CODES, MESSAGE_TYPES, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
+import { afterEach, describe, expect, it } from "vitest";
+import { WebSocketServer } from "ws";
+
+import { createBridgeDaemon } from "../src/bridge/daemon.js";
+import { createCliConfigStore, createEmptyConfig } from "../src/config.js";
+import { ensureDaemon } from "../src/lifecycle/ensure.js";
+import { readDaemonInfo } from "../src/lifecycle/http-client.js";
+import { daemonLockPath } from "../src/lifecycle/lock.js";
+import { probeDaemon } from "../src/lifecycle/probe.js";
+import { inspectDaemon } from "../src/lifecycle/status.js";
+import { stopDaemon } from "../src/lifecycle/stop.js";
+import { createDetachedDaemonSpawner, type DaemonSpawnContext } from "../src/lifecycle/spawn.js";
+import { DaemonTransportError } from "../src/transport-util.js";
+import { freePort, sleep, waitFor, withPairing } from "./helpers/daemon-harness.js";
+
+const FIXTURE = fileURLToPath(new URL("./fixtures/daemon-fixture.mjs", import.meta.url));
+
+const daemons: Array<ReturnType<typeof createBridgeDaemon>> = [];
+const children: ChildProcess[] = [];
+const closers: Array<() => Promise<void> | void> = [];
+const directories: string[] = [];
+
+function tempDir() {
+  const dir = mkdtempSync(join(tmpdir(), "fvtt-lifecycle-"));
+  directories.push(dir);
+  return dir;
+}
+
+async function startDaemon(options: Partial<Parameters<typeof createBridgeDaemon>[0]> = {}) {
+  const daemon = createBridgeDaemon({
+    daemonUrl: `ws://127.0.0.1:${await freePort()}`,
+    config: createEmptyConfig(),
+    stateDir: tempDir(),
+    ...options
+  });
+  await daemon.start();
+  daemons.push(daemon);
+  return daemon;
+}
+
+async function startFixture(port: number, credential: string, flags: string[] = []) {
+  const child = spawn(process.execPath, [FIXTURE, `--port=${port}`, `--credential=${credential}`, ...flags], {
+    stdio: ["ignore", "pipe", "inherit"]
+  });
+  children.push(child);
+  const instanceId = await new Promise<string>((resolve, reject) => {
+    child.stdout?.once("data", (chunk: Buffer) => resolve(chunk.toString().trim().split(" ")[1]));
+    child.once("exit", (code) => reject(new Error(`fixture exited early with ${code}`)));
+  });
+  const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+  return { child, instanceId, exited, url: `ws://127.0.0.1:${port}` };
+}
+
+function isAlive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function inProcessSpawner(
+  started: Array<ReturnType<typeof createBridgeDaemon>>,
+  extra: Partial<Parameters<typeof createBridgeDaemon>[0]> = {}
+) {
+  return async (context: DaemonSpawnContext) => {
+    const store = createCliConfigStore(context.configPath);
+    const daemon = createBridgeDaemon({
+      daemonUrl: context.daemonUrl,
+      configStore: store,
+      config: store.readConfig() ?? undefined,
+      managed: true,
+      stateDir: context.stateDir,
+      ...extra
+    });
+    await daemon.start();
+    started.push(daemon);
+    daemons.push(daemon);
+  };
+}
+
+afterEach(async () => {
+  for (const close of closers.splice(0)) await close();
+  for (const daemon of daemons.splice(0)) await daemon.stop();
+  for (const child of children.splice(0)) {
+    if (child.exitCode === null && child.pid) child.kill("SIGKILL");
+  }
+  for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe("daemon probe", () => {
+  it("classifies a free address as absent", async () => {
+    const port = await freePort();
+    expect(await probeDaemon({ daemonUrl: `ws://127.0.0.1:${port}`, deviceCredential: "x" })).toMatchObject({
+      status: "absent"
+    });
+  });
+
+  it("classifies a compatible daemon as ready and a foreign credential as unauthorized", async () => {
+    const daemon = await startDaemon();
+    expect(
+      await probeDaemon({ daemonUrl: daemon.daemonUrl, deviceCredential: daemon.config.deviceCredential })
+    ).toEqual({
+      status: "ready",
+      protocolVersion: PROTOCOL_VERSION
+    });
+    expect(
+      await probeDaemon({ daemonUrl: daemon.daemonUrl, deviceCredential: "y".repeat(43) })
+    ).toMatchObject({
+      status: "unauthorized",
+      code: ERROR_CODES.UNAUTHORIZED
+    });
+  });
+
+  it("classifies a daemon of another release as a version mismatch with its version", async () => {
+    const port = await freePort();
+    const fixture = await startFixture(port, "c".repeat(43), ["--protocol-version=9.9.9", "--managed"]);
+    expect(await probeDaemon({ daemonUrl: fixture.url, deviceCredential: "c".repeat(43) })).toMatchObject({
+      status: "mismatch",
+      code: ERROR_CODES.DAEMON_VERSION_MISMATCH,
+      actualVersion: "9.9.9"
+    });
+  });
+
+  it("classifies a plain HTTP listener and a WebSocket server with a foreign first frame as occupied", async () => {
+    const port = await freePort();
+    const http = createServer((_request, response) => response.end("hello"));
+    await new Promise<void>((resolve) => http.listen(port, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => http.close(() => resolve())));
+    expect(await probeDaemon({ daemonUrl: `ws://127.0.0.1:${port}`, deviceCredential: "x" })).toMatchObject({
+      status: "occupied",
+      code: ERROR_CODES.DAEMON_PORT_OCCUPIED
+    });
+
+    const wsPort = await freePort();
+    const wss = new WebSocketServer({ host: "127.0.0.1", port: wsPort });
+    wss.on("connection", (socket) => socket.send("not json"));
+    await new Promise<void>((resolve) => wss.once("listening", resolve));
+    closers.push(() => new Promise<void>((resolve) => wss.close(() => resolve())));
+    expect(await probeDaemon({ daemonUrl: `ws://127.0.0.1:${wsPort}`, deviceCredential: "x" })).toMatchObject(
+      {
+        status: "occupied"
+      }
+    );
+  });
+});
+
+describe("daemon control client", () => {
+  it("reads and validates the info of a running daemon", async () => {
+    const daemon = await startDaemon({ managed: true });
+    const info = await readDaemonInfo({
+      daemonUrl: daemon.daemonUrl,
+      deviceCredential: daemon.config.deviceCredential
+    });
+    expect(info).toMatchObject({ instanceId: daemon.instanceId, managed: true, state: "running" });
+  });
+
+  it("reports an old daemon without control routes as an unknown contract instead of a stop target", async () => {
+    const port = await freePort();
+    const wss = new WebSocketServer({ host: "127.0.0.1", port });
+    await new Promise<void>((resolve) => wss.once("listening", resolve));
+    closers.push(() => new Promise<void>((resolve) => wss.close(() => resolve())));
+    await expect(
+      readDaemonInfo({ daemonUrl: `ws://127.0.0.1:${port}`, deviceCredential: "x" })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.INVALID_MESSAGE,
+      details: { reason: "unknown_contract", httpStatus: 426 }
+    });
+  });
+
+  it("never follows a redirect with the credential", async () => {
+    const port = await freePort();
+    const requests: string[] = [];
+    const http = createServer((request, response) => {
+      requests.push(`${request.method} ${request.url}`);
+      response.writeHead(302, { location: `http://127.0.0.1:${port}/elsewhere` });
+      response.end();
+    });
+    await new Promise<void>((resolve) => http.listen(port, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => http.close(() => resolve())));
+    await expect(
+      readDaemonInfo({ daemonUrl: `ws://127.0.0.1:${port}`, deviceCredential: "x" })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.INVALID_MESSAGE,
+      details: { reason: "unknown_contract", httpStatus: 302 }
+    });
+    expect(requests).toEqual(["GET /daemon/info"]);
+  });
+
+  it("surfaces a daemon-reported control error with its code", async () => {
+    const daemon = await startDaemon();
+    await expect(
+      stopDaemon({ daemonUrl: daemon.daemonUrl, deviceCredential: daemon.config.deviceCredential })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_NOT_MANAGED,
+      details: { httpStatus: 403 }
+    });
+    expect(daemon.state).toBe("running");
+  });
+
+  it("stops a managed daemon and reports the released address", async () => {
+    const daemon = await startDaemon({ managed: true });
+    const result = await stopDaemon({
+      daemonUrl: daemon.daemonUrl,
+      deviceCredential: daemon.config.deviceCredential
+    });
+    expect(result).toMatchObject({
+      stopped: true,
+      instanceId: daemon.instanceId,
+      reason: "explicit",
+      portReleased: true,
+      replacedBy: null
+    });
+    expect(await probeDaemon({ daemonUrl: daemon.daemonUrl, deviceCredential: "x" })).toMatchObject({
+      status: "absent"
+    });
+  });
+
+  it("times out without killing a daemon that accepts the stop but never leaves", async () => {
+    const port = await freePort();
+    const fixture = await startFixture(port, "d".repeat(43), ["--managed", "--hang"]);
+    await expect(
+      stopDaemon({ daemonUrl: fixture.url, deviceCredential: "d".repeat(43), stopTimeoutMs: 400, pollMs: 50 })
+    ).rejects.toMatchObject({ code: ERROR_CODES.DAEMON_STOP_TIMEOUT, details: { reason: "stop_timeout" } });
+    expect(isAlive(fixture.child.pid as number)).toBe(true);
+  });
+
+  it("refines an unknown contract into a version mismatch for status when the handshake reveals the version", async () => {
+    const port = await freePort();
+    await startFixture(port, "e".repeat(43), ["--protocol-version=8.8.8", "--no-http"]);
+    await expect(
+      inspectDaemon({ daemonUrl: `ws://127.0.0.1:${port}`, deviceCredential: "e".repeat(43) })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_VERSION_MISMATCH,
+      details: { actualVersion: "8.8.8", replacement: "unavailable" }
+    });
+  });
+});
+
+describe("ensureDaemon", () => {
+  it("creates the configuration under the lock and spawns a daemon when the address is free", async () => {
+    const dir = tempDir();
+    const configPath = join(dir, "config.json");
+    const started: Array<ReturnType<typeof createBridgeDaemon>> = [];
+    const port = await freePort();
+    const result = await ensureDaemon({
+      configStore: createCliConfigStore(configPath),
+      env: { FVTT_WORLD_CLI_DAEMON_URL: `ws://127.0.0.1:${port}` },
+      spawn: inProcessSpawner(started),
+      pollMs: 20
+    });
+    expect(result).toMatchObject({ spawned: true, replaced: null, configPath, stateDir: dir });
+    expect(started).toHaveLength(1);
+    expect(JSON.parse(readFileSync(configPath, "utf8")).deviceCredential).toBe(result.deviceCredential);
+    expect(existsSync(daemonLockPath(dir))).toBe(false);
+    expect(result.daemonUrl).toBe(`ws://127.0.0.1:${port}`);
+  });
+
+  it("reuses a compatible running daemon without spawning", async () => {
+    const dir = tempDir();
+    const store = createCliConfigStore(join(dir, "config.json"));
+    const daemon = await startDaemon({ configStore: store });
+    let spawned = 0;
+    const result = await ensureDaemon({
+      configStore: store,
+      env: { FVTT_WORLD_CLI_DAEMON_URL: daemon.daemonUrl },
+      spawn: () => {
+        spawned += 1;
+      }
+    });
+    expect(result.spawned).toBe(false);
+    expect(spawned).toBe(0);
+    expect(result.deviceCredential).toBe(daemon.config.deviceCredential);
+  });
+
+  it("lets two concurrent starts on an empty configuration share one credential and one daemon", async () => {
+    const dir = tempDir();
+    const configPath = join(dir, "config.json");
+    const port = await freePort();
+    const started: Array<ReturnType<typeof createBridgeDaemon>> = [];
+    const options = {
+      env: { FVTT_WORLD_CLI_DAEMON_URL: `ws://127.0.0.1:${port}` },
+      spawn: inProcessSpawner(started),
+      pollMs: 20
+    };
+    const [first, second] = await Promise.all([
+      ensureDaemon({ configStore: createCliConfigStore(configPath), ...options }),
+      ensureDaemon({ configStore: createCliConfigStore(configPath), ...options })
+    ]);
+    expect(started).toHaveLength(1);
+    expect(first.deviceCredential).toBe(second.deviceCredential);
+    expect([first.spawned, second.spawned].sort()).toEqual([false, true]);
+    expect(readFileSync(configPath, "utf8")).toContain(first.deviceCredential);
+  });
+
+  it("refuses to start over a daemon that answers with a foreign credential or a foreign protocol", async () => {
+    const dir = tempDir();
+    const daemon = await startDaemon();
+    const store = createCliConfigStore(join(dir, "config.json"));
+    let spawned = 0;
+    await expect(
+      ensureDaemon({
+        configStore: store,
+        env: { FVTT_WORLD_CLI_DAEMON_URL: daemon.daemonUrl },
+        spawn: () => {
+          spawned += 1;
+        }
+      })
+    ).rejects.toMatchObject({ code: ERROR_CODES.UNAUTHORIZED });
+
+    const port = await freePort();
+    const http = createServer((_request, response) => response.end("hello"));
+    await new Promise<void>((resolve) => http.listen(port, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => http.close(() => resolve())));
+    await expect(
+      ensureDaemon({
+        configStore: store,
+        env: { FVTT_WORLD_CLI_DAEMON_URL: `ws://127.0.0.1:${port}` },
+        spawn: () => {
+          spawned += 1;
+        }
+      })
+    ).rejects.toMatchObject({ code: ERROR_CODES.DAEMON_PORT_OCCUPIED });
+    expect(spawned).toBe(0);
+  });
+
+  it("reports a spawn that never starts listening without leaving the lock behind", async () => {
+    const dir = tempDir();
+    const port = await freePort();
+    await expect(
+      ensureDaemon({
+        configStore: createCliConfigStore(join(dir, "config.json")),
+        env: { FVTT_WORLD_CLI_DAEMON_URL: `ws://127.0.0.1:${port}` },
+        spawn: () => {},
+        startTimeoutMs: 300,
+        pollMs: 50
+      })
+    ).rejects.toMatchObject({ code: ERROR_CODES.DAEMON_START_FAILED, details: { reason: "start_timeout" } });
+    expect(existsSync(daemonLockPath(dir))).toBe(false);
+  });
+
+  it("replaces an idle managed daemon of another release and keeps the stored pairings", async () => {
+    const dir = tempDir();
+    const credential = "f".repeat(43);
+    const store = createCliConfigStore(join(dir, "config.json"));
+    store.writeConfig(
+      withPairing(
+        { ...createEmptyConfig(), deviceCredential: credential },
+        { pairingId: "keep-me", credential: "g".repeat(43) }
+      )
+    );
+    const port = await freePort();
+    const fixture = await startFixture(port, credential, ["--protocol-version=9.9.9", "--managed"]);
+    const started: Array<ReturnType<typeof createBridgeDaemon>> = [];
+
+    const result = await ensureDaemon({
+      configStore: store,
+      env: { FVTT_WORLD_CLI_DAEMON_URL: fixture.url },
+      spawn: inProcessSpawner(started),
+      pollMs: 20,
+      stopTimeoutMs: 5_000
+    });
+
+    expect(result).toMatchObject({
+      spawned: true,
+      replaced: { instanceId: fixture.instanceId, productVersion: "9.9.9" }
+    });
+    expect(await fixture.exited).toBe(0);
+    expect(started).toHaveLength(1);
+    const persisted = store.readConfig();
+    expect(persisted?.deviceCredential).toBe(credential);
+    expect(persisted?.pairings?.map((entry) => entry.pairingId)).toEqual(["keep-me"]);
+  });
+
+  it("leaves a busy managed daemon of another release running and names the explicit stop", async () => {
+    const dir = tempDir();
+    const credential = "h".repeat(43);
+    const store = createCliConfigStore(join(dir, "config.json"));
+    store.writeConfig({ ...createEmptyConfig(), deviceCredential: credential });
+    const port = await freePort();
+    const fixture = await startFixture(port, credential, ["--protocol-version=9.9.9", "--managed", "--busy"]);
+    let spawned = 0;
+    await expect(
+      ensureDaemon({
+        configStore: store,
+        env: { FVTT_WORLD_CLI_DAEMON_URL: fixture.url },
+        spawn: () => {
+          spawned += 1;
+        }
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_VERSION_MISMATCH,
+      details: { actualVersion: "9.9.9", replacement: "refused", reason: ERROR_CODES.DAEMON_BUSY }
+    });
+    expect(spawned).toBe(0);
+    expect(isAlive(fixture.child.pid as number)).toBe(true);
+  });
+
+  it("does not replace a non-managed daemon or one without control routes, and never signals them", async () => {
+    const dir = tempDir();
+    const credential = "i".repeat(43);
+    const store = createCliConfigStore(join(dir, "config.json"));
+    store.writeConfig({ ...createEmptyConfig(), deviceCredential: credential });
+    let spawned = 0;
+    const spawnCounter = () => {
+      spawned += 1;
+    };
+
+    const unmanagedPort = await freePort();
+    const unmanaged = await startFixture(unmanagedPort, credential, ["--protocol-version=9.9.9"]);
+    await expect(
+      ensureDaemon({
+        configStore: store,
+        env: { FVTT_WORLD_CLI_DAEMON_URL: unmanaged.url },
+        spawn: spawnCounter
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_VERSION_MISMATCH,
+      details: { replacement: "not_managed" }
+    });
+
+    const legacyPort = await freePort();
+    const legacy = await startFixture(legacyPort, credential, ["--protocol-version=9.9.9", "--no-http"]);
+    await expect(
+      ensureDaemon({
+        configStore: store,
+        env: { FVTT_WORLD_CLI_DAEMON_URL: legacy.url },
+        spawn: spawnCounter
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_VERSION_MISMATCH,
+      details: { replacement: "unavailable", cause: { reason: "unknown_contract" } }
+    });
+
+    await sleep(100);
+    expect(spawned).toBe(0);
+    expect(isAlive(unmanaged.child.pid as number)).toBe(true);
+    expect(isAlive(legacy.child.pid as number)).toBe(true);
+  });
+});
+
+describe("detached daemon spawner", () => {
+  it("rotates an oversized log and launches the command detached with the log as its output", async () => {
+    const dir = tempDir();
+    const logPath = join(dir, "logs", "daemon.log");
+    const calls: Array<{ command: string; args: string[]; options: Record<string, unknown> }> = [];
+    const spawner = createDetachedDaemonSpawner({
+      command: "node",
+      args: (context) => ["--daemon-url", context.daemonUrl],
+      maxLogBytes: 10,
+      spawnImpl: ((command: string, args: string[], options: Record<string, unknown>) => {
+        calls.push({ command, args, options });
+        return { on() {}, unref() {} };
+      }) as unknown as typeof spawn
+    });
+    rmSync(logPath, { force: true });
+    await spawner({
+      daemonUrl: "ws://127.0.0.1:1",
+      configPath: join(dir, "config.json"),
+      stateDir: dir,
+      logPath
+    });
+    expect(existsSync(logPath)).toBe(true);
+    expect(calls[0]).toMatchObject({
+      command: "node",
+      args: ["--daemon-url", "ws://127.0.0.1:1"],
+      options: { detached: true, windowsHide: true }
+    });
+
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(logPath, "x".repeat(50));
+    await spawner({
+      daemonUrl: "ws://127.0.0.1:1",
+      configPath: join(dir, "config.json"),
+      stateDir: dir,
+      logPath
+    });
+    expect(existsSync(`${logPath}.1`)).toBe(true);
+    expect(readFileSync(logPath, "utf8")).toBe("");
+  });
+});
+
+it("keeps the transport error class shared between the lib modules", () => {
+  expect(new DaemonTransportError("X", "y")).toBeInstanceOf(Error);
+  expect(MESSAGE_TYPES.CLIENT_HELLO_ACK).toBe("client.hello.ack");
+  void waitFor;
+});

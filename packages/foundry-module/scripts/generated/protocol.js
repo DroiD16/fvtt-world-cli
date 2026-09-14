@@ -5287,6 +5287,25 @@ var CLIENT_LABEL_SCHEMA = {
   maxLength: CLIENT_LABEL_MAX_LENGTH,
   pattern: CLIENT_LABEL_PATTERN
 };
+var worldIdentitySchema = {
+  type: "object",
+  required: ["id", "title"],
+  properties: {
+    id: { type: "string", minLength: 1 },
+    title: { type: "string", minLength: 1 }
+  },
+  additionalProperties: false
+};
+var userIdentitySchema = {
+  type: "object",
+  required: ["id", "name", "isGM"],
+  properties: {
+    id: { type: "string", minLength: 1 },
+    name: { type: "string", minLength: 1 },
+    isGM: { type: "boolean" }
+  },
+  additionalProperties: false
+};
 var HELLO_SCHEMA = {
   type: "object",
   required: ["protocolVersion", "type", "pairingId", "credential", "clientId", "session"],
@@ -5302,25 +5321,8 @@ var HELLO_SCHEMA = {
       properties: {
         moduleId: { type: "string", minLength: 1 },
         moduleVersion: { type: "string", minLength: 1 },
-        world: {
-          type: "object",
-          required: ["id", "title"],
-          properties: {
-            id: { type: "string", minLength: 1 },
-            title: { type: "string", minLength: 1 }
-          },
-          additionalProperties: false
-        },
-        user: {
-          type: "object",
-          required: ["id", "name", "isGM"],
-          properties: {
-            id: { type: "string", minLength: 1 },
-            name: { type: "string", minLength: 1 },
-            isGM: { type: "boolean" }
-          },
-          additionalProperties: false
-        },
+        world: worldIdentitySchema,
+        user: userIdentitySchema,
         commands: {
           type: "array",
           items: { type: "string", minLength: 1 },
@@ -5366,8 +5368,8 @@ var PAIRING_REQUEST_SCHEMA = {
       properties: {
         moduleId: { type: "string", const: MODULE_ID },
         moduleVersion: { type: "string", minLength: 1 },
-        world: HELLO_SCHEMA.properties.session.properties.world,
-        user: HELLO_SCHEMA.properties.session.properties.user,
+        world: worldIdentitySchema,
+        user: userIdentitySchema,
         client: {
           type: "object",
           required: ["id", "label"],
