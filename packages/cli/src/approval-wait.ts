@@ -1,7 +1,7 @@
 import { APPROVAL_AWAIT_PARK_CAP_MS, ERROR_CODES, MESSAGE_TYPES } from "@fvtt-world-cli/protocol";
 
 import { DEFAULT_CLIENT_TIMEOUT_MS } from "./bridge/session-store.js";
-import { localErrorEnvelope, toTransportErrorEnvelope } from "./errors.js";
+import { localErrorEnvelope, toTransportErrorEnvelope } from "./envelopes.js";
 import { AWAIT_EMPTY_POLL_DELAY_MS, AWAIT_FLOOR_MARGIN_MS } from "./park-polling.js";
 import {
   APPROVAL_AWAIT_COMMAND,
@@ -36,22 +36,40 @@ export interface ApprovalSignalScope {
   off(signal: "SIGINT", listener: () => void): unknown;
 }
 
-export interface ApprovalWaitOptions {
+export interface PendingApproval {
+  approvalId: string;
+  expiresAt: number;
+  command: string;
+}
+
+export interface ApprovalWaitCoreOptions {
   pendingResponse: CommandResponseEnvelope;
   send: (request: ApprovalSendRequest) => Promise<CommandResponseEnvelope>;
-  stderr: { write(chunk: string): void };
   timeoutMs?: number;
   reconnect?: () => Promise<void>;
-  onCancelRequested?: () => void;
-  signalScope?: ApprovalSignalScope;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
 }
 
-interface PendingApproval {
-  approvalId: string;
-  expiresAt: number;
-  command: string;
+export interface ApprovalPollOptions {
+  deadlineAt?: number;
+  signal?: AbortSignal;
+}
+
+export type ApprovalPollResult =
+  | { kind: "settled"; envelope: CommandResponseEnvelope }
+  | { kind: "pending"; pending: PendingApproval; reason: "deadline" | "aborted" };
+
+export interface ApprovalWait {
+  pending: PendingApproval;
+  poll(options?: ApprovalPollOptions): Promise<ApprovalPollResult>;
+  cancel(): Promise<CommandResponseEnvelope>;
+}
+
+export interface ApprovalWaitOptions extends ApprovalWaitCoreOptions {
+  stderr: { write(chunk: string): void };
+  onCancelRequested?: () => void;
+  signalScope?: ApprovalSignalScope;
 }
 
 type WaitStep =
@@ -61,7 +79,7 @@ type WaitStep =
 
 type SettledStep = Extract<WaitStep, { kind: "settled" }>;
 
-function readPendingApproval(response: CommandResponseEnvelope): PendingApproval | null {
+export function readPendingApproval(response: CommandResponseEnvelope): PendingApproval | null {
   const details = readPendingApprovalDetails(response);
   if (!details) {
     return null;
@@ -75,22 +93,33 @@ function describeTransportFailure(envelope: CommandResponseEnvelope): string {
   return `${envelope.error?.code ?? ERROR_CODES.INTERNAL_ERROR}: ${envelope.error?.message ?? "unknown error"}`;
 }
 
-export async function awaitApprovalOutcome({
+function linkAbort(source: AbortSignal | undefined, target: AbortController) {
+  if (!source) {
+    return () => {};
+  }
+  if (source.aborted) {
+    target.abort();
+    return () => {};
+  }
+  const forward = () => target.abort();
+  source.addEventListener("abort", forward, { once: true });
+  return () => source.removeEventListener("abort", forward);
+}
+
+export function createApprovalWait({
   pendingResponse,
   send,
-  stderr,
   timeoutMs,
   reconnect,
-  onCancelRequested,
-  signalScope = process,
   now = () => Date.now(),
   sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-}: ApprovalWaitOptions): Promise<CommandResponseEnvelope> {
-  const pending = readPendingApproval(pendingResponse);
-  if (!pending) {
-    return pendingResponse;
+}: ApprovalWaitCoreOptions): ApprovalWait | null {
+  const pendingApproval = readPendingApproval(pendingResponse);
+  if (!pendingApproval) {
+    return null;
   }
 
+  const pending: PendingApproval = pendingApproval;
   const { approvalId, expiresAt, command } = pending;
   const responseId = pendingResponse.id;
   const pollTimeoutMs = Math.max(timeoutMs ?? 0, APPROVAL_AWAIT_CLIENT_TIMEOUT_FLOOR_MS);
@@ -182,13 +211,17 @@ export async function awaitApprovalOutcome({
     return { kind: "settled", envelope: report.response };
   }
 
-  async function pollOnce(signal?: AbortSignal, waitMs = APPROVAL_AWAIT_PARK_CAP_MS): Promise<WaitStep> {
+  async function pollOnce(
+    signal?: AbortSignal,
+    waitMs = APPROVAL_AWAIT_PARK_CAP_MS,
+    requestTimeoutMs = pollTimeoutMs
+  ): Promise<WaitStep> {
     let response: CommandResponseEnvelope;
     try {
       response = await send({
         command: APPROVAL_AWAIT_COMMAND,
         params: { approvalId, waitMs },
-        timeoutMs: pollTimeoutMs,
+        timeoutMs: requestTimeoutMs,
         ...(signal ? { signal } : {})
       });
     } catch (error) {
@@ -206,7 +239,7 @@ export async function awaitApprovalOutcome({
     return { kind: "settled", envelope: response };
   }
 
-  async function requestCancellation(): Promise<SettledStep> {
+  async function cancel(): Promise<CommandResponseEnvelope> {
     let response: CommandResponseEnvelope;
     try {
       response = await send({
@@ -215,48 +248,147 @@ export async function awaitApprovalOutcome({
         timeoutMs: cancelTimeoutMs
       });
     } catch (error) {
-      return {
-        kind: "settled",
-        envelope: indeterminate(
-          `Cancellation of command ${command} could not be confirmed: the GM client could not be reached ` +
-            `(${describeTransportFailure(toTransportErrorEnvelope(error))}).`,
-          { cancellation: "unconfirmed" }
-        )
-      };
+      return indeterminate(
+        `Cancellation of command ${command} could not be confirmed: the GM client could not be reached ` +
+          `(${describeTransportFailure(toTransportErrorEnvelope(error))}).`,
+        { cancellation: "unconfirmed" }
+      );
     }
 
     if (!response.ok) {
-      return {
-        kind: "settled",
-        envelope: indeterminate(
-          `Cancellation of command ${command} could not be confirmed: the cancellation request itself failed ` +
-            `(${describeTransportFailure(response)}).`,
-          { cancellation: "unconfirmed" }
-        )
-      };
+      return indeterminate(
+        `Cancellation of command ${command} could not be confirmed: the cancellation request itself failed ` +
+          `(${describeTransportFailure(response)}).`,
+        { cancellation: "unconfirmed" }
+      );
     }
 
     const status = (response.result as { status?: unknown } | undefined)?.status;
     if (status === "cancelled") {
-      return { kind: "settled", envelope: outcomeEnvelope("cancelled") };
+      return outcomeEnvelope("cancelled");
     }
 
     if (status === "resolved") {
       const settled = await pollOnce(undefined, 0);
       if (settled.kind === "settled") {
-        return settled;
+        return settled.envelope;
       }
     }
 
-    return {
-      kind: "settled",
-      envelope: indeterminate(
-        `Cancellation of command ${command} could not be confirmed: the GM client answered ` +
-          `"${String(status)}", so the decision had already left the cancellable state.`,
-        { cancellation: "unconfirmed", status: typeof status === "string" ? status : null }
-      )
-    };
+    return indeterminate(
+      `Cancellation of command ${command} could not be confirmed: the GM client answered ` +
+        `"${String(status)}", so the decision had already left the cancellable state.`,
+      { cancellation: "unconfirmed", status: typeof status === "string" ? status : null }
+    );
   }
+
+  async function poll({
+    deadlineAt = Infinity,
+    signal
+  }: ApprovalPollOptions = {}): Promise<ApprovalPollResult> {
+    let pollAbort: AbortController | null = null;
+    let unlink = () => {};
+
+    const interrupted = (): ApprovalPollResult | null => {
+      if (signal?.aborted) {
+        return { kind: "pending", pending, reason: "aborted" };
+      }
+      if (now() >= deadlineAt) {
+        return { kind: "pending", pending, reason: "deadline" };
+      }
+      return null;
+    };
+
+    try {
+      let retryDelayMs = APPROVAL_RETRY_BASE_DELAY_MS;
+
+      for (;;) {
+        const stop = interrupted();
+        if (stop) {
+          return stop;
+        }
+
+        pollAbort = new AbortController();
+        unlink = linkAbort(signal, pollAbort);
+        const remainingMs = deadlineAt - now();
+        const waitMs = Math.min(APPROVAL_AWAIT_PARK_CAP_MS, Math.max(0, Math.floor(remainingMs)));
+        const requestTimeoutMs = Number.isFinite(remainingMs)
+          ? Math.min(pollTimeoutMs, Math.max(1, Math.ceil(remainingMs) + AWAIT_FLOOR_MARGIN_MS))
+          : pollTimeoutMs;
+        const step = await pollOnce(pollAbort.signal, waitMs, requestTimeoutMs);
+        unlink();
+        pollAbort = null;
+
+        if (step.kind === "settled") {
+          return { kind: "settled", envelope: step.envelope };
+        }
+
+        if (step.kind === "pending") {
+          retryDelayMs = APPROVAL_RETRY_BASE_DELAY_MS;
+          const stopBeforeSleep = interrupted();
+          if (stopBeforeSleep) {
+            return stopBeforeSleep;
+          }
+          await sleep(APPROVAL_EMPTY_POLL_DELAY_MS);
+          continue;
+        }
+
+        const stopAfterTransport = interrupted();
+        if (stopAfterTransport) {
+          return stopAfterTransport;
+        }
+
+        if (now() > expiresAt + APPROVAL_RETRY_MARGIN_MS) {
+          return { kind: "settled", envelope: step.envelope };
+        }
+
+        await sleep(retryDelayMs);
+        retryDelayMs = Math.min(retryDelayMs * 2, APPROVAL_RETRY_MAX_DELAY_MS);
+
+        if (reconnect && step.connectionLost) {
+          let failure: unknown = null;
+          await reconnect().catch((error: unknown) => {
+            failure = error;
+          });
+          if (failure !== null && now() > expiresAt + APPROVAL_RETRY_MARGIN_MS) {
+            return { kind: "settled", envelope: toTransportErrorEnvelope(failure) };
+          }
+        }
+      }
+    } finally {
+      unlink();
+      pollAbort?.abort();
+    }
+  }
+
+  return { pending, poll, cancel };
+}
+
+export async function awaitApprovalOutcome({
+  pendingResponse,
+  send,
+  stderr,
+  timeoutMs,
+  reconnect,
+  onCancelRequested,
+  signalScope = process,
+  now,
+  sleep
+}: ApprovalWaitOptions): Promise<CommandResponseEnvelope> {
+  const createdWait = createApprovalWait({
+    pendingResponse,
+    send,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(reconnect ? { reconnect } : {}),
+    ...(now ? { now } : {}),
+    ...(sleep ? { sleep } : {})
+  });
+  if (!createdWait) {
+    return pendingResponse;
+  }
+  const wait: ApprovalWait = createdWait;
+
+  const { command, expiresAt } = wait.pending;
 
   stderr.write(
     `Waiting for GM approval in Foundry (command ${command}, expires ${new Date(expiresAt).toISOString()}). ` +
@@ -268,6 +400,7 @@ export async function awaitApprovalOutcome({
     settleCancellation = resolve;
   });
   let cancelling = false;
+  const pollAbort = new AbortController();
 
   // The listener goes as the first signal arrives: a still-registered one swallows the next Ctrl+C.
   function onSignal() {
@@ -277,63 +410,20 @@ export async function awaitApprovalOutcome({
     }
     cancelling = true;
     onCancelRequested?.();
-    void requestCancellation().then(settleCancellation);
-  }
-
-  async function raceCancellation(work: Promise<unknown>): Promise<SettledStep | null> {
-    return await Promise.race([work.then(() => null), cancellation]);
+    void wait.cancel().then((envelope) => settleCancellation({ kind: "settled", envelope }));
+    pollAbort.abort();
   }
 
   signalScope.on("SIGINT", onSignal);
-  let pollAbort: AbortController | null = null;
 
   try {
-    let retryDelayMs = APPROVAL_RETRY_BASE_DELAY_MS;
-
-    for (;;) {
-      pollAbort = new AbortController();
-      const step = await Promise.race([pollOnce(pollAbort.signal), cancellation]);
-
-      if (step.kind === "settled") {
-        return step.envelope;
-      }
-
-      if (step.kind === "pending") {
-        retryDelayMs = APPROVAL_RETRY_BASE_DELAY_MS;
-        const cancelled = await raceCancellation(sleep(APPROVAL_EMPTY_POLL_DELAY_MS));
-        if (cancelled) {
-          return cancelled.envelope;
-        }
-        continue;
-      }
-
-      if (now() > expiresAt + APPROVAL_RETRY_MARGIN_MS) {
-        return step.envelope;
-      }
-
-      const cancelledWhileWaiting = await raceCancellation(sleep(retryDelayMs));
-      if (cancelledWhileWaiting) {
-        return cancelledWhileWaiting.envelope;
-      }
-      retryDelayMs = Math.min(retryDelayMs * 2, APPROVAL_RETRY_MAX_DELAY_MS);
-
-      if (reconnect && step.connectionLost) {
-        let failure: unknown = null;
-        const cancelledWhileReconnecting = await raceCancellation(
-          reconnect().catch((error: unknown) => {
-            failure = error;
-          })
-        );
-        if (cancelledWhileReconnecting) {
-          return cancelledWhileReconnecting.envelope;
-        }
-        if (failure !== null && now() > expiresAt + APPROVAL_RETRY_MARGIN_MS) {
-          return toTransportErrorEnvelope(failure);
-        }
-      }
+    const outcome = await Promise.race([wait.poll({ signal: pollAbort.signal }), cancellation]);
+    if (outcome.kind === "settled") {
+      return outcome.envelope;
     }
+    return (await cancellation).envelope;
   } finally {
-    pollAbort?.abort();
+    pollAbort.abort();
     signalScope.off("SIGINT", onSignal);
   }
 }

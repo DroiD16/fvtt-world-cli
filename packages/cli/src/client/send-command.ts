@@ -18,11 +18,14 @@ import WebSocket from "ws";
 import { DEFAULT_CLIENT_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS } from "../bridge/session-store.js";
 import {
   DaemonTransportError,
+  daemonClosedError,
   decodeTransportFrame,
   isCommandResponseEnvelope,
   normalizeIncomingData,
   protocolVersionSkewError,
-  type CommandResponseEnvelope
+  readDaemonCloseInfo,
+  type CommandResponseEnvelope,
+  type DaemonCloseInfo
 } from "../transport-util.js";
 
 export { DaemonTransportError };
@@ -253,13 +256,7 @@ export async function sendCommand({
 
       settled = true;
       cleanup();
-      reject(
-        new DaemonTransportError(
-          ERROR_CODES.DAEMON_UNAVAILABLE,
-          `Daemon connection closed (${code}): ${reason.toString() || "no reason"}`,
-          { reason: "closed", closeCode: code }
-        )
-      );
+      reject(daemonClosedError(readDaemonCloseInfo(code, reason)));
     });
 
     socket.once("error", (error) => {
@@ -293,6 +290,8 @@ export interface PersistentDaemonClient {
     params?: Record<string, unknown>;
     timeoutMs?: number;
   }): Promise<CommandResponseEnvelope>;
+  readonly closeInfo: DaemonCloseInfo | null;
+  onClose(listener: (closeInfo: DaemonCloseInfo) => void): () => void;
   close(): Promise<void>;
 }
 
@@ -318,6 +317,8 @@ export async function connectDaemonClient({
   const socket = new WebSocket(daemonUrl, { maxPayload: maxPayloadBytes });
   const pending = new Map<string, PendingRequest>();
   let closedError: DaemonTransportError | null = null;
+  let closeInfo: DaemonCloseInfo | null = null;
+  const closeListeners = new Set<(closeInfo: DaemonCloseInfo) => void>();
 
   function rejectPending(error: DaemonTransportError) {
     for (const [, entry] of pending) {
@@ -394,13 +395,7 @@ export async function connectDaemonClient({
     });
     socket.once("close", (code, reason) => {
       clearTimeout(timer);
-      reject(
-        new DaemonTransportError(
-          ERROR_CODES.DAEMON_UNAVAILABLE,
-          `Daemon connection closed (${code}): ${reason.toString() || "no reason"}`,
-          { reason: "closed", closeCode: code }
-        )
-      );
+      reject(daemonClosedError(readDaemonCloseInfo(code, reason)));
     });
   });
 
@@ -435,13 +430,10 @@ export async function connectDaemonClient({
   });
 
   socket.on("close", (code, reason) => {
-    failAllPending(
-      new DaemonTransportError(
-        ERROR_CODES.DAEMON_UNAVAILABLE,
-        `Daemon connection closed (${code}): ${reason.toString() || "no reason"}`,
-        { reason: "closed", closeCode: code }
-      )
-    );
+    closeInfo = readDaemonCloseInfo(code, reason);
+    failAllPending(daemonClosedError(closeInfo));
+    for (const listener of closeListeners) listener(closeInfo);
+    closeListeners.clear();
   });
 
   socket.on("error", (error) => {
@@ -555,6 +547,21 @@ export async function connectDaemonClient({
         pending.set(id, { resolve, reject, timer });
         socket.send(JSON.stringify(request));
       });
+    },
+
+    get closeInfo() {
+      return closeInfo;
+    },
+
+    onClose(listener) {
+      if (closeInfo) {
+        listener(closeInfo);
+        return () => {};
+      }
+      closeListeners.add(listener);
+      return () => {
+        closeListeners.delete(listener);
+      };
     },
 
     async close() {
