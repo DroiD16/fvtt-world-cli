@@ -31,6 +31,33 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function createServeDaemonMock(start: () => Promise<void>, daemonUrl = "ws://127.0.0.1:47833") {
+  let resolveStopped: () => void = () => {};
+  const stopped = new Promise<void>((resolve) => {
+    resolveStopped = resolve;
+  });
+  const daemon = {
+    start: vi.fn(start),
+    stop: vi.fn(async () => {
+      resolveStopped();
+    }),
+    requestShutdown: vi.fn(() => {
+      void daemon.stop();
+      return {
+        ok: true as const,
+        instanceId: "0f3c1c9e-1b2a-4c3d-8e4f-5a6b7c8d9e0f",
+        reason: "explicit" as const
+      };
+    }),
+    whenStopped: vi.fn(() => stopped),
+    getConnectionInfo: vi.fn(() => ({
+      daemonUrl,
+      bridge: { connected: false, session: null }
+    }))
+  };
+  return daemon;
+}
+
 describe("fvtt-world-cli commands", () => {
   it("renders always-on ownership in the human get output (actor)", async () => {
     const sendCommand = vi.fn(async () => ({
@@ -3480,14 +3507,7 @@ describe("fvtt-world-cli commands", () => {
 
     it("accepts a positive --request-timeout-ms for bridge serve", async () => {
       const configStore = createInMemoryConfigStore(null);
-      const daemon = {
-        start: vi.fn(async () => {}),
-        stop: vi.fn(async () => {}),
-        getConnectionInfo: vi.fn(() => ({
-          daemonUrl: "ws://127.0.0.1:47833",
-          bridge: { connected: false, session: null }
-        }))
-      };
+      const daemon = createServeDaemonMock(async () => {});
       const createBridgeDaemon = vi.fn(() => daemon);
 
       const stdout = createWritableBuffer();
@@ -3547,19 +3567,9 @@ describe("fvtt-world-cli commands", () => {
 
   it("delegates bound connection persistence to the daemon when bridge serve starts", async () => {
     const configStore = createInMemoryConfigStore(null);
-    const daemon = {
-      start: vi.fn(async () => {
-        configStore.writeConfig({ ...configStore.readConfig(), daemonUrl: "ws://127.0.0.1:49005" });
-      }),
-      stop: vi.fn(async () => {}),
-      getConnectionInfo: vi.fn(() => ({
-        daemonUrl: "ws://127.0.0.1:49005",
-        bridge: {
-          connected: false,
-          session: null
-        }
-      }))
-    };
+    const daemon = createServeDaemonMock(async () => {
+      configStore.writeConfig({ ...configStore.readConfig(), daemonUrl: "ws://127.0.0.1:49005" });
+    }, "ws://127.0.0.1:49005");
     const createBridgeDaemon = vi.fn(() => daemon);
 
     const emptyHome = mkdtempSync(join(tmpdir(), "fvtt-home-"));
