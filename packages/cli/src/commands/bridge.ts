@@ -191,6 +191,10 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
           detach();
           const decision = daemon.requestShutdown({ mode: "signal" });
           if (!decision.ok) {
+            write(
+              dependencies.stderr,
+              `${decision.code}: ${decision.message}; stopping without a confirmed stop notice\n`
+            );
             daemon.stop().then(resolve, reject);
           }
         };

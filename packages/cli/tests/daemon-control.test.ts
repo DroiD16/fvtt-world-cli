@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -432,6 +433,216 @@ describe("daemon control routes", () => {
     expect(daemon.requestShutdown({ mode: "explicit" })).toMatchObject({ ok: true });
     const summary = await daemon.whenStopped();
     expect(summary.unconfirmedApprovals).toEqual([approvalId]);
+  });
+});
+
+describe("daemon control robustness", () => {
+  it("answers a malformed request target with 400 and stays alive", async () => {
+    const { daemon, config } = await startDaemon({ managed: true });
+    const url = new URL(daemon.daemonUrl);
+    const first = await new Promise<string>((resolve) => {
+      const socket = createConnection({ host: url.hostname, port: Number(url.port) }, () => {
+        socket.write(`GET //[/ HTTP/1.1\r\nHost: ${url.host}\r\nConnection: close\r\n\r\n`);
+      });
+      let text = "";
+      socket.on("data", (chunk) => {
+        text += chunk;
+      });
+      socket.on("close", () => resolve(text));
+    });
+    expect(first.split("\r\n")[0]).toBe("HTTP/1.1 400 Bad Request");
+    expect(first).not.toContain("//[/");
+    const after = await controlRequest(daemon.daemonUrl, "/daemon/info", {
+      credential: config.deviceCredential
+    });
+    expect(after.status).toBe(200);
+    expect(daemon.state).toBe("running");
+  });
+
+  it("keeps a forwarded request alive as a hold after its client disconnects, until Foundry answers", async () => {
+    const { daemon, config } = await startDaemon({ managed: true, idleGraceMs: 150 });
+    const bridge = track(
+      await connectHarnessBridge(daemon, { pairingId: PAIRING_ID, credential: BRIDGE_CREDENTIAL })
+    );
+    const cli = track(await connectHarnessCli(daemon, config.deviceCredential));
+    cli.send(
+      JSON.stringify({
+        protocolVersion: PROTOCOL_VERSION,
+        type: MESSAGE_TYPES.COMMAND_REQUEST,
+        id: "orphan-1",
+        command: "system.ping",
+        params: {}
+      })
+    );
+    const forwarded = await nextMessage(bridge);
+    cli.terminate();
+    await waitFor(() => daemon.holdSummary().clients === 0);
+    await sleep(300);
+    expect(daemon.state).toBe("running");
+    expect(daemon.holdSummary().pendingRequests).toBe(1);
+
+    bridge.send(JSON.stringify(createCommandResponse({ id: forwarded.id, result: { pong: true } })));
+    await waitFor(() => daemon.holdSummary().pendingRequests === 0);
+    const summary = await daemon.whenStopped();
+    expect(summary.reason).toBe("idle");
+  });
+
+  it("re-evaluates the lifecycle when an orphaned request times out", async () => {
+    const { daemon, config } = await startDaemon({ managed: true, idleGraceMs: 100, requestTimeoutMs: 300 });
+    const bridge = track(
+      await connectHarnessBridge(daemon, { pairingId: PAIRING_ID, credential: BRIDGE_CREDENTIAL })
+    );
+    const cli = track(await connectHarnessCli(daemon, config.deviceCredential));
+    cli.send(
+      JSON.stringify({
+        protocolVersion: PROTOCOL_VERSION,
+        type: MESSAGE_TYPES.COMMAND_REQUEST,
+        id: "orphan-2",
+        command: "system.ping",
+        params: {}
+      })
+    );
+    await nextMessage(bridge);
+    cli.terminate();
+    await waitFor(() => daemon.holdSummary().clients === 0);
+    const summary = await daemon.whenStopped();
+    expect(summary.reason).toBe("idle");
+    expect(daemon.holdSummary().pendingRequests).toBe(0);
+  });
+
+  it("counts an unkeyed pending GM decision as a hold and cancels it on an explicit stop", async () => {
+    const { daemon, config } = await startDaemon({ managed: true, idleGraceMs: 100, shutdownDrainMs: 500 });
+    const bridge = track(
+      await connectHarnessBridge(daemon, { pairingId: PAIRING_ID, credential: BRIDGE_CREDENTIAL })
+    );
+    const cli = track(await connectHarnessCli(daemon, config.deviceCredential));
+    const approvalId = "CCCCCCCCCCCCCCCCCCCCCC";
+    cli.send(
+      JSON.stringify({
+        protocolVersion: PROTOCOL_VERSION,
+        type: MESSAGE_TYPES.COMMAND_REQUEST,
+        id: "plain-1",
+        command: "scene.create",
+        params: { data: { name: "Plain" } }
+      })
+    );
+    const forwarded = await nextMessage(bridge);
+    bridge.send(
+      JSON.stringify(
+        createErrorResponse({
+          id: forwarded.id,
+          error: createProtocolError({
+            code: ERROR_CODES.APPROVAL_PENDING,
+            message: "waiting",
+            details: { approvalId, expiresAt: Date.now() + 600_000, command: "scene.create" }
+          })
+        })
+      )
+    );
+    await nextMessage(cli);
+    cli.close();
+    await waitFor(() => daemon.holdSummary().clients === 0);
+    await sleep(300);
+    expect(daemon.state).toBe("running");
+    expect(daemon.holdSummary().pendingApprovals).toBe(1);
+
+    const busy = await controlRequest(daemon.daemonUrl, "/daemon/shutdown", {
+      method: "POST",
+      credential: config.deviceCredential,
+      body: JSON.stringify({ instanceId: daemon.instanceId, mode: "ifIdle" })
+    });
+    expect(busy.status).toBe(409);
+    expect(busy.json.error.code).toBe(ERROR_CODES.DAEMON_BUSY);
+
+    const cancelSeen = nextMessage(bridge);
+    expect(daemon.requestShutdown({ mode: "explicit" })).toMatchObject({ ok: true });
+    const cancel = await cancelSeen;
+    expect(cancel).toMatchObject({ command: "approval.cancel", params: { approvalId } });
+    bridge.send(
+      JSON.stringify(createCommandResponse({ id: cancel.id, result: { approvalId, status: "cancelled" } }))
+    );
+    const summary = await daemon.whenStopped();
+    expect(summary.unconfirmedApprovals).toEqual([]);
+  });
+
+  it("cancels a GM decision that appears while the explicit stop is draining", async () => {
+    const { daemon, config } = await startDaemon({ managed: true, shutdownDrainMs: 1_000 });
+    const bridge = track(
+      await connectHarnessBridge(daemon, { pairingId: PAIRING_ID, credential: BRIDGE_CREDENTIAL })
+    );
+    const cli = track(await connectHarnessCli(daemon, config.deviceCredential));
+    const approvalId = "DDDDDDDDDDDDDDDDDDDDDD";
+    cli.send(
+      JSON.stringify({
+        protocolVersion: PROTOCOL_VERSION,
+        type: MESSAGE_TYPES.COMMAND_REQUEST,
+        id: "late-1",
+        command: "scene.create",
+        params: { data: { name: "Late" } }
+      })
+    );
+    const forwarded = await nextMessage(bridge);
+    expect(daemon.requestShutdown({ mode: "explicit" })).toMatchObject({ ok: true });
+    const cancelSeen = nextMessage(bridge);
+    bridge.send(
+      JSON.stringify(
+        createErrorResponse({
+          id: forwarded.id,
+          error: createProtocolError({
+            code: ERROR_CODES.APPROVAL_PENDING,
+            message: "waiting",
+            details: { approvalId, expiresAt: Date.now() + 600_000, command: "scene.create" }
+          })
+        })
+      )
+    );
+    const cancel = await cancelSeen;
+    expect(cancel).toMatchObject({ command: "approval.cancel", params: { approvalId } });
+    const summary = await daemon.whenStopped();
+    expect(summary.unconfirmedApprovals).toEqual([approvalId]);
+  });
+
+  it("refuses a confirmed stop when it has nowhere to record it, including operator signals", async () => {
+    const { daemon } = await startDaemon({ managed: true, stateDir: null });
+    expect(daemon.requestShutdown({ mode: "signal" })).toMatchObject({
+      ok: false,
+      details: { reason: "no_state_dir" }
+    });
+    expect(daemon.requestShutdown({ mode: "explicit" })).toMatchObject({ ok: false });
+    expect(daemon.state).toBe("running");
+  });
+
+  it("resolves whenStopped only after the listener is gone, even for a late subscriber", async () => {
+    const { daemon, config } = await startDaemon({ managed: true, shutdownDrainMs: 300 });
+    const bridge = track(
+      await connectHarnessBridge(daemon, { pairingId: PAIRING_ID, credential: BRIDGE_CREDENTIAL })
+    );
+    const cli = track(await connectHarnessCli(daemon, config.deviceCredential));
+    cli.send(
+      JSON.stringify({
+        protocolVersion: PROTOCOL_VERSION,
+        type: MESSAGE_TYPES.COMMAND_REQUEST,
+        id: "slow-2",
+        command: "system.ping",
+        params: {}
+      })
+    );
+    await nextMessage(bridge);
+    expect(daemon.requestShutdown({ mode: "explicit" })).toMatchObject({ ok: true });
+    await sleep(100);
+    const late = daemon.whenStopped();
+    const port = new URL(daemon.daemonUrl).port;
+    await late;
+    await expect(
+      new Promise((resolve, reject) => {
+        const socket = createConnection({ host: "127.0.0.1", port: Number(port) });
+        socket.once("connect", () => {
+          socket.destroy();
+          resolve("connected");
+        });
+        socket.once("error", reject);
+      })
+    ).rejects.toMatchObject({ code: "ECONNREFUSED" });
   });
 });
 

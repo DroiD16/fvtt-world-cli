@@ -48,7 +48,8 @@ import {
   isCommandResponseEnvelope,
   normalizeIncomingData,
   readPendingApprovalDetails,
-  sendJson
+  sendJson,
+  type CommandResponseEnvelope
 } from "../transport-util.js";
 import { resolveCliVersion } from "../version.js";
 
@@ -95,6 +96,11 @@ export interface DaemonStopSummary {
 interface ShutdownCancelEntry {
   approvalId: string;
   settle: (confirmed: boolean) => void;
+}
+
+interface TrackedApproval {
+  expiresAt: number;
+  command: string;
 }
 
 interface ConnectionState {
@@ -312,8 +318,10 @@ export class BridgeDaemon {
   stopReason: DaemonStopReason | null;
   idleTimer: IdleTimer | null;
   shutdownCancels: Map<string, ShutdownCancelEntry>;
+  pendingApprovals: Map<string, TrackedApproval>;
   private stoppedResolvers: Array<(summary: DaemonStopSummary) => void>;
   private stopSummary: DaemonStopSummary | null;
+  private pendingStopSummary: DaemonStopSummary | null;
 
   constructor({
     daemonUrl = DEFAULT_DAEMON_URL,
@@ -356,7 +364,7 @@ export class BridgeDaemon {
         `bridge --request-timeout-ms (${this.requestTimeoutMs}) is not above the CLI client wait default (${DEFAULT_CLIENT_TIMEOUT_MS}ms); with this inverted ordering slow ops surface a spurious BRIDGE_TIMEOUT and non-keyed ops reach the may-have-committed window sooner (keyed idempotent retries still dedupe safely). Raise --request-timeout-ms above the client --timeout-ms.`
       );
     }
-    this.sessionStore = new BridgeSessionStore();
+    this.sessionStore = new BridgeSessionStore({ onPendingChanged: () => this.touchHolds() });
     this.idempotencyCache = new IdempotencyCache({
       ...idempotencyCacheOptions,
       ttlMs: idempotencyCacheOptions.ttlMs ?? idempotencyTtlMs
@@ -380,8 +388,10 @@ export class BridgeDaemon {
     this.stopReason = null;
     this.idleTimer = null;
     this.shutdownCancels = new Map();
+    this.pendingApprovals = new Map();
     this.stoppedResolvers = [];
     this.stopSummary = null;
+    this.pendingStopSummary = null;
   }
 
   async start() {
@@ -392,7 +402,23 @@ export class BridgeDaemon {
     const { host, port, path } = parseListenUrl(this.daemonUrl);
 
     const httpServer = createServer((request, response) => {
-      void this.handleHttpRequest(request, response);
+      request.on("error", () => response.destroy());
+      this.handleHttpRequest(request, response).catch((error: unknown) => {
+        this.logger.warn(
+          { code: (error as { code?: string })?.code ?? null },
+          "Daemon control request failed"
+        );
+        if (!response.headersSent) {
+          const invalidTarget = (error as { code?: string })?.code === "ERR_INVALID_URL";
+          sendHttpError(response, {
+            status: invalidTarget ? 400 : 500,
+            code: invalidTarget ? ERROR_CODES.INVALID_MESSAGE : ERROR_CODES.INTERNAL_ERROR,
+            message: invalidTarget ? "Invalid request target" : "The daemon could not process the request"
+          });
+        } else {
+          response.destroy();
+        }
+      });
     });
     const server = new WebSocketServer({ server: httpServer, path, maxPayload: this.wsMaxPayloadBytes });
 
@@ -533,6 +559,7 @@ export class BridgeDaemon {
 
     this.dropAwaitWaiters(() => true);
     this.sessionStore.clearAllPending();
+    this.pendingApprovals.clear();
     for (const entry of this.shutdownCancels.values()) entry.settle(false);
     this.shutdownCancels.clear();
 
@@ -569,7 +596,7 @@ export class BridgeDaemon {
       });
     }
 
-    const summary = this.stopSummary ?? {
+    const summary = this.pendingStopSummary ?? {
       instanceId: this.instanceId,
       reason: this.stopReason ?? "explicit",
       unconfirmedApprovals: [],
@@ -594,16 +621,31 @@ export class BridgeDaemon {
     return sockets;
   }
 
+  pruneTrackedApprovals() {
+    const now = Date.now();
+    for (const [approvalId, tracked] of this.pendingApprovals) {
+      if (tracked.expiresAt <= now) this.pendingApprovals.delete(approvalId);
+    }
+  }
+
+  openApprovalIds(): string[] {
+    this.pruneTrackedApprovals();
+    return [...new Set([...this.pendingApprovals.keys(), ...this.approvalLinks.pendingApprovalIds()])];
+  }
+
   holdSummary(): HoldSummary {
     this.idempotencyCache.prune();
     this.approvalLinks.prune();
-    const expiries = [this.idempotencyCache.latestExpiresAt(), this.approvalLinks.latestExpiresAt()].filter(
-      (value): value is number => value !== null
-    );
+    this.pruneTrackedApprovals();
+    const expiries = [
+      this.idempotencyCache.latestExpiresAt(),
+      this.approvalLinks.latestExpiresAt(),
+      ...[...this.pendingApprovals.values()].map((tracked) => tracked.expiresAt)
+    ].filter((value): value is number => value !== null);
     return {
       clients: this.authorizedClientSockets().length,
       pendingRequests: this.sessionStore.pendingRequests.size,
-      pendingApprovals: this.approvalLinks.pendingApprovalIds().length,
+      pendingApprovals: this.openApprovalIds().length,
       protectedResults: this.idempotencyCache.size + this.approvalLinks.size,
       latestExpiresAt: expiries.length === 0 ? null : Math.max(...expiries)
     };
@@ -677,29 +719,31 @@ export class BridgeDaemon {
         };
       }
     }
-    if (this.stateDir !== null) {
-      try {
-        writeDaemonShutdownFact(this.stateDir, {
-          instanceId: this.instanceId,
-          reason,
-          pid: process.pid,
-          at: new Date().toISOString()
-        });
-      } catch (error) {
-        if (mode !== "signal") {
-          return {
-            ok: false,
-            status: 500,
-            code: ERROR_CODES.INTERNAL_ERROR,
-            message: `The daemon could not record its shutdown in ${this.stateDir}, so the stop was not accepted: ${error instanceof Error ? error.message : String(error)}`,
-            details: { reason: "shutdown_record_failed", stateDir: this.stateDir }
-          };
-        }
-        this.logger.warn(
-          { error },
-          "Could not record the daemon shutdown; stopping anyway on operator signal"
-        );
-      }
+    if (this.stateDir === null) {
+      return {
+        ok: false,
+        status: 500,
+        code: ERROR_CODES.INTERNAL_ERROR,
+        message:
+          "This daemon has no state directory to record its shutdown in, so a confirmed stop is not possible",
+        details: { reason: "no_state_dir" }
+      };
+    }
+    try {
+      writeDaemonShutdownFact(this.stateDir, {
+        instanceId: this.instanceId,
+        reason,
+        pid: process.pid,
+        at: new Date().toISOString()
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        status: 500,
+        code: ERROR_CODES.INTERNAL_ERROR,
+        message: `The daemon could not record its shutdown in ${this.stateDir}, so the stop was not accepted: ${error instanceof Error ? error.message : String(error)}`,
+        details: { reason: "shutdown_record_failed", stateDir: this.stateDir }
+      };
     }
     this.state = "stopping";
     this.stopReason = reason;
@@ -713,7 +757,12 @@ export class BridgeDaemon {
     const unconfirmedApprovals = reason === "explicit" ? await this.drainForExplicitStop() : [];
     const abandonedRequests = this.sessionStore.pendingRequests.size;
     this.tombstoneLostKeyedRequests(this.sessionStore.failPendingForBridge(null, "daemon-stopping"));
-    this.stopSummary = { instanceId: this.instanceId, reason, unconfirmedApprovals, abandonedRequests };
+    this.pendingStopSummary = {
+      instanceId: this.instanceId,
+      reason,
+      unconfirmedApprovals,
+      abandonedRequests
+    };
     if (unconfirmedApprovals.length > 0 || abandonedRequests > 0) {
       this.logger.warn(
         { unconfirmedApprovals, abandonedRequests },
@@ -727,54 +776,56 @@ export class BridgeDaemon {
     await this.stop();
   }
 
+  // In-flight requests can raise new GM decisions during the drain, so the set is re-read every pass.
   async drainForExplicitStop(): Promise<string[]> {
-    const bridge = this.sessionStore.activeBridgeSocket;
-    const approvalIds = bridge ? this.approvalLinks.pendingApprovalIds() : [];
-    if (approvalIds.length === 0 && this.sessionStore.pendingRequests.size === 0) {
-      return [];
-    }
     const deadline = Date.now() + this.shutdownDrainMs;
-    const cancellations = approvalIds.map(
-      (approvalId) =>
-        new Promise<boolean>((settle) => {
+    const requested = new Set<string>();
+    const confirmed = new Set<string>();
+    let settledCancels = 0;
+    let wake: (() => void) | null = null;
+    const notify = () => {
+      wake?.();
+      wake = null;
+    };
+
+    for (;;) {
+      const bridge = this.sessionStore.activeBridgeSocket;
+      const open = this.openApprovalIds().filter((approvalId) => !confirmed.has(approvalId));
+      if (bridge) {
+        for (const approvalId of open) {
+          if (requested.has(approvalId)) continue;
+          requested.add(approvalId);
           const requestId = `stop_${randomUUID()}`;
-          this.shutdownCancels.set(requestId, { approvalId, settle });
-          sendJson(bridge as WebSocket, {
+          this.shutdownCancels.set(requestId, {
+            approvalId,
+            settle: (outcome) => {
+              if (outcome) confirmed.add(approvalId);
+              settledCancels += 1;
+              notify();
+            }
+          });
+          sendJson(bridge, {
             protocolVersion: PROTOCOL_VERSION,
             type: MESSAGE_TYPES.COMMAND_REQUEST,
             id: requestId,
             command: APPROVAL_CANCEL_COMMAND,
             params: { approvalId }
           });
-        })
-    );
-    let timeoutHandle: NodeJS.Timeout | null = null;
-    let pollHandle: NodeJS.Timeout | null = null;
-    const timeout = new Promise<null>((resolve) => {
-      timeoutHandle = setTimeout(() => resolve(null), this.shutdownDrainMs);
-    });
-    const requestsSettled = new Promise<void>((resolve) => {
-      const check = () => {
-        if (this.sessionStore.pendingRequests.size === 0 || Date.now() >= deadline) {
-          resolve();
-          return;
         }
-        pollHandle = setTimeout(check, 50);
-      };
-      check();
-    });
-    const confirmed = await Promise.race([
-      Promise.all([Promise.all(cancellations), requestsSettled]).then(([results]) => results),
-      timeout
-    ]);
-    if (timeoutHandle) clearTimeout(timeoutHandle);
-    if (pollHandle) clearTimeout(pollHandle);
+      }
+      const cancelsOutstanding = settledCancels < requested.size;
+      const decisionsOpen = open.length > 0;
+      if (this.sessionStore.pendingRequests.size === 0 && !cancelsOutstanding && !decisionsOpen) break;
+      if (Date.now() >= deadline || !bridge) break;
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+        setTimeout(resolve, Math.min(50, Math.max(1, deadline - Date.now())));
+      });
+    }
+
     for (const entry of this.shutdownCancels.values()) entry.settle(false);
     this.shutdownCancels.clear();
-    if (confirmed === null) {
-      return approvalIds;
-    }
-    return approvalIds.filter((approvalId, index) => confirmed[index] !== true);
+    return this.openApprovalIds().filter((approvalId) => !confirmed.has(approvalId));
   }
 
   async handleHttpRequest(request: IncomingMessage, response: ServerResponse) {
@@ -1450,12 +1501,16 @@ export class BridgeDaemon {
       this.shutdownCancels.delete(message.id);
       const status = (message.result as { status?: unknown } | undefined)?.status;
       const confirmed = message.ok === true && (status === "cancelled" || status === "resolved");
-      if (confirmed) this.approvalLinks.settle(readApprovalSettlement(APPROVAL_CANCEL_COMMAND, message));
+      if (confirmed) {
+        this.approvalLinks.settle(readApprovalSettlement(APPROVAL_CANCEL_COMMAND, message));
+        this.pendingApprovals.delete(shutdownCancel.approvalId);
+      }
       shutdownCancel.settle(confirmed);
       return;
     }
 
     const { command, idempotency, worldId: matchedWorldId } = this.sessionStore.resolveResponse(message);
+    this.trackApprovalOutcome(command, message);
 
     const inScope =
       socket === this.sessionStore.activeBridgeSocket ||
@@ -1490,6 +1545,19 @@ export class BridgeDaemon {
     if (promoted && settlement.kind === "promote") {
       this.idempotencyCache.storeIfAbsent(promoted.key, promoted.fingerprint, settlement.response);
     }
+  }
+
+  trackApprovalOutcome(command: string | null, message: CommandResponseEnvelope) {
+    const pendingApproval = readPendingApprovalDetails(message);
+    if (pendingApproval) {
+      this.pendingApprovals.set(pendingApproval.approvalId, {
+        expiresAt: pendingApproval.expiresAt,
+        command: command ?? "unknown"
+      });
+      return;
+    }
+    const settlement = readApprovalSettlement(command, message);
+    if (settlement.kind !== "none") this.pendingApprovals.delete(settlement.approvalId);
   }
 
   tombstoneLostKeyedRequests(lostKeyedRequests: LostKeyedRequest[]) {

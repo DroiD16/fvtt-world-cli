@@ -100,6 +100,23 @@ describe("managed idle timer", () => {
     expect(onIdle).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the grace after an expired record even when reevaluated between expiry and exit", () => {
+    const expiresAt = 25_000;
+    let current = summary({ protectedResults: 1, latestExpiresAt: expiresAt });
+    const { timer, onIdle } = createTimer(() => current);
+    timer.reevaluate();
+    expect(timer.exitAt).toBe(expiresAt + GRACE_MS);
+
+    vi.advanceTimersByTime(expiresAt + 1);
+    current = summary();
+    timer.reevaluate();
+    expect(timer.exitAt).toBe(expiresAt + GRACE_MS);
+    vi.advanceTimersByTime(GRACE_MS - 2);
+    expect(onIdle).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onIdle).toHaveBeenCalledTimes(1);
+  });
+
   it("does not extend the exit time when a non-holding event reevaluates it", () => {
     const { timer } = createTimer(() => summary());
     timer.reevaluate();

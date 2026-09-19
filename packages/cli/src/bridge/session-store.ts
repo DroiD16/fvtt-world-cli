@@ -84,12 +84,14 @@ export class BridgeSessionStore {
   pendingRequests: Map<string, PendingRequest>;
 
   inFlightByKey: Map<string, string>;
+  private readonly onPendingChanged: () => void;
 
-  constructor() {
+  constructor({ onPendingChanged = () => {} }: { onPendingChanged?: () => void } = {}) {
     this.activeBridgeSocket = null;
     this.activeSession = null;
     this.pendingRequests = new Map();
     this.inFlightByKey = new Map();
+    this.onPendingChanged = onPendingChanged;
   }
 
   registerBridge(socket: WebSocket, session: BridgeSessionInfo) {
@@ -161,6 +163,7 @@ export class BridgeSessionStore {
         this.inFlightByKey.delete(indexKey);
       }
     }
+    queueMicrotask(this.onPendingChanged);
 
     return pending;
   }
@@ -308,19 +311,9 @@ export class BridgeSessionStore {
       return lostKeyedRequests;
     }
 
-    for (const [requestId, pendingRequest] of this.pendingRequests.entries()) {
-      const remainingWaiters = pendingRequest.waiters.filter((waiter) => waiter.clientSocket !== socket);
-      if (remainingWaiters.length === pendingRequest.waiters.length) {
-        continue;
-      }
-      pendingRequest.waiters = remainingWaiters;
-
-      if (pendingRequest.idempotency) {
-        continue;
-      }
-
-      clearTimeout(pendingRequest.timeout);
-      this.forgetPending(requestId);
+    // Foundry may still execute a forwarded request after its client left, so only the waiter goes.
+    for (const pendingRequest of this.pendingRequests.values()) {
+      pendingRequest.waiters = pendingRequest.waiters.filter((waiter) => waiter.clientSocket !== socket);
     }
 
     return [];
