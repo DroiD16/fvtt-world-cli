@@ -1,0 +1,101 @@
+import {
+  DISCOVERABLE_COMMAND_NAMES,
+  getCommandDefinition,
+  getCommandMetadata,
+  isReadOnlyCommand
+} from "@fvtt-world-cli/protocol";
+import { z } from "zod";
+import { McpAdapterError } from "../errors.js";
+import type { ToolRegistry } from "../server.js";
+
+const discoverable = new Set<string>(DISCOVERABLE_COMMAND_NAMES);
+function requireCommand(name: string) {
+  if (discoverable.has(name)) return;
+  const parts = name.split(".");
+  const nearest = [...discoverable]
+    .map((candidate) => ({
+      candidate,
+      score: candidate.split(".").filter((part) => parts.includes(part)).length
+    }))
+    .sort((a, b) => b.score - a.score || a.candidate.localeCompare(b.candidate))
+    .slice(0, 5)
+    .map((value) => value.candidate);
+  throw new McpAdapterError("MCP_UNKNOWN_COMMAND", "Choose a discoverable command with command_list.", {
+    name,
+    nearest
+  });
+}
+
+export function registerCommandTools(registry: ToolRegistry) {
+  registry.register(
+    "command_list",
+    'List available command names, descriptions and current world policy. Example: {"family":"actor"}. Without a connected world policy is unknown; presence never grants permission.',
+    z.object({ family: z.string().optional() }).strict(),
+    true,
+    async (args) => {
+      const policy = await registry.policy();
+      return registry.value("command_list", {
+        commands: DISCOVERABLE_COMMAND_NAMES.filter(
+          (name) => !args.family || name.startsWith(`${args.family}.`)
+        ).map((name) => ({
+          ...getCommandMetadata(name),
+          ...(policy.applied
+            ? {
+                policy: policy.deny.includes(name)
+                  ? "deny"
+                  : policy.approve.includes(name)
+                    ? "approve"
+                    : "allow"
+              }
+            : {})
+        })),
+        policy: { applied: policy.applied, ...(policy.reason ? { reason: policy.reason } : {}) }
+      });
+    }
+  );
+  registry.register(
+    "command_describe",
+    'Read the exact request schema and effects before an unfamiliar command. Example: {"name":"actor.update"}. Policy is checked again when a command runs.',
+    z.object({ name: z.string() }).strict(),
+    true,
+    async (args) => {
+      requireCommand(args.name);
+      const policy = await registry.policy();
+      return registry.value("command_describe", {
+        ...getCommandMetadata(args.name),
+        paramsSchema: getCommandDefinition(args.name)!.paramsSchema,
+        policy: policy.applied
+          ? {
+              applied: true,
+              behavior: policy.deny.includes(args.name)
+                ? "deny"
+                : policy.approve.includes(args.name)
+                  ? "approve"
+                  : "allow"
+            }
+          : { applied: false, reason: policy.reason }
+      });
+    }
+  );
+  for (const readOnly of [true, false]) {
+    const tool = readOnly ? "command_read" : "command_write";
+    registry.register(
+      tool,
+      readOnly
+        ? 'Run a discoverable command without effects. Inspect its schema first. Example: {"name":"actor.get","params":{"actorId":"known-id"}}. For Foundry files use file.list or file.read.'
+        : 'Run a discoverable command that changes content or has effects, including reloads and displays. Its actual effects appear in command_describe. Example: {"name":"actor.update","params":{"actorId":"known-id","changes":{"name":"New name"},"dryRun":true}}. Use dryRun and idempotencyKey only where the command schema supports them.',
+      z.object({ name: z.string(), params: z.record(z.string(), z.unknown()) }).strict(),
+      readOnly,
+      async (args, scope) => {
+        requireCommand(args.name);
+        if (isReadOnlyCommand(args.name) !== readOnly)
+          throw new McpAdapterError(
+            readOnly ? "COMMAND_NOT_READ_ONLY" : "COMMAND_READ_ONLY",
+            `Use ${readOnly ? "command_write" : "command_read"} for this command.`,
+            { command: args.name }
+          );
+        return registry.approvals.execute(args.name, args.params, scope, { tool });
+      }
+    );
+  }
+}

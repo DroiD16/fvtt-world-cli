@@ -50,9 +50,11 @@ export async function executeCli(argv = process.argv, partialDependencies: Parti
 
   const program = createProgram(dependencies);
 
-  let resolvedJsonMode = argvWantsJson(argv);
+  const mcpIndex = argv.indexOf("mcp", 2);
+  const mcpStdio = mcpIndex !== -1 && argv[mcpIndex + 1] === "serve";
+  let resolvedJsonMode = argvWantsJson(argv) && !mcpStdio;
   program.hook("preAction", (_thisCommand, actionCommand) => {
-    resolvedJsonMode = Boolean(actionCommand.optsWithGlobals().json);
+    resolvedJsonMode = Boolean(actionCommand.optsWithGlobals().json) && !mcpStdio;
   });
 
   if (resolvedJsonMode) {

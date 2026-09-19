@@ -1,0 +1,258 @@
+import { randomUUID } from "node:crypto";
+
+import { McpAdapterError } from "./errors.js";
+
+export const DEFAULT_INLINE_RESULT_BYTES = 24 * 1024;
+
+export type Operation = Record<string, unknown>;
+
+export interface ResultEnvelope {
+  operation: Operation;
+  data?: unknown;
+  delivery: {
+    mode: "inline" | "cached" | "unavailable";
+    resultId?: string;
+    byteLength?: number;
+    pointer?: string;
+    offset?: number;
+    preview?: string;
+    incomplete?: boolean;
+    nextOffset?: number;
+    complete?: boolean;
+    reason?: string;
+  };
+}
+
+export interface McpToolResult {
+  [key: string]: unknown;
+  content: Array<{ type: "text"; text: string }>;
+  structuredContent: ResultEnvelope & Record<string, unknown>;
+  isError?: boolean;
+}
+
+export interface ResultStoreOptions {
+  inlineResultBytes?: number;
+  maxEntries?: number;
+  maxBytes?: number;
+  ttlMs?: number;
+  now?: () => number;
+}
+
+export interface FetchResultOptions {
+  resultId: string;
+  pointer?: string;
+  offset?: number;
+  length?: number;
+}
+
+interface CachedResult {
+  json: string;
+  operation: Operation;
+  isError: boolean;
+  expiresAt: number;
+  size: number;
+}
+
+function wrap(envelope: ResultEnvelope, isError: boolean): McpToolResult {
+  return {
+    content: [{ type: "text", text: JSON.stringify(envelope) }],
+    structuredContent: { ...envelope },
+    ...(isError ? { isError: true } : {})
+  };
+}
+
+export function resultByteLength(result: unknown): number {
+  return Buffer.byteLength(JSON.stringify(result), "utf8");
+}
+
+function pointerValue(value: unknown, pointer: string): unknown {
+  if (pointer === "") return value;
+  if (!pointer.startsWith("/") || /~(?:[^01]|$)/u.test(pointer)) {
+    throw new McpAdapterError("RESULT_INVALID_POINTER", "Use a valid JSON Pointer.");
+  }
+  for (const part of pointer.slice(1).split("/")) {
+    const key = part.replace(/~1/gu, "/").replace(/~0/gu, "~");
+    if (
+      value === null ||
+      typeof value !== "object" ||
+      (Array.isArray(value) && !/^(0|[1-9]\d*)$/u.test(key)) ||
+      !Object.hasOwn(value, key)
+    ) {
+      throw new McpAdapterError("RESULT_INVALID_POINTER", "The JSON Pointer does not select a value.");
+    }
+    value = (value as Record<string, unknown>)[key];
+  }
+  return value;
+}
+
+function boundary(bytes: Buffer, offset: number): boolean {
+  return offset === bytes.length || (bytes[offset] & 0xc0) !== 0x80;
+}
+
+export class ResultStore {
+  readonly inlineResultBytes: number;
+  private readonly maxEntries: number;
+  private readonly maxBytes: number;
+  private readonly ttlMs: number;
+  private readonly now: () => number;
+  private readonly entries = new Map<string, CachedResult>();
+  private bytes = 0;
+
+  constructor(options: ResultStoreOptions = {}) {
+    this.inlineResultBytes = options.inlineResultBytes ?? DEFAULT_INLINE_RESULT_BYTES;
+    this.maxEntries = options.maxEntries ?? 50;
+    this.maxBytes = options.maxBytes ?? 64 * 1024 * 1024;
+    this.ttlMs = options.ttlMs ?? 15 * 60 * 1000;
+    this.now = options.now ?? Date.now;
+    if (
+      !Number.isSafeInteger(this.inlineResultBytes) ||
+      this.inlineResultBytes < 1024 ||
+      !Number.isSafeInteger(this.maxEntries) ||
+      this.maxEntries < 1 ||
+      !Number.isSafeInteger(this.maxBytes) ||
+      this.maxBytes < 1 ||
+      !Number.isSafeInteger(this.ttlMs) ||
+      this.ttlMs < 1
+    ) {
+      throw new McpAdapterError(
+        "MCP_INVALID_OPTIONS",
+        "Result budgets must be positive integers; inlineResultBytes must be at least 1024."
+      );
+    }
+  }
+
+  deliver(operation: Operation, data: unknown, isError = false): McpToolResult {
+    const source = JSON.parse(JSON.stringify(operation)) as Operation;
+    const json = JSON.stringify(data ?? null);
+    const inline = wrap({ operation: source, data: JSON.parse(json), delivery: { mode: "inline" } }, isError);
+    if (resultByteLength(inline) <= this.inlineResultBytes) return inline;
+    this.prune();
+    const size = Buffer.byteLength(json) + resultByteLength(source);
+    if (size > this.maxBytes) {
+      return this.checked(
+        wrap(
+          {
+            operation: source,
+            delivery: { mode: "unavailable", byteLength: Buffer.byteLength(json), reason: "RESULT_TOO_LARGE" }
+          },
+          isError
+        )
+      );
+    }
+    const resultId = randomUUID();
+    const entry = { json, operation: source, isError, size, expiresAt: this.now() + this.ttlMs };
+    const result = this.slice(resultId, entry, "", Buffer.from(json), 0, this.inlineResultBytes);
+    while (this.entries.size >= this.maxEntries || this.bytes + size > this.maxBytes) {
+      this.remove(this.entries.keys().next().value!);
+    }
+    this.entries.set(resultId, entry);
+    this.bytes += size;
+    return result;
+  }
+
+  fetch({
+    resultId,
+    pointer = "",
+    offset = 0,
+    length = this.inlineResultBytes
+  }: FetchResultOptions): McpToolResult {
+    this.prune();
+    const entry = this.entries.get(resultId);
+    if (!entry) {
+      throw new McpAdapterError(
+        "RESULT_NOT_FOUND",
+        "The result expired, was evicted, or belongs to another MCP process. Check the original operation outcome before considering another command.",
+        { resultId }
+      );
+    }
+    if (typeof pointer !== "string") {
+      throw new McpAdapterError("RESULT_INVALID_POINTER", "Use a valid JSON Pointer.");
+    }
+    const selected =
+      pointer === "" ? entry.json : JSON.stringify(pointerValue(JSON.parse(entry.json), pointer));
+    const bytes = Buffer.from(selected);
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      offset > bytes.length ||
+      !Number.isSafeInteger(length) ||
+      length < 1 ||
+      !boundary(bytes, offset)
+    ) {
+      throw new McpAdapterError(
+        "RESULT_INVALID_RANGE",
+        "Use a nonnegative UTF-8 boundary offset and a positive integer length."
+      );
+    }
+    return this.slice(resultId, entry, pointer, bytes, offset, length);
+  }
+
+  private slice(
+    resultId: string,
+    entry: CachedResult,
+    pointer: string,
+    bytes: Buffer,
+    offset: number,
+    length: number
+  ): McpToolResult {
+    const make = (end: number) =>
+      wrap(
+        {
+          operation: JSON.parse(JSON.stringify(entry.operation)) as Operation,
+          delivery: {
+            mode: "cached",
+            resultId,
+            byteLength: bytes.length,
+            pointer,
+            offset,
+            preview: bytes.subarray(offset, end).toString("utf8"),
+            incomplete: end < bytes.length,
+            nextOffset: end,
+            complete: end === bytes.length
+          }
+        },
+        entry.isError
+      );
+    let low = offset;
+    let high = offset + Math.min(length, bytes.length - offset, this.inlineResultBytes);
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      let end = middle;
+      while (!boundary(bytes, end)) end--;
+      if (resultByteLength(make(end)) <= this.inlineResultBytes) low = middle;
+      else high = middle - 1;
+    }
+    while (!boundary(bytes, low)) low--;
+    const result = this.checked(make(low));
+    if (low === offset && offset < bytes.length) {
+      throw new McpAdapterError(
+        "RESULT_INVALID_RANGE",
+        "The requested range or response budget cannot fit the next UTF-8 character."
+      );
+    }
+    return result;
+  }
+
+  private checked(result: McpToolResult): McpToolResult {
+    if (resultByteLength(result) > this.inlineResultBytes) {
+      throw new McpAdapterError(
+        "RESULT_ENVELOPE_TOO_LARGE",
+        "The operation identity exceeds the response budget."
+      );
+    }
+    return result;
+  }
+
+  private remove(id: string) {
+    const entry = this.entries.get(id);
+    if (entry) this.bytes -= entry.size;
+    this.entries.delete(id);
+  }
+
+  private prune() {
+    const now = this.now();
+    for (const [id, entry] of this.entries) {
+      if (entry.expiresAt <= now) this.remove(id);
+    }
+  }
+}

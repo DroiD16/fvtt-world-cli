@@ -224,3 +224,26 @@ Suspected vulnerabilities are best reported privately through GitHub security ad
 <https://github.com/DroiD16/fvtt-world-cli/security/advisories/new>. A private report leaves time
 to publish a fix before the details are public, so the issue tracker is the wrong place for one.
 Fixes land in the latest release; earlier releases are not patched separately.
+
+## MCP and local files
+
+The MCP server uses local stdio and the authenticated daemon client. stdout belongs exclusively to
+MCP; diagnostics go to stderr. The host's tool permission prompts do not replace command policy
+or Foundry's GM approval decisions. Public command dispatch excludes internal approval and policy
+operations. Pairing approval remains a human decision; the agent can request a browser page but
+cannot approve a browser identity.
+
+Local file tools require an explicit nonempty list of allowed directories. Launch flags override
+the optional `fileSourceDirectories` config array. Listing is shallow and bounded. Transfers check
+canonical containment, symlinks, and opened files; a path inside an allowed directory cannot use a
+link to escape it. These checks apply again when a delayed download saves its result. Local file
+permissions do not expand the managed Foundry data boundary or bypass `file.read` policy.
+
+Pending downloads and cached results belong to the MCP process. Restart can lose this state while
+a world operation has already succeeded. Retrieval failure must not silently replay a write or a
+managed read. Explicit daemon stop suppresses background restart by the existing MCP process.
+
+Download creation uses exclusive file creation followed by parent and target revalidation before
+writing content. A concurrent replacement of the destination parent can still leave an empty
+file outside the allowed directory. The server writes no downloaded content there and does not
+attempt cleanup of an arbitrary external path. Existing destination files are not overwritten.

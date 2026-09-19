@@ -32,11 +32,16 @@ const fail = (message) => {
 
 const version = readJson(join(repositoryRoot, "package.json")).version;
 const cliManifest = readJson(join(cliDirectory, "package.json"));
+const mcpManifest = readJson(join(repositoryRoot, "packages", "mcp-server", "package.json"));
 const moduleManifest = readJson(join(moduleDirectory, "module.json"));
 const expectedDownloadUrl = `https://github.com/DroiD16/fvtt-world-cli/releases/download/${version}/fvtt-world-cli.zip`;
 
 const versionFields = [
   ["packages/cli version", cliManifest.version],
+  ["packages/mcp-server version", mcpManifest.version],
+  ["packages/cli MCP pin", cliManifest.devDependencies["@fvtt-world-cli/mcp-server"]],
+  ["packages/mcp-server CLI pin", mcpManifest.devDependencies["fvtt-world-cli"]],
+  ["packages/mcp-server protocol pin", mcpManifest.devDependencies["@fvtt-world-cli/protocol"]],
   [
     "packages/protocol version",
     readJson(join(repositoryRoot, "packages", "protocol", "package.json")).version

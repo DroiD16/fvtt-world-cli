@@ -1737,7 +1737,14 @@ export class BridgeDaemon {
       }
 
       if (link.status === "pending") {
-        sendJson(socket, { ...link.response, id: requestId });
+        sendJson(socket, {
+          ...link.response,
+          id: requestId,
+          error: {
+            ...link.response.error,
+            details: { ...link.response.error?.details, createdForRequest: false }
+          }
+        });
         return;
       }
 

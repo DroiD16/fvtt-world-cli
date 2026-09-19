@@ -22,8 +22,8 @@ if (existsSync(compiledEntry) && process.env.FVTT_WORLD_CLI_FORCE_SRC !== "1") {
   const supportsDisableWarning =
     (nodeMajor === 20 && nodeMinor >= 11) || (nodeMajor === 21 && nodeMinor >= 3) || nodeMajor >= 22;
   const nodeArgs = supportsDisableWarning
-    ? ["--disable-warning=DEP0205", "--import", "tsx/esm", sourceEntry]
-    : ["--import", "tsx/esm", sourceEntry];
+    ? ["--conditions=fvtt-source", "--disable-warning=DEP0205", "--import", "tsx/esm", sourceEntry]
+    : ["--conditions=fvtt-source", "--import", "tsx/esm", sourceEntry];
 
   const child = spawn(process.execPath, [...nodeArgs, ...process.argv.slice(2)], {
     cwd: process.cwd(),

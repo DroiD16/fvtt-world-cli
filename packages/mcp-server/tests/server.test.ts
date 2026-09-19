@@ -1,0 +1,120 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import {
+  DISCOVERABLE_COMMAND_NAMES,
+  getCommandDefinition,
+  isReadOnlyCommand
+} from "@fvtt-world-cli/protocol";
+import { localSuccessEnvelope } from "fvtt-world-cli/lib";
+import { createMcpServer } from "../src/server.js";
+import { USER_GUIDANCE } from "../src/guidance.js";
+import type { McpConnection } from "../src/connection.js";
+
+const cleanups: Array<() => Promise<unknown>> = [];
+afterEach(async () => {
+  await Promise.all(cleanups.splice(0).map((close) => close()));
+});
+async function harness() {
+  const send = vi.fn(async () => localSuccessEnvelope({ value: true }));
+  const requestControl = vi.fn(async () => localSuccessEnvelope({ opened: true }));
+  const connection = {
+    start: vi.fn(),
+    client: async () => ({ send, requestControl }),
+    info: async () => ({ protocolVersion: "1.1.2", bridge: { connected: false, worldId: null } }),
+    close: async () => {},
+    stop: async () => ({ stopped: true }),
+    error: null
+  } as unknown as McpConnection;
+  const server = await createMcpServer({
+    connection,
+    inlineResultBytes: 1024 * 1024,
+    approvalInlineWaitMs: 50
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const handle = serveStdio(() => server, { transport: serverTransport });
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(clientTransport);
+  cleanups.push(async () => {
+    await client.close();
+    await handle.close();
+  });
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = await client.callTool({ name, arguments: args });
+    return result.structuredContent as { operation: Record<string, unknown>; data: any; delivery: any };
+  };
+  return { client, call, send, requestControl };
+}
+
+describe("MCP tools", () => {
+  it("exposes the compact tool set and lossless offline discovery", async () => {
+    const { client, call } = await harness();
+    const list = await client.listTools();
+    expect(list.tools.map((tool) => tool.name).sort()).toEqual(
+      [
+        "bridge_status",
+        "pairing_open",
+        "command_list",
+        "command_describe",
+        "command_read",
+        "command_write",
+        "approval_await",
+        "approval_cancel",
+        "result_fetch",
+        "workflow_guide",
+        "bridge_stop"
+      ].sort()
+    );
+    for (const tool of list.tools) expect(tool.name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+    const commands = (await call("command_list")).data;
+    expect(commands.commands.map((command: any) => command.command)).toEqual(DISCOVERABLE_COMMAND_NAMES);
+    expect(commands.policy.applied).toBe(false);
+    expect(commands.commands.every((command: any) => !("policy" in command))).toBe(true);
+    const schema = (await call("command_describe", { name: "actor.update" })).data;
+    expect(JSON.stringify(schema.paramsSchema)).toBe(
+      JSON.stringify(getCommandDefinition("actor.update")!.paramsSchema)
+    );
+    const unknown = await call("command_describe", { name: "actor.updat" });
+    expect(unknown.data.error.code).toBe("MCP_UNKNOWN_COMMAND");
+    expect(unknown.data.error.details.nearest.length).toBeGreaterThan(0);
+  });
+  it("partitions every discoverable command by actual effects before dispatch", async () => {
+    const { call, send } = await harness();
+    for (const name of DISCOVERABLE_COMMAND_NAMES) {
+      const wrong = isReadOnlyCommand(name) ? "command_write" : "command_read";
+      const result = await call(wrong, { name, params: {} });
+      expect(result.data.error.code).toBe(
+        isReadOnlyCommand(name) ? "COMMAND_READ_ONLY" : "COMMAND_NOT_READ_ONLY"
+      );
+    }
+    for (const name of ["approval.await", "approval.cancel", "policy.snapshot"]) {
+      for (const tool of ["command_read", "command_write"]) {
+        expect((await call(tool, { name, params: {} })).data.error.code).toBe("MCP_UNKNOWN_COMMAND");
+      }
+    }
+    expect(send).not.toHaveBeenCalled();
+    for (const name of ["system.reload", "image.show", "journal.show", "scene.pull-users"]) {
+      await call("command_write", { name, params: {} });
+    }
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+  it("opens pairing through the control adapter without exposing daemon data", async () => {
+    const { call, requestControl } = await harness();
+    requestControl.mockResolvedValueOnce(
+      localSuccessEnvelope({ opened: true, url: "secret", token: "secret" })
+    );
+    expect((await call("pairing_open")).data).toEqual({ opened: true });
+    expect(requestControl).toHaveBeenCalledWith({ operation: "auth.open", params: {}, timeoutMs: 5000 });
+    expect(Object.keys(USER_GUIDANCE)).toEqual([
+      "starting",
+      "unavailable",
+      "disconnected",
+      "noWorld",
+      "pairing",
+      "pairingFailed",
+      "directories",
+      "stopped",
+      "mismatch"
+    ]);
+  });
+});

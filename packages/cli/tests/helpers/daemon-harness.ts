@@ -200,3 +200,117 @@ export async function waitFor(
     await sleep(stepMs);
   }
 }
+
+export { HARNESS_CLIENT_ID as DEFAULT_CLIENT_ID, nextMessage as next };
+
+export async function open(url: string, origin?: string, host?: string) {
+  const socket = new WebSocket(url, {
+    ...(origin ? { origin } : {}),
+    ...(host ? { headers: { Host: host } } : {})
+  });
+  await new Promise<void>((resolve, reject) => {
+    socket.once("open", resolve);
+    socket.once("error", reject);
+  });
+  return socket;
+}
+
+export function session(worldId = "world-1", userId = "gm-1", commands = ["system.ping"]) {
+  return {
+    moduleId: "fvtt-world-cli",
+    moduleVersion: "1.0.0",
+    world: { id: worldId, title: "World" },
+    user: { id: userId, name: "GM", isGM: true },
+    commands
+  };
+}
+
+export function addPairing(
+  config: ReturnType<typeof createEmptyConfig>,
+  {
+    pairingId,
+    credential,
+    origin = "http://localhost:30000",
+    worldId = "world-1",
+    userId = "gm-1",
+    clientId = HARNESS_CLIENT_ID,
+    label = "Zen Browser",
+    createdAt,
+    lastSeenAt
+  }: {
+    pairingId: string;
+    credential: string;
+    origin?: string;
+    worldId?: string;
+    userId?: string;
+    clientId?: string;
+    label?: string;
+    createdAt?: string;
+    lastSeenAt?: string;
+  }
+) {
+  const now = new Date().toISOString();
+  config.pairings.push({
+    pairingId,
+    clientId,
+    label,
+    origin,
+    worldId,
+    worldTitle: worldId,
+    userId,
+    userName: userId,
+    createdAt: createdAt ?? now,
+    lastSeenAt: lastSeenAt ?? now,
+    credentialDigest: createHash("sha256").update(credential).digest("hex")
+  });
+}
+
+export async function connectBridge(
+  daemon: ReturnType<typeof createBridgeDaemon>,
+  {
+    pairingId,
+    credential,
+    origin = "http://localhost:30000",
+    worldId = "world-1",
+    userId = "gm-1",
+    clientId = HARNESS_CLIENT_ID,
+    commands = ["system.ping"]
+  }: {
+    pairingId: string;
+    credential: string;
+    origin?: string;
+    worldId?: string;
+    userId?: string;
+    clientId?: string;
+    commands?: string[];
+  },
+  sockets: WebSocket[] = []
+) {
+  const socket = await open(daemon.daemonUrl, origin);
+  sockets.push(socket);
+  const ack = nextMessage(socket);
+  socket.send(
+    JSON.stringify(
+      createBridgeHello({
+        pairingId,
+        credential,
+        clientId,
+        session: session(worldId, userId, commands)
+      })
+    )
+  );
+  return { socket, ack: await ack };
+}
+
+export async function connectCli(
+  daemon: ReturnType<typeof createBridgeDaemon>,
+  credential: string,
+  sockets: WebSocket[] = []
+) {
+  const socket = await open(daemon.daemonUrl);
+  sockets.push(socket);
+  const ack = nextMessage(socket);
+  socket.send(JSON.stringify(createClientHello({ credential })));
+  expect(await ack).toMatchObject({ type: MESSAGE_TYPES.CLIENT_HELLO_ACK, ok: true });
+  return socket;
+}

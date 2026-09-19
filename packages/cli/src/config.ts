@@ -65,6 +65,7 @@ export const PersistedCliConfigSchema = z
     deviceCredential: z.string().min(43),
     pairings: z.array(PairingSchema),
     skillInstalls: z.array(z.string().min(1)).optional(),
+    fileSourceDirectories: z.array(z.string().min(1)).optional(),
     daemonIdleGraceMs: z
       .number()
       .int({ message: "daemonIdleGraceMs must be a positive integer of milliseconds" })

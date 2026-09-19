@@ -282,7 +282,9 @@ Ctrl+C forces an exit that leaves no record and sends no stop notice.
 
 `config get` shows the config path and non-secret settings. `config set-upload-limit <size>`
 changes the raw upload-byte limit; restart the daemon for it to take effect. `daemonIdleGraceMs`
-has no dedicated command and is edited in the config file.
+and `fileSourceDirectories` have no dedicated commands and are edited in the config file.
+`fileSourceDirectories` is an array of directory path strings used by `mcp serve` when no
+`--allow-dir` flags are supplied.
 
 If set, `XDG_CONFIG_HOME` places configuration under `$XDG_CONFIG_HOME/fvtt-world-cli`. Otherwise:
 
@@ -294,3 +296,59 @@ The same directory holds the daemon's lifecycle files: `daemon.lock` while a sta
 (with a short-lived `daemon.lock.reclaim` directory while a stale lock is being reclaimed),
 `daemon-shutdown.json` with the instance id and reason of the last stop, and `logs/daemon.log` for
 a daemon started by another program. None of them contains a credential.
+
+## MCP access
+
+`fvtt-world-cli mcp serve` serves MCP over stdio and starts or reuses the local managed daemon.
+The MCP process holds its daemon connection until the host disconnects. Logs use stderr; stdout
+contains only MCP messages. Configure a stdio client with command `npx` and arguments
+`-y fvtt-world-cli@latest mcp serve`. Restart the connection after upgrading so the process loads
+the new package. The Foundry module and daemon must match the client release.
+
+`--allow-dir <path>` is repeatable and grants local file access beneath each selected directory.
+Explicit flags replace the optional `fileSourceDirectories` array in the version 3 local config.
+No directories means no local listing, upload, or download tools. Paths containing spaces or
+Unicode stay single arguments. `--inline-result-bytes <bytes>` sets the inline response budget;
+`--idle-minutes <minutes>` sets the managed daemon's idle grace when starting it.
+
+The tools are:
+
+| Tool | Use |
+|---|---|
+| `bridge_status` | Inspect daemon, world readiness, policy availability, and allowed local directories |
+| `command_list({family?})` | Discover commands and their current policy when a bridge is connected |
+| `command_describe({name})` | Read the exact registry request schema and command metadata |
+| `command_read({name, params})` | Run a discoverable read-only command |
+| `command_write({name, params})` | Run a discoverable mutation or other effect |
+| `approval_await({approvalId, waitMs?})` | Continue a pending operation, including a local download save |
+| `approval_cancel({approvalId})` | Request cancellation and inspect the resulting state |
+| `result_fetch({resultId, pointer?, offset?, length?})` | Read a bounded UTF-8 fragment of a cached result |
+| `workflow_guide({section?})` | List or read sections of the shared agent workflow |
+| `pairing_open` | Request opening the human's pairing page through the daemon |
+| `bridge_stop` | Stop the daemon only on the user's explicit request |
+| `local_file_list({directory?, cursor?, limit?})` | List allowed roots or one directory, without recursion |
+| `file_upload` | Upload a permitted local source into Foundry's managed world tree |
+| `file_download` | Read a permitted managed asset and save to a permitted local destination |
+
+The three local file tools appear only when directories are configured. Listing defaults to 100
+entries, allows at most 200, and also obeys the inline byte limit. Continue with `nextCursor`;
+restart listing if the cursor is no longer valid. Use the returned exact path for transfer.
+
+Command parameters pass through the ordinary protocol validation and world policy. Consult
+`command_describe` before sending `dryRun` or `idempotencyKey`; not all effects support them.
+A host's remembered permission for an MCP tool does not override the world's command policy.
+The catalog can show denied commands so an agent can explain why they cannot run.
+
+A response with `status: approval_pending` has no final outcome yet. Continue with the returned
+approval or operation id. The operation may already be executing; do not resend it because the
+inline wait ended. A download finishes only after the local save. After an MCP restart, a lost
+continuation returns `MCP_OPERATION_CONTEXT_LOST`; inspect the destination before starting over.
+
+Large responses provide a summary and `resultId`. Fetch only the fields or fragments needed.
+Cache eviction or expiry does not undo a successful world write and must not trigger its replay.
+The shared [agent workflow](agent-workflow.md) describes targeting, previews, retries, and verification.
+
+When readiness fails, follow `bridge_status.userGuidance`. Confirm that the module is enabled in
+the intended world and ask the GM to connect the bridge. An explicitly stopped daemon requires
+restarting the MCP connection. Pairing approval belongs to the human; agents can request opening
+the page but cannot approve it. Browser-page pairing requires daemon support for `auth.open`.

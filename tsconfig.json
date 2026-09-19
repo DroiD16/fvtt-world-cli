@@ -10,7 +10,11 @@
     "noEmit": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "paths": {
+      "fvtt-world-cli/lib": ["./packages/cli/src/lib.ts"],
+      "@fvtt-world-cli/mcp-server": ["./packages/mcp-server/src/index.ts"]
+    }
   },
   "include": [
     "packages/**/*.d.ts",

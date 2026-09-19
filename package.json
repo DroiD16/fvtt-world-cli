@@ -12,7 +12,7 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run build --workspace @fvtt-world-cli/protocol && npm run build:lib --workspace fvtt-world-cli && npm run build:types --workspace fvtt-world-cli && npm run build --workspace @fvtt-world-cli/mcp-server && npm run build:app --workspace fvtt-world-cli",
     "format": "prettier --write \"**/*.{js,mjs,ts,json}\"",
     "format:check": "prettier --check \"**/*.{js,mjs,ts,json}\"",
     "prepare": "npm run build",

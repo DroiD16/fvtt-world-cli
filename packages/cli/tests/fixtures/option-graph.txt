@@ -99,6 +99,17 @@ command bridge serve
   opt --managed | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Accept authenticated stop requests and exit on its own once no client, request, or protected result has held it for the idle grace
   opt --idle-minutes <minutes> | parser=parsePositiveInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Idle grace of a managed daemon in whole minutes (default 10, or the daemonIdleGraceMs config key)
 
+command mcp
+  aliases=[]
+  summary=Connect an MCP client to Foundry
+
+command mcp serve
+  aliases=[]
+  summary=Serve MCP over stdio; stdout is reserved for MCP messages
+  opt --allow-dir <path> | parser=<anonymous> | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Allow local file access beneath this directory (repeatable)
+  opt --inline-result-bytes <bytes> | parser=parsePositiveInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Maximum inline result size
+  opt --idle-minutes <minutes> | parser=parsePositiveInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Managed daemon idle grace
+
 command commands
   aliases=[]
   summary=List discoverable protocol commands and whether each mutates world state
