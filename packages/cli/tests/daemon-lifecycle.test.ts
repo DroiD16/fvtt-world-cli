@@ -15,7 +15,7 @@ import { requestControl } from "../src/client/control.js";
 import { createDeadline } from "../src/lifecycle/deadline.js";
 import { assessRecovery, ensureDaemon } from "../src/lifecycle/ensure.js";
 import { readDaemonInfo } from "../src/lifecycle/http-client.js";
-import { daemonLockPath } from "../src/lifecycle/lock.js";
+import { acquireDaemonLock, daemonLockPath } from "../src/lifecycle/lock.js";
 import { probeDaemon } from "../src/lifecycle/probe.js";
 import { writeDaemonShutdownFact } from "../src/lifecycle/shutdown-fact.js";
 import { inspectDaemon } from "../src/lifecycle/status.js";
@@ -560,6 +560,34 @@ describe("recovery after a lost close frame", () => {
 });
 
 describe("ensureDaemon", () => {
+  it("aborts while another owner holds the start lock without removing that lock", async () => {
+    const dir = tempDir();
+    const lock = await acquireDaemonLock({ stateDir: dir });
+    const contents = readFileSync(lock.path, "utf8");
+    const controller = new AbortController();
+    const pending = ensureDaemon({
+      configStore: createCliConfigStore(join(dir, "config.json")),
+      spawn: () => {
+        throw new Error("Unexpected spawn");
+      },
+      signal: controller.signal,
+      lockWaitMs: 15_000
+    });
+    const assertion = expect(pending).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_UNAVAILABLE,
+      details: { reason: "closed" }
+    });
+    const startedAt = Date.now();
+    setTimeout(() => controller.abort(), 10);
+    try {
+      await assertion;
+      expect(Date.now() - startedAt).toBeLessThan(1_000);
+      expect(readFileSync(lock.path, "utf8")).toBe(contents);
+    } finally {
+      lock.release();
+    }
+  });
+
   it("creates the configuration under the lock and spawns a daemon when the address is free", async () => {
     const dir = tempDir();
     const configPath = join(dir, "config.json");

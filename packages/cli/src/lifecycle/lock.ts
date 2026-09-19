@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { ERROR_CODES } from "@fvtt-world-cli/protocol";
 
 import { DaemonTransportError } from "../transport-util.js";
+import { abortableSleep } from "./deadline.js";
 
 export const DAEMON_LOCK_FILENAME = "daemon.lock";
 export const DAEMON_LOCK_STALE_MS = 60_000;
@@ -31,6 +32,7 @@ export interface DaemonLockOptions {
   waitMs?: number;
   staleMs?: number;
   pollMs?: number;
+  signal?: AbortSignal;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   isProcessAlive?: (pid: number) => boolean;
@@ -131,10 +133,22 @@ export async function acquireDaemonLock({
   waitMs = DAEMON_LOCK_WAIT_MS,
   staleMs = DAEMON_LOCK_STALE_MS,
   pollMs = LOCK_POLL_MS,
+  signal,
   now = () => Date.now(),
-  sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  sleep = (ms: number) => abortableSleep(ms, signal),
   isProcessAlive = defaultIsProcessAlive
 }: DaemonLockOptions): Promise<DaemonLockHandle> {
+  function checkAborted() {
+    if (signal?.aborted) {
+      throw new DaemonTransportError(
+        ERROR_CODES.DAEMON_UNAVAILABLE,
+        "Stopped waiting for the daemon start lock on request",
+        { reason: "closed" }
+      );
+    }
+  }
+
+  checkAborted();
   mkdirSync(stateDir, { recursive: true, mode: STATE_DIRECTORY_MODE });
   const path = daemonLockPath(stateDir);
   const token = randomUUID();
@@ -144,6 +158,7 @@ export async function acquireDaemonLock({
   let lastReadable = true;
 
   for (;;) {
+    checkAborted();
     if (tryPublishLock(path, { pid: process.pid, token, createdAt: new Date(now()).toISOString() })) {
       return {
         path,

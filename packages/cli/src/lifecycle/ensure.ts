@@ -164,6 +164,7 @@ export async function ensureDaemon({
     stateDir,
     ...(lockWaitMs === undefined ? {} : { waitMs: lockWaitMs }),
     now,
+    signal,
     sleep: (ms) => sleep(ms, signal)
   });
 
