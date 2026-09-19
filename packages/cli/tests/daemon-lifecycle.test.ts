@@ -219,9 +219,7 @@ describe("daemon control client", () => {
     expect(result).toMatchObject({
       stopped: true,
       instanceId: daemon.instanceId,
-      reason: "explicit",
-      portReleased: true,
-      replacedBy: null
+      reason: "explicit"
     });
     expect(await probeDaemon({ daemonUrl: daemon.daemonUrl, deviceCredential: "x" })).toMatchObject({
       status: "absent"
@@ -246,6 +244,126 @@ describe("daemon control client", () => {
       code: ERROR_CODES.DAEMON_VERSION_MISMATCH,
       details: { actualVersion: "8.8.8", replacement: "unavailable" }
     });
+  });
+});
+
+describe("stop reconciliation", () => {
+  const INSTANCE_A = "0f3c1c9e-1b2a-4c3d-8e4f-5a6b7c8d9e0f";
+  const INSTANCE_B = "1a2b3c4d-1b2a-4c3d-8e4f-5a6b7c8d9e0f";
+
+  function describeInstance(instanceId: string, port: number, state: "running" | "stopping") {
+    return {
+      productVersion: PROTOCOL_VERSION,
+      protocolVersion: PROTOCOL_VERSION,
+      managed: true,
+      instanceId,
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      uptimeMs: 1,
+      daemonUrl: `ws://127.0.0.1:${port}/`,
+      state,
+      ...(state === "stopping" ? { stopReason: "explicit" } : {}),
+      clients: { authorized: 0 },
+      bridge: { connected: false, worldId: null, worldTitle: null },
+      requests: { pending: 0 },
+      approvals: { pending: 0 },
+      protectedResults: { count: 0, latestExpiresAt: null },
+      idle: { graceMs: 600_000, exitAt: null }
+    };
+  }
+
+  async function changingListener(port: number, { answerShutdown }: { answerShutdown: boolean }) {
+    let instanceId = INSTANCE_A;
+    let shutdownRequests = 0;
+    const http = createServer((request, response) => {
+      if (request.method === "GET") {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify(describeInstance(instanceId, port, "running")));
+        return;
+      }
+      shutdownRequests += 1;
+      const stopped = instanceId;
+      instanceId = INSTANCE_B;
+      if (!answerShutdown) {
+        request.socket.destroy();
+        return;
+      }
+      response.writeHead(202, { "content-type": "application/json" });
+      response.end(JSON.stringify({ status: "stopping", instanceId: stopped }));
+    });
+    await new Promise<void>((resolve) => http.listen(port, "127.0.0.1", resolve));
+    closers.push(() => {
+      http.closeAllConnections();
+      return new Promise<void>((resolve) => http.close(() => resolve()));
+    });
+    return { shutdownRequests: () => shutdownRequests };
+  }
+
+  it("reports an instance change instead of a stop when another instance takes the address before it is free", async () => {
+    const port = await freePort();
+    const listener = await changingListener(port, { answerShutdown: true });
+    await expect(
+      stopDaemon({
+        daemonUrl: `ws://127.0.0.1:${port}`,
+        deviceCredential: "x",
+        stopTimeoutMs: 2_000,
+        pollMs: 20
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_INSTANCE_CHANGED,
+      details: { reason: "instance_changed", instanceId: INSTANCE_A, currentInstanceId: INSTANCE_B }
+    });
+    expect(listener.shutdownRequests()).toBe(1);
+  });
+
+  it("does not retarget a lost stop request at the instance that answers afterwards", async () => {
+    const port = await freePort();
+    const listener = await changingListener(port, { answerShutdown: false });
+    await expect(
+      stopDaemon({
+        daemonUrl: `ws://127.0.0.1:${port}`,
+        deviceCredential: "x",
+        stopTimeoutMs: 2_000,
+        pollMs: 20
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_INSTANCE_CHANGED,
+      details: { reason: "instance_changed", instanceId: INSTANCE_A, currentInstanceId: INSTANCE_B }
+    });
+    expect(listener.shutdownRequests()).toBe(1);
+  });
+
+  it("completes a stop whose 202 was lost once the same instance is seen stopping and leaves", async () => {
+    const port = await freePort();
+    const fixture = await startFixture(port, "j".repeat(43), ["--managed", "--drop-shutdown-response"]);
+    const result = await stopDaemon({
+      daemonUrl: fixture.url,
+      deviceCredential: "j".repeat(43),
+      stopTimeoutMs: 5_000,
+      pollMs: 50
+    });
+    expect(result).toMatchObject({ stopped: true, instanceId: fixture.instanceId, reason: "replacement" });
+    expect(await fixture.exited).toBe(0);
+  });
+
+  it("sends a lost stop request only once to an instance that keeps its address", async () => {
+    const port = await freePort();
+    const fixture = await startFixture(port, "k".repeat(43), [
+      "--managed",
+      "--drop-shutdown-response",
+      "--hang"
+    ]);
+    await expect(
+      stopDaemon({ daemonUrl: fixture.url, deviceCredential: "k".repeat(43), stopTimeoutMs: 600, pollMs: 50 })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_STOP_TIMEOUT,
+      details: { instanceId: fixture.instanceId }
+    });
+    const state = await fetch(`http://127.0.0.1:${port}/fixture/state`, {
+      headers: { authorization: `Bearer ${"k".repeat(43)}` }
+    }).then((response) => response.json());
+    expect(state).toEqual({ shutdownRequests: 1 });
+    expect(isAlive(fixture.child.pid as number)).toBe(true);
   });
 });
 

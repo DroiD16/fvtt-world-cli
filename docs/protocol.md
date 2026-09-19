@@ -132,7 +132,9 @@ and every request and pause in that wait is bounded by the same deadline. If the
 bound when the deadline passes, the client reports `DAEMON_STOP_TIMEOUT` without signalling the
 process; `details.lastInspection` carries the last answer it got, so a foreign listener and a
 hung instance are told apart. A lost response is resolved by reading `/daemon/info` again; a stop
-meant for one instance is never carried over to another.
+meant for one instance is never carried over to another, and a different instance answering at
+the address, whether after the lost response or after the target left, yields
+`DAEMON_INSTANCE_CHANGED` instead of a completed stop.
 
 A library client that lost its connection without a close frame passes the instance it knew to
 `ensureDaemon` as `recovery`. The daemon's own shutdown record for that instance yields

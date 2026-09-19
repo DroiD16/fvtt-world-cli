@@ -112,8 +112,7 @@ describe("bridge status and bridge stop commands", () => {
     expect(envelope.result).toMatchObject({
       stopped: true,
       instanceId: daemon.instanceId,
-      reason: "explicit",
-      portReleased: true
+      reason: "explicit"
     });
     expect(existsSync(join(daemon.stateDir as string, "daemon-shutdown.json"))).toBe(true);
   });

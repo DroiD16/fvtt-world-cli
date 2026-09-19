@@ -29,8 +29,6 @@ export interface StopDaemonResult {
   pid: number;
   managed: boolean;
   waitedMs: number;
-  portReleased: boolean;
-  replacedBy: string | null;
 }
 
 export type DaemonLeaveOutcome =
@@ -189,14 +187,19 @@ export async function stopDaemon({
     signal,
     sleep
   });
+  if (!left.portReleased) {
+    throw new DaemonTransportError(
+      ERROR_CODES.DAEMON_INSTANCE_CHANGED,
+      `Daemon instance ${info.instanceId} left, but a different instance ${left.replacedBy} now answers at ${daemonUrl}; the address was not released and nothing was requested from the new instance`,
+      { reason: "instance_changed", instanceId: info.instanceId, currentInstanceId: left.replacedBy }
+    );
+  }
   return {
     stopped: true,
     instanceId: info.instanceId,
     reason,
     pid: info.pid,
     managed: info.managed,
-    waitedMs: Math.max(0, now() - startedAt),
-    portReleased: left.portReleased,
-    replacedBy: left.replacedBy
+    waitedMs: Math.max(0, now() - startedAt)
   };
 }

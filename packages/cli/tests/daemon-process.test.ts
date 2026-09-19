@@ -220,8 +220,7 @@ it("lets two concurrent starts with an empty configuration share one credential 
   expect(stopped).toMatchObject({
     stopped: true,
     instanceId: info.instanceId,
-    reason: "explicit",
-    portReleased: true
+    reason: "explicit"
   });
   await waitFor(() => !isAlive(info.pid), { timeoutMs: 15_000 });
   expect(readDaemonShutdownFact(join(configHome, "fvtt-world-cli"))).toMatchObject({
@@ -301,7 +300,7 @@ it("treats the daemon's own stop record as stopped after a lost close frame and 
   daemonPid = started.pid;
   const control = { daemonUrl, deviceCredential: started.deviceCredential };
   const stopped = await stopDaemon({ ...control, stopTimeoutMs: 20_000 });
-  expect(stopped).toMatchObject({ stopped: true, instanceId: started.instanceId, portReleased: true });
+  expect(stopped).toMatchObject({ stopped: true, instanceId: started.instanceId });
   await waitFor(() => client.events.some((entry) => entry.event === "closed"), { timeoutMs: 10_000 });
   expect(client.events).toContainEqual({
     event: "closed",

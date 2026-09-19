@@ -55,10 +55,7 @@ export function renderDaemonStatus({ daemon, compatible, clientProtocolVersion }
 }
 
 export function renderDaemonStop(result: StopDaemonResult) {
-  const address = result.portReleased
-    ? "address released"
-    : `address now served by instance ${result.replacedBy ?? "unknown"}`;
-  return `Stopped daemon ${result.instanceId} (pid ${result.pid}) after ${formatDuration(result.waitedMs)}; ${address}.`;
+  return `Stopped daemon ${result.instanceId} (pid ${result.pid}) after ${formatDuration(result.waitedMs)}; address released.`;
 }
 
 async function runControlAction(

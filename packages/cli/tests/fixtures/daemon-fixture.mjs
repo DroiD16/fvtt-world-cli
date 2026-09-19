@@ -19,6 +19,8 @@ const managed = args.get("managed") === "true";
 const busy = args.get("busy") === "true";
 const serveHttp = args.get("no-http") !== "true";
 const hang = args.get("hang") === "true";
+const dropShutdownResponse = args.get("drop-shutdown-response") === "true";
+let shutdownRequests = 0;
 const instanceId = randomUUID();
 const startedAt = Date.now();
 let state = "running";
@@ -67,6 +69,10 @@ const httpServer = createServer((request, response) => {
     send(response, 200, info());
     return;
   }
+  if (request.method === "GET" && request.url === "/fixture/state") {
+    send(response, 200, { shutdownRequests });
+    return;
+  }
   if (request.method === "POST" && request.url === "/daemon/shutdown") {
     let body = "";
     request.on("data", (chunk) => {
@@ -89,14 +95,19 @@ const httpServer = createServer((request, response) => {
         return;
       }
       state = "stopping";
-      send(response, 202, { status: "stopping", instanceId });
+      shutdownRequests += 1;
+      if (dropShutdownResponse) response.socket.destroy();
+      else send(response, 202, { status: "stopping", instanceId });
       if (!hang) {
-        setTimeout(() => {
-          wss.close();
-          httpServer.close();
-          httpServer.closeAllConnections();
-          process.exit(0);
-        }, 50);
+        setTimeout(
+          () => {
+            wss.close();
+            httpServer.close();
+            httpServer.closeAllConnections();
+            process.exit(0);
+          },
+          dropShutdownResponse ? 400 : 50
+        );
       }
     });
     return;
