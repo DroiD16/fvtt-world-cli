@@ -20,7 +20,7 @@ import {
 } from "../../cli/tests/helpers/daemon-harness.js";
 import { createMcpConnection } from "../src/connection.js";
 import { createMcpServer, type McpServerOptions } from "../src/server.js";
-import type { ResultEnvelope } from "../src/results.js";
+import { resultByteLength, type ResultEnvelope } from "../src/results.js";
 
 interface BridgeRequest {
   type: string;
@@ -416,6 +416,35 @@ describe("MCP through the authenticated daemon", () => {
     expect(requests.filter((request) => request.command === "file.upload")).toHaveLength(1);
   });
 
+  it("preserves a saved download when its delivery envelope exceeds the minimum budget", async () => {
+    const { client, allowed, requests } = await fixture({
+      options: { inlineResultBytes: 1024 },
+      handler: (request) => response(request.id, { content: "YWJj" })
+    });
+    const destinationPath = join(allowed, "a".repeat(180) + ".png");
+    const { result, envelope } = await call(client, "file_download", {
+      path: "worlds/world-1/art.png",
+      destinationPath
+    });
+    expect(await readFile(destinationPath, "utf8")).toBe("abc");
+    expect(result.isError).not.toBe(true);
+    expect(resultByteLength(result)).toBeLessThanOrEqual(1024);
+    expect(envelope.operation).toMatchObject({
+      tool: "file_download",
+      command: "file.read",
+      requestId: requests[0].id,
+      worldId: "world-1",
+      status: "succeeded",
+      outcome: "complete"
+    });
+    expect(envelope.delivery).toEqual({
+      mode: "unavailable",
+      reason: "RESULT_ENVELOPE_TOO_LARGE",
+      omittedOperationFields: ["path", "destinationPath"]
+    });
+    expect(requests.map((request) => request.command)).toEqual(["file.read"]);
+  });
+
   it("saves approved downloads locally when approval_await resumes the adapter", async () => {
     let approved = false;
     let originalId = "";
@@ -434,7 +463,7 @@ describe("MCP through the authenticated daemon", () => {
               ? {
                   status: "resolved",
                   outcome: "approved",
-                  response: response(originalId, { contentBase64: bytes.toString("base64") })
+                  response: response(originalId, { content: bytes.toString("base64") })
                 }
               : { status: "pending" }
           );

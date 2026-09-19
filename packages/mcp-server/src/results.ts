@@ -20,6 +20,7 @@ export interface ResultEnvelope {
     nextOffset?: number;
     complete?: boolean;
     reason?: string;
+    omittedOperationFields?: string[];
   };
 }
 
@@ -148,6 +149,17 @@ export class ResultStore {
     this.entries.set(resultId, entry);
     this.bytes += size;
     return result;
+  }
+
+  unavailable(operation: Operation, reason: string, isError = false): McpToolResult {
+    const delivery: ResultEnvelope["delivery"] = { mode: "unavailable", reason };
+    const full = wrap({ operation, delivery }, isError);
+    if (resultByteLength(full) <= this.inlineResultBytes) return full;
+    const { path, destinationPath, ...identity } = operation;
+    const omittedOperationFields = ["path", "destinationPath"].filter((key) => Object.hasOwn(operation, key));
+    return this.checked(
+      wrap({ operation: identity, delivery: { ...delivery, omittedOperationFields } }, isError)
+    );
   }
 
   fetch({

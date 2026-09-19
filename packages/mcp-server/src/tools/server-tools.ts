@@ -45,10 +45,8 @@ export function registerServerTools(registry: ToolRegistry) {
             timeoutMs: 5000
           });
           if (pending.ok) {
-            const data = pending.result as { pending?: unknown[]; requests?: unknown[] };
-            const requests = (Array.isArray(data) ? data : (data?.pending ?? data?.requests ?? [])) as Array<
-              Record<string, unknown>
-            >;
+            const data = pending.result as { pending?: Array<Record<string, unknown>> };
+            const requests = Array.isArray(data.pending) ? data.pending : [];
             status.pairing = {
               known: true,
               count: requests.length,

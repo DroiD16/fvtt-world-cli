@@ -73,8 +73,7 @@ export function registerFileTools(
         tool: "file_download",
         identity: { path: args.path, destinationPath: destination },
         finalize: async (response) => {
-          const result = response.result as { contentBase64?: unknown; content?: unknown };
-          const content = result.contentBase64 ?? result.content;
+          const { content } = response.result as { content?: unknown };
           if (typeof content !== "string")
             throw new McpAdapterError(
               "MCP_INVALID_FILE_RESPONSE",

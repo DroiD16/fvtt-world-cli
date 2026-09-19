@@ -473,7 +473,9 @@ no downloaded bytes are written there and the adapter does not remove arbitrary 
 
 For `APPROVAL_PENDING`, `details.createdForRequest` identifies whether this request created the
 pending operation. A cached or coalesced request reports false. MCP shutdown cancels only pending
-operations marked true for its own calls; a missing marker grants no cancellation ownership.
+operations marked true for its own calls. Retrying that pending key in the same MCP process retains
+its existing ownership and original request identity; a retry in another process gains no ownership.
+A missing marker grants no cancellation ownership.
 
 The closed MCP response envelope has these top-level fields:
 
@@ -487,11 +489,20 @@ The closed MCP response envelope has these top-level fields:
 
 `operation` retains known request, daemon and world identity and confirmation. Its status is
 `succeeded`, `failed`, or `approval_pending`; settled outcomes distinguish `complete`, `partial`,
-and `indeterminate`. Inline `data` contains the command result, or `error` with the full protocol
+and `indeterminate`. An unknown action mutation or bulk element takes precedence over a partial
+outcome. Known `mutation` and `reconciliation` markers remain in `operation` alongside any
+`confirmation`. Inline `data` contains the command result, or `error` with the full protocol
 error. Cached delivery replaces `data` with `resultId`, UTF-8 `byteLength`, a text `preview`,
 `incomplete`, and `nextOffset`. Delivery mode `unavailable` with `reason: RESULT_TOO_LARGE`
 retains the operation outcome when its payload exceeds cache capacity. Cached data expires after
 15 minutes and the process retains at most 50 results and 64 MiB.
+
+A delivery error after completion also returns `delivery.mode: unavailable`, with the delivery
+error code in `reason`. It preserves the operation's status, outcome, correlation and confirmation;
+it does not turn a saved download or completed world write into a failed operation. If the envelope
+cannot fit the configured budget, file adapter `path` and `destinationPath` may be omitted and are
+listed in `delivery.omittedOperationFields`. The original request id still identifies the operation.
+Payload or delivery failure does not authorize replaying the command.
 
 Download continuation ids have the reserved `mcp-download-` prefix followed by a UUID. They are
 valid only in their creating MCP process. `MCP_OPERATION_CONTEXT_LOST` carries the lost id and

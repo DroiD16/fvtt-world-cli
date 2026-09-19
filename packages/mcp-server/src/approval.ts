@@ -3,7 +3,6 @@ import {
   createApprovalWait,
   localErrorEnvelope,
   readPendingApproval,
-  toTransportErrorEnvelope,
   type CommandResponseEnvelope,
   type ApprovalWait
 } from "fvtt-world-cli/lib";
@@ -25,8 +24,6 @@ export interface OperationResult {
   isError?: boolean;
 }
 interface Context {
-  command: string;
-  tool: string;
   identity: Operation;
   response?: CommandResponseEnvelope;
   pending?: ReturnType<typeof readPendingApproval>;
@@ -112,6 +109,8 @@ export function createApprovalManager(
     const indeterminate =
       value?.indeterminate === true ||
       value?.localOutcome === "indeterminate" ||
+      value?.mutation === "unknown" ||
+      (Array.isArray(value?.outcomes) && value.outcomes.some((outcome) => outcome?.status === "unknown")) ||
       ["APPROVAL_UNKNOWN", "BRIDGE_DISCONNECTED", "BRIDGE_TIMEOUT"].includes(response.error?.code ?? "");
     context.final = {
       operation: {
@@ -120,10 +119,12 @@ export function createApprovalManager(
         status: response.ok ? "succeeded" : "failed",
         outcome: indeterminate
           ? "indeterminate"
-          : value?.partial === true || value?.complete === false
+          : value?.partial === true || value?.complete === false || value?.mutation === "partial"
             ? "partial"
             : "complete",
         ...(value && Object.hasOwn(value, "confirmation") ? { confirmation: value.confirmation } : {}),
+        ...(value && Object.hasOwn(value, "mutation") ? { mutation: value.mutation } : {}),
+        ...(value && Object.hasOwn(value, "reconciliation") ? { reconciliation: value.reconciliation } : {}),
         ...(response.error ? { error: { code: response.error.code } } : {})
       },
       data,
@@ -160,14 +161,19 @@ export function createApprovalManager(
   }
   function attachPending(context: Context, response: CommandResponseEnvelope) {
     const pending = readPendingApproval(response);
-    if (!pending) return false;
+    if (!pending) return undefined;
+    const known = contexts.get(context.adapterId ?? pending.approvalId);
+    if (known && known !== context) {
+      known.owned ||= response.error?.details?.createdForRequest === true;
+      return known;
+    }
     context.pending = pending;
     context.response = response;
     context.wait = createApprovalWait({ pendingResponse: response, send })!;
     context.owned = response.error?.details?.createdForRequest === true;
     context.expiresAt = Math.max(Date.now(), pending.expiresAt) + RETENTION_MS;
     contexts.set(context.adapterId ?? pending.approvalId, context);
-    return true;
+    return context;
   }
   async function resume(context: Context, scope: CallScope, once = false): Promise<OperationResult> {
     if (context.final) return context.final;
@@ -207,8 +213,6 @@ export function createApprovalManager(
         { approvalId, indeterminate: true }
       );
     const context: Context = {
-      command: "unknown",
-      tool: "command",
       identity: { command: "unknown" },
       owned: false,
       expiresAt: Date.now() + RETENTION_MS
@@ -241,14 +245,12 @@ export function createApprovalManager(
       } = {}
     ): Promise<OperationResult> {
       prune();
-      if (new Set(contexts.values()).size >= maxContexts)
+      if (contexts.size >= maxContexts)
         throw new McpAdapterError(
           "MCP_OPERATION_LIMIT",
           "Finish existing operations before starting another one."
         );
       const context: Context = {
-        command,
-        tool: options.tool ?? command,
         identity: { command, tool: options.tool ?? command, ...options.identity },
         owned: false,
         expiresAt: Date.now() + RETENTION_MS,
@@ -289,7 +291,8 @@ export function createApprovalManager(
           signal: abort.signal
         });
         context.identity.requestId = response.id;
-        if (attachPending(context, response)) return await resume(context, scope);
+        const pendingContext = attachPending(context, response);
+        if (pendingContext) return await resume(pendingContext, scope);
         return await finish(context, response, scope);
       } catch (error) {
         const envelope = errorEnvelope(error);

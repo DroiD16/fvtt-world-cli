@@ -122,12 +122,14 @@ export async function createMcpServer(options: McpServerOptions) {
                     })
                     .catch(() => {});
                 }, 5000);
+          let settled: OperationResult | undefined;
           try {
             const result = await handler(args as never, {
               deadlineAt: started + approvalInlineWaitMs,
               signal: ctx.mcpReq.signal
             });
             if ("structuredContent" in result) return result as McpToolResult;
+            settled = result;
             const guidance = result.isError
               ? guidanceForError(
                   String((result.data as { error?: { code?: string } })?.error?.code ?? ""),
@@ -141,6 +143,7 @@ export async function createMcpServer(options: McpServerOptions) {
             );
           } catch (error) {
             const failure = serializeMcpError(error);
+            if (settled) return results.unavailable(settled.operation, failure.code, settled.isError);
             const guidance = guidanceForError(failure.code, failure.details);
             return results.deliver(
               {

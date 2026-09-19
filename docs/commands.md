@@ -345,7 +345,10 @@ inline wait ended. A download finishes only after the local save. After an MCP r
 continuation returns `MCP_OPERATION_CONTEXT_LOST`; inspect the destination before starting over.
 
 Large responses provide a summary and `resultId`. Fetch only the fields or fragments needed.
-Cache eviction or expiry does not undo a successful world write and must not trigger its replay.
+Cache eviction, expiry or delivery failure does not undo a successful world write or local download
+and must not trigger its replay. When delivery is unavailable, use the retained operation status,
+outcome and request identity. A small byte budget may omit file paths from the operation summary;
+`delivery.omittedOperationFields` names those omissions.
 The shared [agent workflow](agent-workflow.md) describes targeting, previews, retries, and verification.
 
 When readiness fails, follow `bridge_status.userGuidance`. Confirm that the module is enabled in
