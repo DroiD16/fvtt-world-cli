@@ -11,11 +11,24 @@ import { Option } from "commander";
 import { executeRemoteCommand } from "../exec.js";
 import { parseScopeList, parseSearchTypeList } from "../parse.js";
 import {
+  type PaginationOptions,
   type RegistrationContext,
   addPaginationOptions,
   paginationParams,
   bindProtocolCommand
 } from "./shared.js";
+
+interface AuditFilesOptions extends PaginationOptions {
+  scope?: string[];
+}
+
+interface SearchWorldOptions extends PaginationOptions {
+  query: string;
+  mode?: string;
+  types?: string[];
+  includeCompendia?: boolean;
+  source?: string;
+}
 
 export function registerWorld({ program, dependencies }: RegistrationContext) {
   const world = program.command("world").description("Foundry world-wide maintenance commands");
@@ -46,7 +59,7 @@ export function registerWorld({ program, dependencies }: RegistrationContext) {
       `Comma-separated subset to audit: ${AUDIT_FILE_SCOPES.join(",")} (default: all)`,
       parseScopeList
     )
-  ).action(async function auditFiles(options: { scope?: string[]; limit?: number; offset?: number }) {
+  ).action(async function auditFiles(options: AuditFilesOptions) {
     await executeRemoteCommand({
       commandName: "world.audit-files",
       params: {
@@ -83,15 +96,7 @@ export function registerWorld({ program, dependencies }: RegistrationContext) {
           'Return only one section: "world", or "pack" (which requires --include-compendia)'
         ).choices([...SEARCH_SOURCES])
       )
-  ).action(async function searchWorld(options: {
-    query: string;
-    mode?: string;
-    types?: string[];
-    includeCompendia?: boolean;
-    source?: string;
-    limit?: number;
-    offset?: number;
-  }) {
+  ).action(async function searchWorld(options: SearchWorldOptions) {
     await executeRemoteCommand({
       commandName: "world.search",
       params: {

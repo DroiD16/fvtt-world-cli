@@ -3,6 +3,12 @@ import { bindProtocolCommand } from "./shared.js";
 import { executeRemoteCommand } from "../exec.js";
 import { parseCsvList } from "../parse.js";
 
+interface ShowImageOptions {
+  src: string;
+  title?: string;
+  userIds?: string[];
+}
+
 export function registerImage({ program, dependencies }: RegistrationContext) {
   const image = program.command("image").description("Foundry image popout commands");
   image.addHelpText(
@@ -25,7 +31,7 @@ export function registerImage({ program, dependencies }: RegistrationContext) {
       "Comma-separated user ids to show it to (default: every user); offline users are reported as skipped",
       (value: string) => parseCsvList(value, "--user-ids")
     )
-    .action(async function showImage(options: { src: string; title?: string; userIds?: string[] }) {
+    .action(async function showImage(options: ShowImageOptions) {
       await executeRemoteCommand({
         commandName: "image.show",
         params: {

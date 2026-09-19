@@ -7,6 +7,8 @@ import {
 import { executeRemoteCommand } from "../exec.js";
 import { addFolderFieldOptions } from "./field-options.js";
 import {
+  type NameFilterOptions,
+  type PaginationOptions,
   type RegistrationContext,
   addIdempotencyKeyOption,
   addNameFilterOption,
@@ -15,6 +17,31 @@ import {
   paginationParams,
   bindProtocolCommand
 } from "./shared.js";
+
+interface FolderScopeOptions {
+  folderId: string;
+}
+
+interface ListFoldersOptions extends NameFilterOptions, PaginationOptions {
+  type?: string;
+}
+
+interface CreateFolderOptions extends FolderFieldOptions {
+  name: string;
+  type: string;
+  dataJson?: string;
+}
+
+interface UpdateFolderOptions extends FolderFieldOptions, FolderScopeOptions {
+  name?: string;
+  patchJson?: string;
+}
+
+interface DeleteFolderOptions extends FolderScopeOptions {
+  deleteSubfolders?: boolean;
+  deleteContents?: boolean;
+  force?: boolean;
+}
 
 export function registerFolder({ program, dependencies }: RegistrationContext) {
   const folder = program.command("folder").description("Foundry folder commands");
@@ -29,12 +56,7 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
         "Filter by document type (e.g. Actor, Item, Scene, JournalEntry)"
       )
     )
-  ).action(async function listFolders(options: {
-    type?: string;
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
+  ).action(async function listFolders(options: ListFoldersOptions) {
     await executeRemoteCommand({
       commandName: "folder.list",
       params: {
@@ -48,7 +70,7 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
   });
   bindProtocolCommand(folder.command("get"), "folder.get")
     .requiredOption("--folder-id <folderId>", "Folder id")
-    .action(async function getFolderCommand(options: { folderId: string }) {
+    .action(async function getFolderCommand(options: FolderScopeOptions) {
       await executeRemoteCommand({
         commandName: "folder.get",
         params: { folderId: options.folderId },
@@ -63,13 +85,7 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
     "create"
   )
     .option("--data-json <json>", "Extra folder fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createFolderCommand(
-      options: FolderFieldOptions & {
-        name: string;
-        type: string;
-        dataJson?: string;
-      }
-    ) {
+    .action(async function createFolderCommand(options: CreateFolderOptions) {
       await executeRemoteCommand({
         commandName: "folder.create",
         params: createFolderCreateParams(options),
@@ -84,13 +100,7 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
     "update"
   )
     .option("--patch-json <json>", "Extra folder patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updateFolderCommand(
-      options: FolderFieldOptions & {
-        folderId: string;
-        name?: string;
-        patchJson?: string;
-      }
-    ) {
+    .action(async function updateFolderCommand(options: UpdateFolderOptions) {
       await executeRemoteCommand({
         commandName: "folder.update",
         params: createFolderUpdateParams(options),
@@ -112,12 +122,7 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
       "--force",
       "Required with --delete-contents; bypasses per-family delete guards (token-used actors, active scene)"
     )
-    .action(async function deleteFolderCommand(options: {
-      folderId: string;
-      deleteSubfolders?: boolean;
-      deleteContents?: boolean;
-      force?: boolean;
-    }) {
+    .action(async function deleteFolderCommand(options: DeleteFolderOptions) {
       await executeRemoteCommand({
         commandName: "folder.delete",
         params: createFolderDeleteParams(options),

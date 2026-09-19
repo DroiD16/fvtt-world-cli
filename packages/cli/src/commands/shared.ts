@@ -20,6 +20,39 @@ export interface RegistrationContext {
   dependencies: CliDependencies;
 }
 
+export interface PaginationOptions {
+  limit?: number;
+  offset?: number;
+}
+
+export interface NameFilterOptions {
+  name?: string;
+}
+
+interface ImportFromCompendiumOptions {
+  pack: string;
+  entryId: string;
+  folder?: string;
+  clearFolder?: boolean;
+  name?: string;
+  img?: string;
+  sort?: number;
+  patchJson?: string;
+}
+
+interface CreateManyOptions extends Record<string, any> {
+  dataJson: Array<Record<string, unknown>>;
+}
+
+interface UpdateManyOptions extends Record<string, any> {
+  patchesJson: Array<Record<string, unknown>>;
+}
+
+interface DeleteManyOptions extends Record<string, any> {
+  ids: string[];
+  force?: boolean;
+}
+
 const PROTOCOL_BINDINGS = new WeakMap<Command, string>();
 
 export function bindProtocolCommand(command: Command, protocolName: string): Command {
@@ -50,7 +83,7 @@ export function addPaginationOptions(command: Command): Command {
     );
 }
 
-export function paginationParams(options: { limit?: number; offset?: number }): Record<string, number> {
+export function paginationParams(options: PaginationOptions): Record<string, number> {
   const params: Record<string, number> = {};
   if (options.limit !== undefined) {
     params.limit = options.limit;
@@ -68,7 +101,7 @@ export function addNameFilterOption(command: Command): Command {
   );
 }
 
-export function nameFilterParams(options: { name?: string }): Record<string, string> {
+export function nameFilterParams(options: NameFilterOptions): Record<string, string> {
   return options.name !== undefined ? { name: options.name } : {};
 }
 
@@ -169,19 +202,7 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
     }
     command
       .option("--patch-json <json>", "Extra override fields as a JSON object (merged into the patch)")
-      .action(async function importFromCompendium(
-        this: Command,
-        options: {
-          pack: string;
-          entryId: string;
-          folder?: string;
-          clearFolder?: boolean;
-          name?: string;
-          img?: string;
-          sort?: number;
-          patchJson?: string;
-        }
-      ) {
+      .action(async function importFromCompendium(this: Command, options: ImportFromCompendiumOptions) {
         const patch = {
           ...stringField("name", options.name),
           ...stringField("img", options.img),
@@ -263,10 +284,7 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
           dataHelp ?? `${noun[0].toUpperCase()}${noun.slice(1)} data as a JSON ARRAY of objects`,
           (value) => parseJsonObjectArray(value, "--data-json")
         )
-        .action(async function createMany(
-          this: Command,
-          options: Record<string, any> & { dataJson: Array<Record<string, unknown>> }
-        ) {
+        .action(async function createMany(this: Command, options: CreateManyOptions) {
           await executeRemoteCommand({
             commandName: `${prefix}.create-many`,
             params: { ...scopeParams(options), data: options.dataJson },
@@ -285,10 +303,7 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
           `${noun[0].toUpperCase()}${noun.slice(1)} patches as a JSON ARRAY of {"id","patch"} objects`,
           (value) => parseJsonObjectArray(value, "--patches-json")
         )
-        .action(async function updateMany(
-          this: Command,
-          options: Record<string, any> & { patchesJson: Array<Record<string, unknown>> }
-        ) {
+        .action(async function updateMany(this: Command, options: UpdateManyOptions) {
           await executeRemoteCommand({
             commandName: `${prefix}.update-many`,
             params: { ...scopeParams(options), patches: options.patchesJson },
@@ -309,10 +324,7 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
           `Delete even when an element trips the ${noun} delete guard (without it, ONE violation rejects the whole call naming its index)`
         );
       }
-      deleteCommand.action(async function deleteMany(
-        this: Command,
-        options: Record<string, any> & { ids: string[]; force?: boolean }
-      ) {
+      deleteCommand.action(async function deleteMany(this: Command, options: DeleteManyOptions) {
         await executeRemoteCommand({
           commandName: `${prefix}.delete-many`,
           params: {

@@ -14,6 +14,8 @@ import { executeRemoteCommand } from "../exec.js";
 import { parseIdList, parseNumber } from "../parse.js";
 import { addPlaylistFieldOptions, addPlaylistSoundFieldOptions } from "./field-options.js";
 import {
+  type NameFilterOptions,
+  type PaginationOptions,
   type RegistrationContext,
   createSharedRegistrars,
   addIdempotencyKeyOption,
@@ -23,6 +25,57 @@ import {
   paginationParams,
   bindProtocolCommand
 } from "./shared.js";
+
+interface PlaylistScopeOptions {
+  playlistId: string;
+}
+
+interface PlaylistSoundScopeOptions extends PlaylistScopeOptions {
+  soundId: string;
+}
+
+interface ListPlaylistsOptions extends NameFilterOptions, PaginationOptions {}
+
+interface GetManyPlaylistsOptions {
+  ids: string[];
+}
+
+interface CreatePlaylistOptions extends PlaylistFieldOptions {
+  name: string;
+  soundsJson?: string;
+  dataJson?: string;
+}
+
+interface UpdatePlaylistOptions extends PlaylistFieldOptions, PlaylistScopeOptions {
+  patchJson?: string;
+}
+
+interface ClonePlaylistOptions extends PlaylistFieldOptions, PlaylistScopeOptions {
+  patchJson?: string;
+}
+
+interface PlayNextPlaylistOptions extends PlaylistScopeOptions {
+  soundId?: string;
+  direction?: number;
+}
+
+interface ListPlaylistSoundsOptions extends NameFilterOptions, PaginationOptions {
+  playlistId?: string;
+  path?: string;
+}
+
+interface CreatePlaylistSoundOptions extends PlaylistSoundFieldOptions, PlaylistScopeOptions {
+  path: string;
+  dataJson?: string;
+}
+
+interface UpdatePlaylistSoundOptions extends PlaylistSoundFieldOptions, PlaylistSoundScopeOptions {
+  patchJson?: string;
+}
+
+interface ClonePlaylistSoundOptions extends PlaylistSoundFieldOptions, PlaylistSoundScopeOptions {
+  patchJson?: string;
+}
 
 export function registerPlaylist({ program, dependencies }: RegistrationContext) {
   const { registerOwnershipSet, registerCompendiumImport } = createSharedRegistrars(dependencies);
@@ -39,7 +92,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
   });
   addNameFilterOption(
     addPaginationOptions(bindProtocolCommand(playlist.command("list"), "playlist.list"))
-  ).action(async function listPlaylists(options: { name?: string; limit?: number; offset?: number }) {
+  ).action(async function listPlaylists(options: ListPlaylistsOptions) {
     await executeRemoteCommand({
       commandName: "playlist.list",
       params: { ...nameFilterParams(options), ...paginationParams(options) },
@@ -49,7 +102,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
   });
   bindProtocolCommand(playlist.command("get"), "playlist.get")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
-    .action(async function getPlaylist(options: { playlistId: string }) {
+    .action(async function getPlaylist(options: PlaylistScopeOptions) {
       await executeRemoteCommand({
         commandName: "playlist.get",
         params: { playlistId: options.playlistId },
@@ -59,7 +112,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
     });
   bindProtocolCommand(playlist.command("get-many"), "playlist.get-many")
     .requiredOption("--ids <list>", "Comma-separated playlist ids (atomic: all must exist)", parseIdList)
-    .action(async function getManyPlaylists(options: { ids: string[] }) {
+    .action(async function getManyPlaylists(options: GetManyPlaylistsOptions) {
       await executeRemoteCommand({
         commandName: "playlist.get-many",
         params: { ids: options.ids },
@@ -75,9 +128,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
   )
     .option("--sounds-json <json>", "Inline PlaylistSounds as a JSON array (each requires path)")
     .option("--data-json <json>", "Extra playlist fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createPlaylistCommand(
-      options: PlaylistFieldOptions & { name: string; soundsJson?: string; dataJson?: string }
-    ) {
+    .action(async function createPlaylistCommand(options: CreatePlaylistOptions) {
       await executeRemoteCommand({
         commandName: "playlist.create",
         params: createPlaylistCreateParams(options),
@@ -92,9 +143,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
     "update"
   )
     .option("--patch-json <json>", "Extra playlist patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updatePlaylistCommand(
-      options: PlaylistFieldOptions & { playlistId: string; patchJson?: string }
-    ) {
+    .action(async function updatePlaylistCommand(options: UpdatePlaylistOptions) {
       await executeRemoteCommand({
         commandName: "playlist.update",
         params: createPlaylistUpdateParams(options),
@@ -109,9 +158,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
     "clone"
   )
     .option("--patch-json <json>", "Override fields for the clone as a JSON object (merged last)")
-    .action(async function clonePlaylistCommand(
-      options: PlaylistFieldOptions & { playlistId: string; patchJson?: string }
-    ) {
+    .action(async function clonePlaylistCommand(options: ClonePlaylistOptions) {
       await executeRemoteCommand({
         commandName: "playlist.clone",
         params: createPlaylistCloneParams(options),
@@ -121,7 +168,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
     });
   bindProtocolCommand(playlist.command("delete"), "playlist.delete")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
-    .action(async function deletePlaylist(options: { playlistId: string }) {
+    .action(async function deletePlaylist(options: PlaylistScopeOptions) {
       await executeRemoteCommand({
         commandName: "playlist.delete",
         params: { playlistId: options.playlistId },
@@ -132,7 +179,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
 
   bindProtocolCommand(playlist.command("play"), "playlist.play")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
-    .action(async function playPlaylistCommand(options: { playlistId: string }) {
+    .action(async function playPlaylistCommand(options: PlaylistScopeOptions) {
       await executeRemoteCommand({
         commandName: "playlist.play",
         params: { playlistId: options.playlistId },
@@ -142,7 +189,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
     });
   bindProtocolCommand(playlist.command("stop"), "playlist.stop")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
-    .action(async function stopPlaylistCommand(options: { playlistId: string }) {
+    .action(async function stopPlaylistCommand(options: PlaylistScopeOptions) {
       await executeRemoteCommand({
         commandName: "playlist.stop",
         params: { playlistId: options.playlistId },
@@ -154,11 +201,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .option("--sound-id <soundId>", "Current sound id to advance from")
     .addOption(new Option("--direction <direction>", "1 (forward) or -1 (backward)").argParser(parseNumber))
-    .action(async function playNextPlaylistCommand(options: {
-      playlistId: string;
-      soundId?: string;
-      direction?: number;
-    }) {
+    .action(async function playNextPlaylistCommand(options: PlayNextPlaylistOptions) {
       await executeRemoteCommand({
         commandName: "playlist.playNext",
         params: {
@@ -179,13 +222,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
         .option("--playlist-id <playlistId>", "Playlist id (omit to list across all playlists)")
         .option("--path <substring>", "Case-insensitive substring filter on the sound path")
     )
-  ).action(async function listPlaylistSounds(options: {
-    playlistId?: string;
-    name?: string;
-    path?: string;
-    limit?: number;
-    offset?: number;
-  }) {
+  ).action(async function listPlaylistSounds(options: ListPlaylistSoundsOptions) {
     await executeRemoteCommand({
       commandName: "playlist.sound.list",
       params: {
@@ -201,7 +238,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
   bindProtocolCommand(playlistSound.command("get"), "playlist.sound.get")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .requiredOption("--sound-id <soundId>", "Sound id")
-    .action(async function getPlaylistSound(options: { playlistId: string; soundId: string }) {
+    .action(async function getPlaylistSound(options: PlaylistSoundScopeOptions) {
       await executeRemoteCommand({
         commandName: "playlist.sound.get",
         params: { playlistId: options.playlistId, soundId: options.soundId },
@@ -216,9 +253,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
     "create"
   )
     .option("--data-json <json>", "Full/extra sound data as a JSON object (merged last)")
-    .action(async function createPlaylistSoundCommand(
-      options: PlaylistSoundFieldOptions & { playlistId: string; path: string; dataJson?: string }
-    ) {
+    .action(async function createPlaylistSoundCommand(options: CreatePlaylistSoundOptions) {
       await executeRemoteCommand({
         commandName: "playlist.sound.create",
         params: createPlaylistSoundCreateParams(options),
@@ -233,9 +268,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
     "update"
   )
     .option("--patch-json <json>", "Full/extra sound patch as a JSON object (merged last)")
-    .action(async function updatePlaylistSoundCommand(
-      options: PlaylistSoundFieldOptions & { playlistId: string; soundId: string; patchJson?: string }
-    ) {
+    .action(async function updatePlaylistSoundCommand(options: UpdatePlaylistSoundOptions) {
       await executeRemoteCommand({
         commandName: "playlist.sound.update",
         params: createPlaylistSoundUpdateParams(options),
@@ -250,9 +283,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
     "clone"
   )
     .option("--patch-json <json>", "Override fields for the clone as a JSON object (merged last)")
-    .action(async function clonePlaylistSoundCommand(
-      options: PlaylistSoundFieldOptions & { playlistId: string; soundId: string; patchJson?: string }
-    ) {
+    .action(async function clonePlaylistSoundCommand(options: ClonePlaylistSoundOptions) {
       await executeRemoteCommand({
         commandName: "playlist.sound.clone",
         params: createPlaylistSoundCloneParams(options),
@@ -263,7 +294,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
   bindProtocolCommand(playlistSound.command("delete"), "playlist.sound.delete")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .requiredOption("--sound-id <soundId>", "Sound id")
-    .action(async function deletePlaylistSound(options: { playlistId: string; soundId: string }) {
+    .action(async function deletePlaylistSound(options: PlaylistSoundScopeOptions) {
       await executeRemoteCommand({
         commandName: "playlist.sound.delete",
         params: { playlistId: options.playlistId, soundId: options.soundId },
@@ -275,7 +306,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
   bindProtocolCommand(playlistSound.command("play"), "playlist.sound.play")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .requiredOption("--sound-id <soundId>", "Sound id")
-    .action(async function playPlaylistSoundCommand(options: { playlistId: string; soundId: string }) {
+    .action(async function playPlaylistSoundCommand(options: PlaylistSoundScopeOptions) {
       await executeRemoteCommand({
         commandName: "playlist.sound.play",
         params: { playlistId: options.playlistId, soundId: options.soundId },
@@ -286,7 +317,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
   bindProtocolCommand(playlistSound.command("stop"), "playlist.sound.stop")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .requiredOption("--sound-id <soundId>", "Sound id")
-    .action(async function stopPlaylistSoundCommand(options: { playlistId: string; soundId: string }) {
+    .action(async function stopPlaylistSoundCommand(options: PlaylistSoundScopeOptions) {
       await executeRemoteCommand({
         commandName: "playlist.sound.stop",
         params: { playlistId: options.playlistId, soundId: options.soundId },

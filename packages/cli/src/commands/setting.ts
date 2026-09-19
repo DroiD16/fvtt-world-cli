@@ -4,6 +4,8 @@ import { createSettingSetParams, resolveSettingItems } from "../params.js";
 import { executeRemoteCommand } from "../exec.js";
 import { parseIdList, parseJsonValue, parseSettingItems } from "../parse.js";
 import {
+  type NameFilterOptions,
+  type PaginationOptions,
   type RegistrationContext,
   addNameFilterOption,
   addPaginationOptions,
@@ -11,6 +13,26 @@ import {
   paginationParams,
   bindProtocolCommand
 } from "./shared.js";
+
+interface SettingScopeOptions {
+  namespace: string;
+  key: string;
+}
+
+interface ListSettingsOptions extends NameFilterOptions, PaginationOptions {}
+
+interface GetManySettingsOptions {
+  ids: string[];
+}
+
+interface SetSettingOptions extends SettingScopeOptions {
+  valueJson: unknown;
+}
+
+interface SetManySettingsOptions {
+  itemsJson?: Record<string, unknown>[];
+  itemsStdin?: boolean;
+}
 
 export function registerSetting({ program, dependencies }: RegistrationContext) {
   const setting = program.command("setting").description("Foundry game settings");
@@ -36,7 +58,7 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
   );
   addNameFilterOption(
     addPaginationOptions(bindProtocolCommand(setting.command("list"), "setting.list"))
-  ).action(async function listSettings(options: { name?: string; limit?: number; offset?: number }) {
+  ).action(async function listSettings(options: ListSettingsOptions) {
     await executeRemoteCommand({
       commandName: "setting.list",
       params: { ...nameFilterParams(options), ...paginationParams(options) },
@@ -47,7 +69,7 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
   bindProtocolCommand(setting.command("get"), "setting.get")
     .requiredOption("--namespace <namespace>", 'Setting namespace (e.g. "core" or a module id)')
     .requiredOption("--key <key>", "Setting key within the namespace")
-    .action(async function getSetting(options: { namespace: string; key: string }) {
+    .action(async function getSetting(options: SettingScopeOptions) {
       await executeRemoteCommand({
         commandName: "setting.get",
         params: { namespace: options.namespace, key: options.key },
@@ -61,7 +83,7 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
       'Comma-separated setting ids in "namespace.key" form (e.g. core.chatBubbles,my-module.apiKey)',
       parseIdList
     )
-    .action(async function getManySettings(options: { ids: string[] }) {
+    .action(async function getManySettings(options: GetManySettingsOptions) {
       await executeRemoteCommand({
         commandName: "setting.get-many",
         params: { ids: options.ids },
@@ -77,7 +99,7 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
       'New value as a JSON literal — true, 42, "text", [..] or {..}; a quoted string stays distinct from a boolean or a number',
       (value: string) => parseJsonValue(value, "--value-json")
     )
-    .action(async function setSetting(options: { namespace: string; key: string; valueJson: unknown }) {
+    .action(async function setSetting(options: SetSettingOptions) {
       await executeRemoteCommand({
         commandName: "setting.set",
         params: createSettingSetParams(options),
@@ -93,10 +115,7 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
       ).argParser((value: string) => parseSettingItems(value, "--items-json"))
     )
     .addOption(new Option("--items-stdin", "Read that JSON array from stdin instead").conflicts("itemsJson"))
-    .action(async function setManySettings(options: {
-      itemsJson?: Record<string, unknown>[];
-      itemsStdin?: boolean;
-    }) {
+    .action(async function setManySettings(options: SetManySettingsOptions) {
       const items = await resolveSettingItems(options, dependencies);
       await executeRemoteCommand({
         commandName: "setting.set-many",

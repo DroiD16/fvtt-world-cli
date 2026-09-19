@@ -5,12 +5,42 @@ import { executeRemoteCommand } from "../exec.js";
 import { getEffectiveUploadLimitBytes } from "../config-io.js";
 import { parsePositiveInt } from "../parse.js";
 import {
+  type PaginationOptions,
   type RegistrationContext,
   addIdempotencyKeyOption,
   addPaginationOptions,
   paginationParams,
   bindProtocolCommand
 } from "./shared.js";
+
+interface FilePathOptions {
+  path: string;
+}
+
+interface ListFilesOptions extends FilePathOptions, PaginationOptions {
+  recursive?: boolean;
+  maxDepth?: number;
+  maxEntries?: number;
+}
+
+interface ReadFileOptions extends FilePathOptions {
+  encoding: "text" | "base64";
+}
+
+interface UploadFileOptions extends FilePathOptions {
+  fromFile: string;
+  mimeType?: string;
+}
+
+interface MoveFileOptions {
+  from: string;
+  to: string;
+}
+
+interface RenameFileOptions {
+  from: string;
+  toName: string;
+}
 
 export function registerFile({ program, dependencies }: RegistrationContext) {
   const file = program.command("file").description("Foundry data source file commands");
@@ -33,14 +63,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
           "Hard cap on returned entries (1-2000, default 500; recursive only)"
         ).argParser(parsePositiveInt)
       )
-  ).action(async function listFiles(options: {
-    path: string;
-    recursive?: boolean;
-    maxDepth?: number;
-    maxEntries?: number;
-    limit?: number;
-    offset?: number;
-  }) {
+  ).action(async function listFiles(options: ListFilesOptions) {
     await executeRemoteCommand({
       commandName: "file.list",
       params: {
@@ -56,7 +79,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
   });
   bindProtocolCommand(file.command("stat"), "file.stat")
     .option("--path <path>", "Data-relative file or directory path", "")
-    .action(async function statFile(options: { path: string }) {
+    .action(async function statFile(options: FilePathOptions) {
       await executeRemoteCommand({
         commandName: "file.stat",
         params: { path: options.path },
@@ -69,7 +92,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
     .addOption(
       new Option("--encoding <encoding>", "Read encoding").choices(["text", "base64"]).makeOptionMandatory()
     )
-    .action(async function readFileCommand(options: { path: string; encoding: "text" | "base64" }) {
+    .action(async function readFileCommand(options: ReadFileOptions) {
       await executeRemoteCommand({
         commandName: "file.read",
         params: {
@@ -82,7 +105,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
     });
   bindProtocolCommand(file.command("mkdir"), "file.mkdir")
     .requiredOption("--path <path>", "Data-relative directory path")
-    .action(async function mkdirFile(options: { path: string }) {
+    .action(async function mkdirFile(options: FilePathOptions) {
       await executeRemoteCommand({
         commandName: "file.mkdir",
         params: { path: options.path },
@@ -94,7 +117,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
     .requiredOption("--path <path>", "Data-relative destination file path")
     .requiredOption("--from-file <localPath>", "Read upload content from a local file")
     .option("--mime-type <type>", "Optional MIME type override")
-    .action(async function uploadFile(options: { path: string; fromFile: string; mimeType?: string }) {
+    .action(async function uploadFile(options: UploadFileOptions) {
       await executeRemoteCommand({
         commandName: "file.upload",
         params: createFileUploadParams(options, getEffectiveUploadLimitBytes(dependencies)),
@@ -104,7 +127,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
     });
   bindProtocolCommand(file.command("delete"), "file.delete")
     .requiredOption("--path <path>", "Data-relative file path to delete")
-    .action(async function deleteFileCommand(options: { path: string }) {
+    .action(async function deleteFileCommand(options: FilePathOptions) {
       await executeRemoteCommand({
         commandName: "file.delete",
         params: { path: options.path },
@@ -115,7 +138,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
   addIdempotencyKeyOption(bindProtocolCommand(file.command("move"), "file.move"))
     .requiredOption("--from <path>", "Data-relative source file path")
     .requiredOption("--to <path>", "Data-relative destination file path")
-    .action(async function moveFileCommand(options: { from: string; to: string }) {
+    .action(async function moveFileCommand(options: MoveFileOptions) {
       await executeRemoteCommand({
         commandName: "file.move",
         params: { from: options.from, to: options.to },
@@ -127,7 +150,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
   addIdempotencyKeyOption(bindProtocolCommand(file.command("rename"), "file.move"))
     .requiredOption("--from <path>", "Data-relative source file path")
     .requiredOption("--to-name <name>", "New leaf filename (no path separators)")
-    .action(async function renameFileCommand(options: { from: string; toName: string }) {
+    .action(async function renameFileCommand(options: RenameFileOptions) {
       if (options.toName.includes("/") || options.toName.includes("\\")) {
         throw new CommanderError(
           1,

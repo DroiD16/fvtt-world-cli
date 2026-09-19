@@ -12,6 +12,8 @@ import { executeRemoteCommand } from "../exec.js";
 import { parseIdList, parsePositiveInt } from "../parse.js";
 import { addMacroFieldOptions } from "./field-options.js";
 import {
+  type NameFilterOptions,
+  type PaginationOptions,
   type RegistrationContext,
   createSharedRegistrars,
   addIdempotencyKeyOption,
@@ -22,6 +24,49 @@ import {
   bindProtocolCommand
 } from "./shared.js";
 import { write } from "../deps.js";
+
+interface MacroScopeOptions {
+  macroId: string;
+}
+
+interface MacroFieldOptions {
+  type?: string;
+  command?: string;
+  commandFile?: string;
+  commandStdin?: boolean;
+  img?: string;
+  folder?: string;
+  clearFolder?: boolean;
+  scope?: string;
+}
+
+interface ListMacrosOptions extends NameFilterOptions, PaginationOptions {}
+
+interface GetManyMacrosOptions {
+  ids: string[];
+}
+
+interface CreateMacroOptions extends MacroFieldOptions {
+  name: string;
+  dataJson?: string;
+}
+
+interface UpdateMacroOptions extends MacroScopeOptions, MacroFieldOptions {
+  name?: string;
+  patchJson?: string;
+}
+
+interface CloneMacroOptions extends MacroScopeOptions, MacroFieldOptions {
+  name?: string;
+}
+
+interface ExecuteMacroOptions extends MacroScopeOptions {
+  actorId?: string;
+  sceneId?: string;
+  tokenId?: string;
+  argsJson?: string;
+  macroTimeoutMs?: number;
+}
 
 export function registerMacro({ program, dependencies }: RegistrationContext) {
   const { registerOwnershipSet, registerCompendiumImport } = createSharedRegistrars(dependencies);
@@ -37,7 +82,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
     noun: "macro"
   });
   addNameFilterOption(addPaginationOptions(bindProtocolCommand(macro.command("list"), "macro.list"))).action(
-    async function listMacros(options: { name?: string; limit?: number; offset?: number }) {
+    async function listMacros(options: ListMacrosOptions) {
       await executeRemoteCommand({
         commandName: "macro.list",
         params: { ...nameFilterParams(options), ...paginationParams(options) },
@@ -48,7 +93,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
   );
   bindProtocolCommand(macro.command("get"), "macro.get")
     .requiredOption("--macro-id <macroId>", "Macro id")
-    .action(async function getMacro(options: { macroId: string }) {
+    .action(async function getMacro(options: MacroScopeOptions) {
       await executeRemoteCommand({
         commandName: "macro.get",
         params: { macroId: options.macroId },
@@ -58,7 +103,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
     });
   bindProtocolCommand(macro.command("get-many"), "macro.get-many")
     .requiredOption("--ids <list>", "Comma-separated macro ids (atomic: all must exist)", parseIdList)
-    .action(async function getManyMacros(options: { ids: string[] }) {
+    .action(async function getManyMacros(options: GetManyMacrosOptions) {
       await executeRemoteCommand({
         commandName: "macro.get-many",
         params: { ids: options.ids },
@@ -74,18 +119,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
     "create"
   )
     .option("--data-json <json>", "Extra macro fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createMacroCommand(options: {
-      name: string;
-      type?: string;
-      command?: string;
-      commandFile?: string;
-      commandStdin?: boolean;
-      img?: string;
-      folder?: string;
-      clearFolder?: boolean;
-      scope?: string;
-      dataJson?: string;
-    }) {
+    .action(async function createMacroCommand(options: CreateMacroOptions) {
       const command = await resolveMacroCommandBody(options, dependencies);
       await executeRemoteCommand({
         commandName: "macro.create",
@@ -101,19 +135,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
     "update"
   )
     .option("--patch-json <json>", "Extra macro patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updateMacroCommand(options: {
-      macroId: string;
-      name?: string;
-      type?: string;
-      command?: string;
-      commandFile?: string;
-      commandStdin?: boolean;
-      img?: string;
-      folder?: string;
-      clearFolder?: boolean;
-      scope?: string;
-      patchJson?: string;
-    }) {
+    .action(async function updateMacroCommand(options: UpdateMacroOptions) {
       const command = await resolveMacroCommandBody(options, dependencies);
       await executeRemoteCommand({
         commandName: "macro.update",
@@ -127,18 +149,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
       .requiredOption("--macro-id <macroId>", "Source macro id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
-  ).action(async function cloneMacroCommand(options: {
-    macroId: string;
-    name?: string;
-    type?: string;
-    command?: string;
-    commandFile?: string;
-    commandStdin?: boolean;
-    img?: string;
-    folder?: string;
-    clearFolder?: boolean;
-    scope?: string;
-  }) {
+  ).action(async function cloneMacroCommand(options: CloneMacroOptions) {
     const command = await resolveMacroCommandBody(options, dependencies);
     await executeRemoteCommand({
       commandName: "macro.clone",
@@ -149,7 +160,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
   });
   bindProtocolCommand(macro.command("delete"), "macro.delete")
     .requiredOption("--macro-id <macroId>", "Macro id")
-    .action(async function deleteMacro(options: { macroId: string }) {
+    .action(async function deleteMacro(options: MacroScopeOptions) {
       await executeRemoteCommand({
         commandName: "macro.delete",
         params: { macroId: options.macroId },
@@ -170,14 +181,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
         `How long the GM client waits for the macro, in ms (default ${MACRO_EXECUTE_TIMEOUT_DEFAULT_MS}, max ${MACRO_EXECUTE_TIMEOUT_MAX_MS}). Raise the global --timeout-ms above it, or the CLI stops waiting before MACRO_TIMEOUT can be reported.`
       ).argParser(parsePositiveInt)
     )
-    .action(async function executeMacroCommand(options: {
-      macroId: string;
-      actorId?: string;
-      sceneId?: string;
-      tokenId?: string;
-      argsJson?: string;
-      macroTimeoutMs?: number;
-    }) {
+    .action(async function executeMacroCommand(options: ExecuteMacroOptions) {
       await executeRemoteCommand({
         commandName: "macro.execute",
         params: createMacroExecuteParams(options),
