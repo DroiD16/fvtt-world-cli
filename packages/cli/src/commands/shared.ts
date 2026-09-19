@@ -1,3 +1,4 @@
+import { getCommandDescription } from "@fvtt-world-cli/protocol";
 import { Command, Option } from "commander";
 
 import type { CliDependencies } from "../deps.js";
@@ -19,6 +20,54 @@ export interface RegistrationContext {
   dependencies: CliDependencies;
 }
 
+export interface PaginationOptions {
+  limit?: number;
+  offset?: number;
+}
+
+export interface NameFilterOptions {
+  name?: string;
+}
+
+interface ImportFromCompendiumOptions {
+  pack: string;
+  entryId: string;
+  folder?: string;
+  clearFolder?: boolean;
+  name?: string;
+  img?: string;
+  sort?: number;
+  patchJson?: string;
+}
+
+interface CreateManyOptions extends Record<string, any> {
+  dataJson: Array<Record<string, unknown>>;
+}
+
+interface UpdateManyOptions extends Record<string, any> {
+  patchesJson: Array<Record<string, unknown>>;
+}
+
+interface DeleteManyOptions extends Record<string, any> {
+  ids: string[];
+  force?: boolean;
+}
+
+const PROTOCOL_BINDINGS = new WeakMap<Command, string>();
+
+export function bindProtocolCommand(command: Command, protocolName: string): Command {
+  const description = getCommandDescription(protocolName);
+  if (description === null) {
+    throw new Error(`CLI command ${command.name()} is bound to an unknown protocol command ${protocolName}`);
+  }
+  PROTOCOL_BINDINGS.set(command, protocolName);
+  return command.description(description);
+}
+
+export function protocolCommandOf(command: Command): string | null {
+  return PROTOCOL_BINDINGS.get(command) ?? null;
+}
+
 export function addIdempotencyKeyOption(command: Command): Command {
   return command.option(
     "--idempotency-key <key>",
@@ -34,7 +83,7 @@ export function addPaginationOptions(command: Command): Command {
     );
 }
 
-export function paginationParams(options: { limit?: number; offset?: number }): Record<string, number> {
+export function paginationParams(options: PaginationOptions): Record<string, number> {
   const params: Record<string, number> = {};
   if (options.limit !== undefined) {
     params.limit = options.limit;
@@ -52,7 +101,7 @@ export function addNameFilterOption(command: Command): Command {
   );
 }
 
-export function nameFilterParams(options: { name?: string }): Record<string, string> {
+export function nameFilterParams(options: NameFilterOptions): Record<string, string> {
   return options.name !== undefined ? { name: options.name } : {};
 }
 
@@ -94,10 +143,10 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
     const ownership = group
       .command("ownership")
       .description(`${noun} ownership (visibility / access policy)`);
-    const set = ownership
-      .command("set")
-      .description(`Set ${noun} ownership levels (0=none, 1=limited, 2=observer, 3=owner)`)
-      .requiredOption(idFlag, `${noun} id`);
+    const set = bindProtocolCommand(ownership.command("set"), commandName).requiredOption(
+      idFlag,
+      `${noun} id`
+    );
     if (withPageId) {
       set.option(
         "--page-id <pageId>",
@@ -139,8 +188,9 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
       packExample
     }: { commandName: keyof typeof IMPORT_PATCH_FLAGS; noun: string; packExample: string }
   ) {
-    const command = addIdempotencyKeyOption(group.command("import-from-compendium"))
-      .description(`Import a compendium ${noun} into the world (provenance is reported as compendiumSource)`)
+    const command = addIdempotencyKeyOption(
+      bindProtocolCommand(group.command("import-from-compendium"), commandName)
+    )
       .requiredOption("--pack <pack>", `Compendium pack id (e.g. ${packExample})`)
       .requiredOption("--entry-id <entryId>", "Compendium entry id")
       .option("--folder <folder>", "Destination folder id")
@@ -152,19 +202,7 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
     }
     command
       .option("--patch-json <json>", "Extra override fields as a JSON object (merged into the patch)")
-      .action(async function importFromCompendium(
-        this: Command,
-        options: {
-          pack: string;
-          entryId: string;
-          folder?: string;
-          clearFolder?: boolean;
-          name?: string;
-          img?: string;
-          sort?: number;
-          patchJson?: string;
-        }
-      ) {
+      .action(async function importFromCompendium(this: Command, options: ImportFromCompendiumOptions) {
         const patch = {
           ...stringField("name", options.name),
           ...stringField("img", options.img),
@@ -238,19 +276,15 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
     if (verbs.includes("delete-many")) registerBatchDeleteMany();
 
     function registerBatchCreateMany() {
-      scopeOption(addIdempotencyKeyOption(group.command("create-many")))
-        .description(
-          `Create many ${noun}s in ONE call (per-element outcomes; nothing is written if any element is invalid)`
-        )
+      scopeOption(
+        addIdempotencyKeyOption(bindProtocolCommand(group.command("create-many"), `${prefix}.create-many`))
+      )
         .requiredOption(
           "--data-json <json>",
           dataHelp ?? `${noun[0].toUpperCase()}${noun.slice(1)} data as a JSON ARRAY of objects`,
           (value) => parseJsonObjectArray(value, "--data-json")
         )
-        .action(async function createMany(
-          this: Command,
-          options: Record<string, any> & { dataJson: Array<Record<string, unknown>> }
-        ) {
+        .action(async function createMany(this: Command, options: CreateManyOptions) {
           await executeRemoteCommand({
             commandName: `${prefix}.create-many`,
             params: { ...scopeParams(options), data: options.dataJson },
@@ -261,17 +295,15 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
     }
 
     function registerBatchUpdateMany() {
-      scopeOption(addIdempotencyKeyOption(group.command("update-many")))
-        .description(`Patch many ${noun}s in ONE call (a no-op element reports \`unchanged\`)`)
+      scopeOption(
+        addIdempotencyKeyOption(bindProtocolCommand(group.command("update-many"), `${prefix}.update-many`))
+      )
         .requiredOption(
           "--patches-json <json>",
           `${noun[0].toUpperCase()}${noun.slice(1)} patches as a JSON ARRAY of {"id","patch"} objects`,
           (value) => parseJsonObjectArray(value, "--patches-json")
         )
-        .action(async function updateMany(
-          this: Command,
-          options: Record<string, any> & { patchesJson: Array<Record<string, unknown>> }
-        ) {
+        .action(async function updateMany(this: Command, options: UpdateManyOptions) {
           await executeRemoteCommand({
             commandName: `${prefix}.update-many`,
             params: { ...scopeParams(options), patches: options.patchesJson },
@@ -282,9 +314,9 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
     }
 
     function registerBatchDeleteMany() {
-      const deleteCommand = scopeOption(addIdempotencyKeyOption(group.command("delete-many")))
-        .description(`Delete many ${noun}s in ONE call (an already-gone id reports \`alreadyDeleted\`)`)
-        .requiredOption("--ids <list>", `Comma-separated ${noun} ids`, parseIdList);
+      const deleteCommand = scopeOption(
+        addIdempotencyKeyOption(bindProtocolCommand(group.command("delete-many"), `${prefix}.delete-many`))
+      ).requiredOption("--ids <list>", `Comma-separated ${noun} ids`, parseIdList);
 
       if (withForce) {
         deleteCommand.option(
@@ -292,10 +324,7 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
           `Delete even when an element trips the ${noun} delete guard (without it, ONE violation rejects the whole call naming its index)`
         );
       }
-      deleteCommand.action(async function deleteMany(
-        this: Command,
-        options: Record<string, any> & { ids: string[]; force?: boolean }
-      ) {
+      deleteCommand.action(async function deleteMany(this: Command, options: DeleteManyOptions) {
         await executeRemoteCommand({
           commandName: `${prefix}.delete-many`,
           params: {

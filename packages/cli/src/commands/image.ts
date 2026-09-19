@@ -1,6 +1,13 @@
 import type { RegistrationContext } from "./shared.js";
+import { bindProtocolCommand } from "./shared.js";
 import { executeRemoteCommand } from "../exec.js";
 import { parseCsvList } from "../parse.js";
+
+interface ShowImageOptions {
+  src: string;
+  title?: string;
+  userIds?: string[];
+}
 
 export function registerImage({ program, dependencies }: RegistrationContext) {
   const image = program.command("image").description("Foundry image popout commands");
@@ -16,9 +23,7 @@ export function registerImage({ program, dependencies }: RegistrationContext) {
       "mutation: nothing is written and nothing can be confirmed afterwards."
     ].join("\n")
   );
-  image
-    .command("show")
-    .description("Pop an image out in other users' browsers")
+  bindProtocolCommand(image.command("show"), "image.show")
     .requiredOption("--src <src>", "Managed data-relative image path or http(s) URL")
     .option("--title <title>", "Window title (default: derived by Foundry from the source)")
     .option(
@@ -26,7 +31,7 @@ export function registerImage({ program, dependencies }: RegistrationContext) {
       "Comma-separated user ids to show it to (default: every user); offline users are reported as skipped",
       (value: string) => parseCsvList(value, "--user-ids")
     )
-    .action(async function showImage(options: { src: string; title?: string; userIds?: string[] }) {
+    .action(async function showImage(options: ShowImageOptions) {
       await executeRemoteCommand({
         commandName: "image.show",
         params: {

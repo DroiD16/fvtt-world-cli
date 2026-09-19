@@ -99,14 +99,19 @@ const tableDrawSchema = {
 export const TABLE_MUTATION_OUTCOMES = deepFreeze(["committed", "unknown", "not-executed"]);
 
 export const tableCommands = {
-  "table.list": cmd(nameFilteredListSchema),
-  "table.get": cmd(tableIdSchema),
-  "table.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty },
-    additionalProperties: false
+  "table.list": cmd(nameFilteredListSchema, {
+    description: "List the roll tables with optional name filter and pagination."
   }),
+  "table.get": cmd(tableIdSchema, { description: "Read one roll table with its results." }),
+  "table.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty },
+      additionalProperties: false
+    },
+    { description: "Read several roll tables by id in one request." }
+  ),
   "table.create": cmd(
     {
       type: "object",
@@ -118,7 +123,7 @@ export const tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a roll table.", mutation: true }
   ),
   "table.update": cmd(
     {
@@ -131,7 +136,7 @@ export const tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a roll table.", mutation: true }
   ),
   "table.delete": cmd(
     {
@@ -143,7 +148,7 @@ export const tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a roll table.", mutation: true }
   ),
   "table.clone": cmd(
     {
@@ -157,10 +162,16 @@ export const tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a roll table, optionally with field overrides.", mutation: true }
   ),
-  "table.import-from-compendium": cmd(compendiumImportSchema(tablePatchSchema), { mutation: true }),
-  "table.draw": cmd(tableDrawSchema, { mutation: true }),
+  "table.import-from-compendium": cmd(compendiumImportSchema(tablePatchSchema), {
+    description: "Import a roll table from a compendium pack into the world.",
+    mutation: true
+  }),
+  "table.draw": cmd(tableDrawSchema, {
+    description: "Draw one or more results from a roll table through Foundry's own draw.",
+    mutation: true
+  }),
   "table.reset": cmd(
     {
       type: "object",
@@ -172,22 +183,26 @@ export const tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Clear the drawn flag on every result of a roll table.", mutation: true }
   ),
   "table.ownership.set": cmd(ownershipSetSchema("tableId", { levelSchema: ownershipLevelSchema }), {
+    description: "Set the default and per-user ownership levels of a roll table.",
     mutation: true
   }),
-  "table.result.list": cmd({
-    type: "object",
-    required: [],
-    properties: {
-      tableId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "table.result.list": cmd(
+    {
+      type: "object",
+      required: [],
+      properties: {
+        tableId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "table.result.get": cmd(tableResultIdSchema),
+    { description: "List the results of a roll table." }
+  ),
+  "table.result.get": cmd(tableResultIdSchema, { description: "Read one result of a roll table." }),
   "table.result.create": cmd(
     {
       type: "object",
@@ -201,7 +216,7 @@ export const tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a result to a roll table.", mutation: true }
   ),
   "table.result.update": cmd(
     {
@@ -215,7 +230,7 @@ export const tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a table result.", mutation: true }
   ),
   "table.result.delete": cmd(
     {
@@ -228,7 +243,7 @@ export const tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a result from a roll table.", mutation: true }
   ),
   "table.result.clone": cmd(
     {
@@ -243,6 +258,6 @@ export const tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a result within its roll table.", mutation: true }
   )
 };

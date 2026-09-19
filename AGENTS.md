@@ -38,6 +38,10 @@ Keep the CLI, protocol, and Foundry module in this monorepo so their contracts e
   bridge-session state.
 - The bridge assumes an authenticated GM client is open in Foundry.
 - Keep the transport bound to loopback and authenticated by default.
+- Lockstep has one exception: the daemon's two authenticated HTTP routes, `GET /daemon/info` and
+  `POST /daemon/shutdown`, report and stop the local process, keep one contract across releases,
+  carry no protocol version, and reach no world command. Every WebSocket message, world command,
+  and control operation stays version-locked.
 - Preserve the tested terminal-stop and reconnect semantics. Changes to the handshake or connection
   state machine require matching transport tests and protocol documentation.
 - Git-tracked files must remain machine-independent and must not contain machine-specific absolute
@@ -145,6 +149,9 @@ in repository-scoped memory or version control.
   modules, plus the transport message schemas
 - `packages/protocol/src/schemas/`: per-family command names and request schemas
 - `packages/protocol/src/constants.js`: shared constants and error codes
+- `packages/protocol/src/daemon-control.js`: schemas of the process control routes and the stop
+  close frame
+- `packages/cli/src/lifecycle/`: start lock, probe, control client, `ensureDaemon`, `stopDaemon`
 - `packages/protocol/tests/protocol.test.js`: exhaustive protocol invariants
 - `packages/foundry-module/scripts/lib/` and `packages/foundry-module/scripts/handlers/`: runtime
   preparation, sanitization, capability, confirmation, and dispatch behavior

@@ -106,7 +106,7 @@ interface ExecBatchSession {
     params?: Record<string, unknown>;
     timeoutMs?: number;
   }) => Promise<CommandResponseEnvelope>;
-  reconnect: () => Promise<void>;
+  reconnect: (signal: AbortSignal) => Promise<void>;
   stderr: CliDependencies["stderr"];
   timeoutMs?: number;
   onCancelRequested: () => void;
@@ -238,9 +238,14 @@ export async function runExecBatch({
   let cancelRequested = false;
   const session: ExecBatchSession = {
     send: (request) => client.send(request),
-    reconnect: async () => {
+    reconnect: async (signal) => {
       const replaced = client;
-      client = await connectDaemonClient(connectOptions);
+      const next = await connectDaemonClient({ ...connectOptions, signal });
+      if (signal.aborted) {
+        await next.close();
+        return;
+      }
+      client = next;
       // Closing a socket that never answers takes as long as the client timeout, and the next poll
       // must not wait for the connection it already replaced.
       void replaced.close().catch(() => {});

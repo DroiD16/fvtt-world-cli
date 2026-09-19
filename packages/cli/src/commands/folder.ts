@@ -7,13 +7,41 @@ import {
 import { executeRemoteCommand } from "../exec.js";
 import { addFolderFieldOptions } from "./field-options.js";
 import {
+  type NameFilterOptions,
+  type PaginationOptions,
   type RegistrationContext,
   addIdempotencyKeyOption,
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
+
+interface FolderScopeOptions {
+  folderId: string;
+}
+
+interface ListFoldersOptions extends NameFilterOptions, PaginationOptions {
+  type?: string;
+}
+
+interface CreateFolderOptions extends FolderFieldOptions {
+  name: string;
+  type: string;
+  dataJson?: string;
+}
+
+interface UpdateFolderOptions extends FolderFieldOptions, FolderScopeOptions {
+  name?: string;
+  patchJson?: string;
+}
+
+interface DeleteFolderOptions extends FolderScopeOptions {
+  deleteSubfolders?: boolean;
+  deleteContents?: boolean;
+  force?: boolean;
+}
 
 export function registerFolder({ program, dependencies }: RegistrationContext) {
   const folder = program.command("folder").description("Foundry folder commands");
@@ -23,16 +51,12 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
   );
   addNameFilterOption(
     addPaginationOptions(
-      folder
-        .command("list")
-        .option("--type <type>", "Filter by document type (e.g. Actor, Item, Scene, JournalEntry)")
+      bindProtocolCommand(folder.command("list"), "folder.list").option(
+        "--type <type>",
+        "Filter by document type (e.g. Actor, Item, Scene, JournalEntry)"
+      )
     )
-  ).action(async function listFolders(options: {
-    type?: string;
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
+  ).action(async function listFolders(options: ListFoldersOptions) {
     await executeRemoteCommand({
       commandName: "folder.list",
       params: {
@@ -44,10 +68,9 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  folder
-    .command("get")
+  bindProtocolCommand(folder.command("get"), "folder.get")
     .requiredOption("--folder-id <folderId>", "Folder id")
-    .action(async function getFolderCommand(options: { folderId: string }) {
+    .action(async function getFolderCommand(options: FolderScopeOptions) {
       await executeRemoteCommand({
         commandName: "folder.get",
         params: { folderId: options.folderId },
@@ -56,19 +79,13 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
       });
     });
   addFolderFieldOptions(
-    addIdempotencyKeyOption(folder.command("create"))
+    addIdempotencyKeyOption(bindProtocolCommand(folder.command("create"), "folder.create"))
       .requiredOption("--name <name>", "Folder name")
       .requiredOption("--type <type>", "Document type the folder holds (e.g. Actor)"),
     "create"
   )
     .option("--data-json <json>", "Extra folder fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createFolderCommand(
-      options: FolderFieldOptions & {
-        name: string;
-        type: string;
-        dataJson?: string;
-      }
-    ) {
+    .action(async function createFolderCommand(options: CreateFolderOptions) {
       await executeRemoteCommand({
         commandName: "folder.create",
         params: createFolderCreateParams(options),
@@ -77,20 +94,13 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
       });
     });
   addFolderFieldOptions(
-    folder
-      .command("update")
+    bindProtocolCommand(folder.command("update"), "folder.update")
       .requiredOption("--folder-id <folderId>", "Folder id")
       .option("--name <name>", "New folder name"),
     "update"
   )
     .option("--patch-json <json>", "Extra folder patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updateFolderCommand(
-      options: FolderFieldOptions & {
-        folderId: string;
-        name?: string;
-        patchJson?: string;
-      }
-    ) {
+    .action(async function updateFolderCommand(options: UpdateFolderOptions) {
       await executeRemoteCommand({
         commandName: "folder.update",
         params: createFolderUpdateParams(options),
@@ -98,7 +108,7 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(folder.command("delete"))
+  addIdempotencyKeyOption(bindProtocolCommand(folder.command("delete"), "folder.delete"))
     .requiredOption("--folder-id <folderId>", "Folder id")
     .option(
       "--delete-subfolders",
@@ -112,12 +122,7 @@ export function registerFolder({ program, dependencies }: RegistrationContext) {
       "--force",
       "Required with --delete-contents; bypasses per-family delete guards (token-used actors, active scene)"
     )
-    .action(async function deleteFolderCommand(options: {
-      folderId: string;
-      deleteSubfolders?: boolean;
-      deleteContents?: boolean;
-      force?: boolean;
-    }) {
+    .action(async function deleteFolderCommand(options: DeleteFolderOptions) {
       await executeRemoteCommand({
         commandName: "folder.delete",
         params: createFolderDeleteParams(options),

@@ -22,12 +22,77 @@ import {
   addCombatFieldOptions
 } from "./field-options.js";
 import {
+  type PaginationOptions,
   type RegistrationContext,
   addIdempotencyKeyOption,
   addPaginationOptions,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 import { write } from "../deps.js";
+
+interface CombatScopeOptions {
+  combatId: string;
+}
+
+interface CombatantScopeOptions extends CombatScopeOptions {
+  combatantId: string;
+}
+
+interface CombatantGroupScopeOptions extends CombatScopeOptions {
+  groupId: string;
+}
+
+interface CreateCombatOptions extends CombatFieldOptions {
+  type?: string;
+  dataJson?: string;
+}
+
+interface UpdateCombatOptions extends CombatFieldOptions, CombatScopeOptions {
+  patchJson?: string;
+}
+
+interface AdvanceCombatOptions extends CombatScopeOptions {
+  expectedRound?: number;
+  expectedTurn?: number;
+  expectedTurnNone?: boolean;
+}
+
+interface RollCombatInitiativeOptions extends CombatScopeOptions {
+  combatantIds?: string[];
+  all?: boolean;
+  npc?: boolean;
+  formula?: string;
+  rollMode?: string;
+}
+
+interface SetCombatantInitiativeOptions extends CombatantScopeOptions {
+  initiative?: number;
+  clearInitiative?: boolean;
+}
+
+interface ListCombatantsOptions extends CombatScopeOptions, PaginationOptions {}
+
+interface CreateCombatantOptions extends CombatantFieldOptions, CombatScopeOptions {
+  type?: string;
+  initiative?: number;
+  dataJson?: string;
+}
+
+interface UpdateCombatantOptions extends CombatantFieldOptions, CombatantScopeOptions {
+  patchJson?: string;
+}
+
+interface ListCombatantGroupsOptions extends CombatScopeOptions, PaginationOptions {}
+
+interface CreateCombatantGroupOptions extends CombatantGroupFieldOptions, CombatScopeOptions {
+  type?: string;
+  dataJson?: string;
+}
+
+interface UpdateCombatantGroupOptions extends CombatantGroupFieldOptions, CombatantGroupScopeOptions {
+  patchJson?: string;
+}
 
 export function registerCombat({ program, dependencies }: RegistrationContext) {
   const combat = program.command("combat").description("Foundry combat (encounter) commands");
@@ -53,21 +118,19 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       "\n`--name` is v14-ONLY: on a v13 core the Combat document has no `name` field at all and the" +
       " bridge rejects the flag (INVALID_PARAMS) rather than let Foundry drop it silently."
   );
-  addPaginationOptions(combat.command("list")).action(async function listCombats(options: {
-    limit?: number;
-    offset?: number;
-  }) {
-    await executeRemoteCommand({
-      commandName: "combat.list",
-      params: { ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
-  combat
-    .command("get")
+  addPaginationOptions(bindProtocolCommand(combat.command("list"), "combat.list")).action(
+    async function listCombats(options: PaginationOptions) {
+      await executeRemoteCommand({
+        commandName: "combat.list",
+        params: { ...paginationParams(options) },
+        command: this,
+        dependencies
+      });
+    }
+  );
+  bindProtocolCommand(combat.command("get"), "combat.get")
     .requiredOption("--combat-id <combatId>", "Combat id")
-    .action(async function getCombat(options: { combatId: string }) {
+    .action(async function getCombat(options: CombatScopeOptions) {
       await executeRemoteCommand({
         commandName: "combat.get",
         params: { combatId: options.combatId },
@@ -76,7 +139,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       });
     });
   addCombatFieldOptions(
-    addIdempotencyKeyOption(combat.command("create"))
+    addIdempotencyKeyOption(bindProtocolCommand(combat.command("create"), "combat.create"))
       .option("--name <name>", "Combat name (v14 only — rejected on v13, where Combat has no name field)")
       .option(
         "--type <type>",
@@ -85,9 +148,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
     "create"
   )
     .option("--data-json <json>", "Extra combat fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createCombatCommand(
-      options: CombatFieldOptions & { type?: string; dataJson?: string }
-    ) {
+    .action(async function createCombatCommand(options: CreateCombatOptions) {
       await executeRemoteCommand({
         commandName: "combat.create",
         params: createCombatCreateParams(options),
@@ -96,16 +157,13 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       });
     });
   addCombatFieldOptions(
-    combat
-      .command("update")
+    bindProtocolCommand(combat.command("update"), "combat.update")
       .requiredOption("--combat-id <combatId>", "Combat id")
       .option("--name <name>", "New combat name (v14 only — rejected on v13)"),
     "update"
   )
     .option("--patch-json <json>", "Extra combat patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updateCombatCommand(
-      options: CombatFieldOptions & { combatId: string; patchJson?: string }
-    ) {
+    .action(async function updateCombatCommand(options: UpdateCombatOptions) {
       await executeRemoteCommand({
         commandName: "combat.update",
         params: createCombatUpdateParams(options),
@@ -113,10 +171,9 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  combat
-    .command("delete")
+  bindProtocolCommand(combat.command("delete"), "combat.delete")
     .requiredOption("--combat-id <combatId>", "Combat id")
-    .action(async function deleteCombat(options: { combatId: string }) {
+    .action(async function deleteCombat(options: CombatScopeOptions) {
       await executeRemoteCommand({
         commandName: "combat.delete",
         params: { combatId: options.combatId },
@@ -142,10 +199,9 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       "\nThere is no `combat end`: Foundry's endCombat opens a modal dialog on both cores — use" +
       " `combat delete`."
   );
-  addIdempotencyKeyOption(combat.command("start"))
-    .description("Begin the encounter: round 0 -> round 1, turn 0 (Foundry's Combat#startCombat)")
+  addIdempotencyKeyOption(bindProtocolCommand(combat.command("start"), "combat.start"))
     .requiredOption("--combat-id <combatId>", "Combat id")
-    .action(async function startCombatCommand(options: { combatId: string }) {
+    .action(async function startCombatCommand(options: CombatScopeOptions) {
       await executeRemoteCommand({
         commandName: "combat.start",
         params: { combatId: options.combatId },
@@ -153,12 +209,9 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(combat.command("activate"))
-    .description(
-      "Make this the world's active encounter (Foundry's Combat#activate). Activation is WORLD-wide: Foundry's server deactivates EVERY other active encounter in the same operation, with no scene filter. A --dry-run PREDICTS which ones (`deactivatedCombatIds`) rather than reporting none"
-    )
+  addIdempotencyKeyOption(bindProtocolCommand(combat.command("activate"), "combat.activate"))
     .requiredOption("--combat-id <combatId>", "Combat id")
-    .action(async function activateCombatCommand(options: { combatId: string }) {
+    .action(async function activateCombatCommand(options: CombatScopeOptions) {
       await executeRemoteCommand({
         commandName: "combat.activate",
         params: { combatId: options.combatId },
@@ -167,30 +220,14 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  const combatAdvanceVerbs: Array<{ name: string; command: string; description: string }> = [
-    {
-      name: "next-turn",
-      command: "combat.next-turn",
-      description:
-        "Advance to the next combatant's turn (Foundry delegates to a ROUND advance at the end of the order)"
-    },
-    {
-      name: "previous-turn",
-      command: "combat.previous-turn",
-      description:
-        "Rewind to the previous combatant's turn (from turn 0 Foundry rewinds the ROUND, which at round 1 UN-STARTS the encounter)"
-    },
-    { name: "next-round", command: "combat.next-round", description: "Advance to the next round" },
-    {
-      name: "previous-round",
-      command: "combat.previous-round",
-      description: "Rewind to the previous round (from round 1 this UN-STARTS the encounter)"
-    }
+  const combatAdvanceVerbs: Array<{ name: string; command: string }> = [
+    { name: "next-turn", command: "combat.next-turn" },
+    { name: "previous-turn", command: "combat.previous-turn" },
+    { name: "next-round", command: "combat.next-round" },
+    { name: "previous-round", command: "combat.previous-round" }
   ];
   for (const verb of combatAdvanceVerbs) {
-    combat
-      .command(verb.name)
-      .description(verb.description)
+    bindProtocolCommand(combat.command(verb.name), verb.command)
       .requiredOption("--combat-id <combatId>", "Combat id")
       .requiredOption(
         "--idempotency-key <key>",
@@ -214,12 +251,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
           "Compare-and-set: refuse unless the STORED turn is null"
         ).conflicts("expectedTurn")
       )
-      .action(async function advanceCombatCommand(options: {
-        combatId: string;
-        expectedRound?: number;
-        expectedTurn?: number;
-        expectedTurnNone?: boolean;
-      }) {
+      .action(async function advanceCombatCommand(options: AdvanceCombatOptions) {
         await executeRemoteCommand({
           commandName: verb.command,
           params: {
@@ -238,10 +270,9 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       });
   }
 
-  addIdempotencyKeyOption(combat.command("reset-initiative"))
-    .description("Clear initiative on every combatant of the encounter (Foundry's Combat#resetAll)")
+  addIdempotencyKeyOption(bindProtocolCommand(combat.command("reset-initiative"), "combat.reset-initiative"))
     .requiredOption("--combat-id <combatId>", "Combat id")
-    .action(async function resetCombatInitiativeCommand(options: { combatId: string }) {
+    .action(async function resetCombatInitiativeCommand(options: CombatScopeOptions) {
       await executeRemoteCommand({
         commandName: "combat.reset-initiative",
         params: { combatId: options.combatId },
@@ -249,9 +280,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  combat
-    .command("roll-initiative")
-    .description("Roll initiative through Foundry's own Combat#rollInitiative / rollAll / rollNPC")
+  bindProtocolCommand(combat.command("roll-initiative"), "combat.roll-initiative")
     .requiredOption("--combat-id <combatId>", "Combat id")
     .requiredOption(
       "--idempotency-key <key>",
@@ -284,14 +313,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
         "Chat visibility of the initiative messages (translated per Foundry version; default public). An EXPLICIT mode OVERRIDES Foundry's hidden-combatant privacy default, so `--roll-mode public` PUBLICLY reveals a hidden combatant's initiative."
       ).choices([...COMBAT_ROLL_MODES])
     )
-    .action(async function rollCombatInitiativeCommand(options: {
-      combatId: string;
-      combatantIds?: string[];
-      all?: boolean;
-      npc?: boolean;
-      formula?: string;
-      rollMode?: string;
-    }) {
+    .action(async function rollCombatInitiativeCommand(options: RollCombatInitiativeOptions) {
       await executeRemoteCommand({
         commandName: "combat.roll-initiative",
         params: {
@@ -327,8 +349,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
         " `.result.rolled[].initiative` is a NUMBER: a row whose stored value moved to null is not a" +
         " roll (a roll total never is), so it is left out of `rolled` rather than listed with a null."
     );
-  addIdempotencyKeyOption(combat.command("set-initiative"))
-    .description("Set one combatant's initiative (deterministic, no chat, convergent)")
+  addIdempotencyKeyOption(bindProtocolCommand(combat.command("set-initiative"), "combat.set-initiative"))
     .requiredOption("--combat-id <combatId>", "Combat id")
     .requiredOption("--combatant-id <combatantId>", "Combatant id")
     .addOption(
@@ -337,12 +358,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
         .conflicts("clearInitiative")
     )
     .addOption(new Option("--clear-initiative", "Set initiative to null (clear it)").conflicts("initiative"))
-    .action(async function setCombatantInitiativeCommand(options: {
-      combatId: string;
-      combatantId: string;
-      initiative?: number;
-      clearInitiative?: boolean;
-    }) {
+    .action(async function setCombatantInitiativeCommand(options: SetCombatantInitiativeOptions) {
       await executeRemoteCommand({
         commandName: "combat.set-initiative",
         params: {
@@ -416,8 +432,11 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       "\nThere is no `combat combatant clone` (a clone is a create with a copied payload)."
   );
   addPaginationOptions(
-    combatant.command("list").requiredOption("--combat-id <combatId>", "Combat id")
-  ).action(async function listCombatants(options: { combatId: string; limit?: number; offset?: number }) {
+    bindProtocolCommand(combatant.command("list"), "combat.combatant.list").requiredOption(
+      "--combat-id <combatId>",
+      "Combat id"
+    )
+  ).action(async function listCombatants(options: ListCombatantsOptions) {
     await executeRemoteCommand({
       commandName: "combat.combatant.list",
       params: { combatId: options.combatId, ...paginationParams(options) },
@@ -425,11 +444,10 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  combatant
-    .command("get")
+  bindProtocolCommand(combatant.command("get"), "combat.combatant.get")
     .requiredOption("--combat-id <combatId>", "Combat id")
     .requiredOption("--combatant-id <combatantId>", "Combatant id")
-    .action(async function getCombatant(options: { combatId: string; combatantId: string }) {
+    .action(async function getCombatant(options: CombatantScopeOptions) {
       await executeRemoteCommand({
         commandName: "combat.combatant.get",
         params: { combatId: options.combatId, combatantId: options.combatantId },
@@ -438,7 +456,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       });
     });
   addCombatantFieldOptions(
-    addIdempotencyKeyOption(combatant.command("create"))
+    addIdempotencyKeyOption(bindProtocolCommand(combatant.command("create"), "combat.combatant.create"))
       .requiredOption("--combat-id <combatId>", "Combat id")
       .option("--token-id <tokenId>", "Scene token id this combatant represents (bare 16-char id)")
       .option("--scene-id <sceneId>", "Scene id the token lives on (bare 16-char id)")
@@ -460,14 +478,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
     "create"
   )
     .option("--data-json <json>", "Extra combatant fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createCombatantCommand(
-      options: CombatantFieldOptions & {
-        combatId: string;
-        type?: string;
-        initiative?: number;
-        dataJson?: string;
-      }
-    ) {
+    .action(async function createCombatantCommand(options: CreateCombatantOptions) {
       await executeRemoteCommand({
         commandName: "combat.combatant.create",
         params: createCombatantCreateParams(options),
@@ -476,8 +487,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       });
     });
   addCombatantFieldOptions(
-    combatant
-      .command("update")
+    bindProtocolCommand(combatant.command("update"), "combat.combatant.update")
       .requiredOption("--combat-id <combatId>", "Combat id")
       .requiredOption("--combatant-id <combatantId>", "Combatant id")
       .option("--name <name>", 'New name (blank means "display the token/actor name")')
@@ -492,9 +502,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
     "update"
   )
     .option("--patch-json <json>", "Extra combatant patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updateCombatantCommand(
-      options: CombatantFieldOptions & { combatId: string; combatantId: string; patchJson?: string }
-    ) {
+    .action(async function updateCombatantCommand(options: UpdateCombatantOptions) {
       await executeRemoteCommand({
         commandName: "combat.combatant.update",
         params: createCombatantUpdateParams(options),
@@ -502,11 +510,10 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  combatant
-    .command("delete")
+  bindProtocolCommand(combatant.command("delete"), "combat.combatant.delete")
     .requiredOption("--combat-id <combatId>", "Combat id")
     .requiredOption("--combatant-id <combatantId>", "Combatant id")
-    .action(async function deleteCombatant(options: { combatId: string; combatantId: string }) {
+    .action(async function deleteCombatant(options: CombatantScopeOptions) {
       await executeRemoteCommand({
         commandName: "combat.combatant.delete",
         params: { combatId: options.combatId, combatantId: options.combatantId },
@@ -556,12 +563,11 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       "\nThere is no `combat group clone`."
   );
   addPaginationOptions(
-    combatGroup.command("list").requiredOption("--combat-id <combatId>", "Combat id")
-  ).action(async function listCombatantGroups(options: {
-    combatId: string;
-    limit?: number;
-    offset?: number;
-  }) {
+    bindProtocolCommand(combatGroup.command("list"), "combat.group.list").requiredOption(
+      "--combat-id <combatId>",
+      "Combat id"
+    )
+  ).action(async function listCombatantGroups(options: ListCombatantGroupsOptions) {
     await executeRemoteCommand({
       commandName: "combat.group.list",
       params: { combatId: options.combatId, ...paginationParams(options) },
@@ -569,11 +575,10 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  combatGroup
-    .command("get")
+  bindProtocolCommand(combatGroup.command("get"), "combat.group.get")
     .requiredOption("--combat-id <combatId>", "Combat id")
     .requiredOption("--group-id <groupId>", "Combatant group id")
-    .action(async function getCombatantGroup(options: { combatId: string; groupId: string }) {
+    .action(async function getCombatantGroup(options: CombatantGroupScopeOptions) {
       await executeRemoteCommand({
         commandName: "combat.group.get",
         params: { combatId: options.combatId, groupId: options.groupId },
@@ -582,16 +587,14 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       });
     });
   addCombatantGroupFieldOptions(
-    addIdempotencyKeyOption(combatGroup.command("create"))
+    addIdempotencyKeyOption(bindProtocolCommand(combatGroup.command("create"), "combat.group.create"))
       .requiredOption("--combat-id <combatId>", "Combat id")
       .option("--name <name>", "Group name (may be blank)")
       .option("--type <type>", "CombatantGroup subtype (default `base`)"),
     "create"
   )
     .option("--data-json <json>", "Extra group fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createCombatantGroupCommand(
-      options: CombatantGroupFieldOptions & { combatId: string; type?: string; dataJson?: string }
-    ) {
+    .action(async function createCombatantGroupCommand(options: CreateCombatantGroupOptions) {
       await executeRemoteCommand({
         commandName: "combat.group.create",
         params: createCombatantGroupCreateParams(options),
@@ -600,17 +603,14 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       });
     });
   addCombatantGroupFieldOptions(
-    combatGroup
-      .command("update")
+    bindProtocolCommand(combatGroup.command("update"), "combat.group.update")
       .requiredOption("--combat-id <combatId>", "Combat id")
       .requiredOption("--group-id <groupId>", "Combatant group id")
       .option("--name <name>", "New group name"),
     "update"
   )
     .option("--patch-json <json>", "Extra group patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updateCombatantGroupCommand(
-      options: CombatantGroupFieldOptions & { combatId: string; groupId: string; patchJson?: string }
-    ) {
+    .action(async function updateCombatantGroupCommand(options: UpdateCombatantGroupOptions) {
       await executeRemoteCommand({
         commandName: "combat.group.update",
         params: createCombatantGroupUpdateParams(options),
@@ -618,11 +618,10 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  combatGroup
-    .command("delete")
+  bindProtocolCommand(combatGroup.command("delete"), "combat.group.delete")
     .requiredOption("--combat-id <combatId>", "Combat id")
     .requiredOption("--group-id <groupId>", "Combatant group id")
-    .action(async function deleteCombatantGroup(options: { combatId: string; groupId: string }) {
+    .action(async function deleteCombatantGroup(options: CombatantGroupScopeOptions) {
       await executeRemoteCommand({
         commandName: "combat.group.delete",
         params: { combatId: options.combatId, groupId: options.groupId },

@@ -8,7 +8,7 @@ module. Keeping them together lets their contracts change in one release.
 | Component | Owns |
 |---|---|
 | `packages/cli` | Command parsing, local configuration and validation, transport, discovery, and output |
-| Daemon, within `packages/cli` | Loopback listener, authentication, pairings, the active bridge, request routing, timeouts, and idempotency coordination |
+| Daemon, within `packages/cli` | Loopback listener, authentication, pairings, the active bridge, request routing, timeouts, idempotency coordination, and its own process lifecycle |
 | `packages/protocol` | Command registry, request and transport schemas, mutation classification, error codes, and shared constants |
 | `packages/foundry-module` | GM checks, command permissions and approval, document validation, capability adapters, execution, serialization, and write confirmation |
 
@@ -81,6 +81,35 @@ available without that browser.
 The browser owns command approvals; the daemon owns request routing and idempotency coordination.
 Both keep temporary state. [Protocol](protocol.md#bridge-sessions) defines ownership, reconnects,
 and failure handling, plus the module's [local status hook](protocol.md#client-side-status-signal).
+
+## Daemon lifecycle
+
+One daemon serves every local client on the machine, whoever started it. `bridge serve` runs it
+for a terminal session. A program that needs the daemon without a terminal starts it with
+`--managed` through the library entry `fvtt-world-cli/lib`: `ensureDaemon` takes a start lock in
+the configuration directory, creates the configuration if needed, probes the address with the
+client handshake, and either reuses a compatible daemon, replaces an idle managed daemon of another
+release, or spawns a detached one that logs to `logs/daemon.log`. Two programs starting at once
+therefore end up with one credential and one daemon.
+
+A managed daemon keeps running while an authenticated client socket, a pending request, an open GM
+decision, or a protected result holds it, and leaves after an idle grace once none does. The
+program that started it has no special claim on its lifetime, and a client that exits does not
+stop it; the daemon notices the closed socket and re-evaluates. A request that Foundry may still
+be executing and a GM decision that is still open keep their hold after the client that raised them
+disconnects, so a crashed client cannot let the daemon exit or be replaced under running work; the
+request hold ends with the response or request timeout. Approval holds have no execution deadline.
+The existing heartbeat polls their outcomes after a client leaves, releasing them when the bridge
+reports a terminal or unknown outcome. A bridge disconnect preserves these holds for reconnect;
+changing the pairing or world clears the old scope. If the bridge never returns, an explicit stop
+is needed. Unknown outcomes and lost scopes remain indeterminate. A connected GM browser
+is not a user of the daemon, so an idle exit can close a live bridge; the GM reconnects with
+*Connect* after the next start.
+
+Process control is deliberately independent of the world-command protocol. The two HTTP routes
+and the stop close frame keep one contract across releases, because their job is to let a newer
+component inspect and retire an older daemon. World commands and the WebSocket control operations
+stay in lockstep, so a replaced daemon is gone before the new release starts serving.
 
 ## Compatibility strategy
 

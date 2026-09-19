@@ -14,6 +14,10 @@ The protocol version equals the product release version. Every transport message
 components in one installation must match exactly. The daemon and Foundry module reject a mismatch
 instead of negotiating a subset of the contract.
 
+The one exception is the pair of [process control routes](#process-control-routes). They report
+and stop the local daemon process, carry no protocol version, and keep one contract across
+releases, so a newer CLI can inspect and replace an older daemon. They reach no world command.
+
 ## Transport model
 
 The daemon listens on a loopback WebSocket endpoint. Credentials never appear in URLs. A local
@@ -83,6 +87,63 @@ omit a record that later crosses the cutoff.
 The active authenticated bridge may use only one control operation: revoking its own pairing.
 It deletes its local credential only after a correlated successful revocation response. A failed
 revocation retains the credential for retry.
+
+### Process control routes
+
+The daemon serves two HTTP routes on the same loopback address and port as the WebSocket
+endpoint. Both require `Authorization: Bearer <deviceCredential>` (the same credential as
+`client.hello`), the exact configured `Host`, and no `Origin` header; a request from a browser
+context is refused and no CORS headers are ever sent. Bodies are limited to 4 KiB and validated
+against closed schemas. The routes are not part of the command registry or of the WebSocket
+control operations, and the daemon never follows them with any world command.
+
+`GET /daemon/info` returns the daemon's product and protocol versions, `managed`, a random
+`instanceId` chosen at start, `pid`, `startedAt`, `uptimeMs`, `daemonUrl`, `state`
+(`running` or `stopping`, with `stopReason` while stopping), and counts of authorized clients,
+the bridge session, pending requests, pending GM decisions, and protected results together with
+the scheduled idle exit time. Reading it registers no client and does not move the idle exit.
+
+`POST /daemon/shutdown` takes `{ instanceId, mode }`. `mode` is `ifIdle` for an automatic
+replacement, which the daemon refuses with `DAEMON_BUSY` while any client, request, GM decision,
+or protected result holds it, or `explicit` for a user's direct request. A GM decision holds the
+daemon until the daemon observes a terminal or unknown outcome. When no local clients remain,
+the heartbeat polls `approval.await`. An `executing` cancellation response and the advertised
+decision deadline do not release the hold, because execution has no deadline. A bridge disconnect
+preserves the hold for reconnect and polling; changing the paired browser or world clears that scope.
+If the bridge stays unreachable, an explicit stop is required to release an unresolved decision.
+An unknown outcome or a lost scope does not confirm whether the operation ran. A stale `instanceId`
+yields `DAEMON_INSTANCE_CHANGED`; a daemon started without `--managed` yields
+`DAEMON_NOT_MANAGED`. The daemon checks its holds, records the shutdown, and flips to `stopping`
+in one step, so a client that authenticates after the decision is turned away with
+`DAEMON_UNAVAILABLE` and `details.reason: "stopping"`. The accepted response is HTTP 202 with
+`{ status: "stopping", instanceId }`. Errors use `{ error: { code, message, details } }`.
+
+Before closing authenticated local sockets, the daemon sends WebSocket close code 4003 with a
+JSON reason `{ instanceId, reason }`, where `reason` is `explicit`, `replacement`, or `idle`. An
+operator signal counts as `explicit`. Every connected local client receives it, not only the one
+that asked. The GM socket closes as before, so the bridge's terminal-stop and reconnect behaviour
+is unchanged. Alongside the close frame the daemon writes `daemon-shutdown.json` with the same
+instance id and reason into its configuration directory before it confirms the stop; when the
+record cannot be written, the stop is not accepted, and an operator signal in that state leaves
+the daemon running with the cause on its output; only a repeated signal forces an exit, which
+sends no close frame and leaves no record.
+
+A client stopping a daemon waits until the instance no longer answers and the address is free;
+the 202 alone is not a completed stop. Only a refused connection counts as a free address. A reset,
+a timeout, a rejected credential, or an answer without the control contract keeps the wait going,
+and every request and pause in that wait is bounded by the same deadline. If the address is still
+bound when the deadline passes, the client reports `DAEMON_STOP_TIMEOUT` without signalling the
+process; `details.lastInspection` carries the last answer it got, so a foreign listener and a
+hung instance are told apart. A lost response is resolved by reading `/daemon/info` again; a stop
+meant for one instance is never carried over to another, and a different instance answering at
+the address, whether after the lost response or after the target left, yields
+`DAEMON_INSTANCE_CHANGED` instead of a completed stop.
+
+A library client that lost its connection without a close frame passes the instance it knew to
+`ensureDaemon` as `recovery`. The daemon's own shutdown record for that instance yields
+`DAEMON_UNAVAILABLE` with `details.reason: "stopped"` and `details.daemonStop`; a record naming
+another instance yields `DAEMON_START_FAILED` with `details.reason: "ambiguous_shutdown_record"`,
+and an unreadable record `corrupt_shutdown_record`. None of the three starts a daemon.
 
 ## Bridge sessions
 
@@ -296,6 +357,15 @@ does not always mean that nothing ran.
 `UNSUPPORTED_PROTOCOL_VERSION` details contain `expectedVersion`, `actualVersion`, `handshake`,
 and `staleComponent`. The last field identifies the older component as `module`, `cli-daemon`,
 or `unknown` when the peer or version ordering cannot be established.
+
+Daemon lifecycle codes describe the local process rather than a command: `DAEMON_VERSION_MISMATCH`
+(a daemon of another release answers the address; `details.replacement` says whether it was
+replaced, refused, or could not be reached), `DAEMON_PORT_OCCUPIED` (something other than a daemon
+listens there), `DAEMON_NOT_MANAGED`, `DAEMON_BUSY`, `DAEMON_INSTANCE_CHANGED`,
+`DAEMON_START_FAILED` (start lock, shutdown record, or spawn problems, with `details.reason` and
+the log path where one exists), and
+`DAEMON_STOP_TIMEOUT`. A connection closed by a stopping daemon surfaces as `DAEMON_UNAVAILABLE`
+with `details.daemonStop` carrying the instance id and reason from the close frame.
 
 ## Approval flow
 

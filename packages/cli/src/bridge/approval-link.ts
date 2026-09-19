@@ -263,6 +263,20 @@ export class ApprovalIdempotencyLinks {
     return this.links.size;
   }
 
+  latestExpiresAt(): number | null {
+    let latest: number | null = null;
+    for (const link of this.links.values()) {
+      if (latest === null || link.expiresAt > latest) latest = link.expiresAt;
+    }
+    return latest;
+  }
+
+  pendingApprovalIds(): string[] {
+    return [...this.links.values()]
+      .filter((link) => link.kind === "link" && link.approvalId !== null && link.pendingResponse !== null)
+      .map((link) => link.approvalId as string);
+  }
+
   clear() {
     this.links.clear();
     this.keysByApprovalId.clear();

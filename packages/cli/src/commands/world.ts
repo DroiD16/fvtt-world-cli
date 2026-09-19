@@ -10,7 +10,25 @@ import { Option } from "commander";
 
 import { executeRemoteCommand } from "../exec.js";
 import { parseScopeList, parseSearchTypeList } from "../parse.js";
-import { type RegistrationContext, addPaginationOptions, paginationParams } from "./shared.js";
+import {
+  type PaginationOptions,
+  type RegistrationContext,
+  addPaginationOptions,
+  paginationParams,
+  bindProtocolCommand
+} from "./shared.js";
+
+interface AuditFilesOptions extends PaginationOptions {
+  scope?: string[];
+}
+
+interface SearchWorldOptions extends PaginationOptions {
+  query: string;
+  mode?: string;
+  types?: string[];
+  includeCompendia?: boolean;
+  source?: string;
+}
 
 export function registerWorld({ program, dependencies }: RegistrationContext) {
   const world = program.command("world").description("Foundry world-wide maintenance commands");
@@ -35,16 +53,13 @@ export function registerWorld({ program, dependencies }: RegistrationContext) {
     ].join("\n")
   );
   addPaginationOptions(
-    world
-      .command("audit-files")
-      .description("Report document references pointing at files missing from the data source")
-      .option(
-        "--scope <list>",
+    bindProtocolCommand(world.command("audit-files"), "world.audit-files").option(
+      "--scope <list>",
 
-        `Comma-separated subset to audit: ${AUDIT_FILE_SCOPES.join(",")} (default: all)`,
-        parseScopeList
-      )
-  ).action(async function auditFiles(options: { scope?: string[]; limit?: number; offset?: number }) {
+      `Comma-separated subset to audit: ${AUDIT_FILE_SCOPES.join(",")} (default: all)`,
+      parseScopeList
+    )
+  ).action(async function auditFiles(options: AuditFilesOptions) {
     await executeRemoteCommand({
       commandName: "world.audit-files",
       params: {
@@ -57,9 +72,7 @@ export function registerWorld({ program, dependencies }: RegistrationContext) {
   });
 
   addPaginationOptions(
-    world
-      .command("search")
-      .description("Search world (and optionally compendium) documents through the bridge index")
+    bindProtocolCommand(world.command("search"), "world.search")
       .requiredOption("--query <query>", "Search query (2-256 characters; terms are AND-combined)")
       .addOption(
         new Option(
@@ -83,15 +96,7 @@ export function registerWorld({ program, dependencies }: RegistrationContext) {
           'Return only one section: "world", or "pack" (which requires --include-compendia)'
         ).choices([...SEARCH_SOURCES])
       )
-  ).action(async function searchWorld(options: {
-    query: string;
-    mode?: string;
-    types?: string[];
-    includeCompendia?: boolean;
-    source?: string;
-    limit?: number;
-    offset?: number;
-  }) {
+  ).action(async function searchWorld(options: SearchWorldOptions) {
     await executeRemoteCommand({
       commandName: "world.search",
       params: {

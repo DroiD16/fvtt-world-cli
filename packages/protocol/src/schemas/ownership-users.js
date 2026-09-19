@@ -76,8 +76,8 @@ const userPermissionsSchema = {
 };
 
 export const userCommands = {
-  "user.list": cmd(nameFilteredListSchema),
-  "user.get": cmd(userIdSchema),
+  "user.list": cmd(nameFilteredListSchema, { description: "List the users of the world." }),
+  "user.get": cmd(userIdSchema, { description: "Read one user by id." }),
   "user.create": cmd(
     {
       type: "object",
@@ -89,7 +89,7 @@ export const userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a user account without a password.", mutation: true }
   ),
   "user.update": cmd(
     {
@@ -102,7 +102,7 @@ export const userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Edit a user's presentation fields other than the role.", mutation: true }
   ),
   "user.delete": cmd(
     {
@@ -114,7 +114,7 @@ export const userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a user account other than the bridge's own GM user.", mutation: true }
   ),
   "user.role.set": cmd(
     {
@@ -127,7 +127,7 @@ export const userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Set the role of a user other than the bridge's own GM user.", mutation: true }
   ),
   "user.permissions.set": cmd(
     {
@@ -140,6 +140,9 @@ export const userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Grant, revoke, or drop per-user permission overrides on top of the role defaults.",
+      mutation: true
+    }
   )
 };

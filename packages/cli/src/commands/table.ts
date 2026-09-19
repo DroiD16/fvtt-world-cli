@@ -15,14 +15,69 @@ import { executeRemoteCommand } from "../exec.js";
 import { parseIdList, parsePositiveInt, parseResultRange } from "../parse.js";
 import { addTableFieldOptions, addTableResultFieldOptions } from "./field-options.js";
 import {
+  type NameFilterOptions,
+  type PaginationOptions,
   type RegistrationContext,
   createSharedRegistrars,
   addIdempotencyKeyOption,
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
+
+interface TableScopeOptions {
+  tableId: string;
+}
+
+interface TableResultScopeOptions extends TableScopeOptions {
+  resultId: string;
+}
+
+interface ListTablesOptions extends NameFilterOptions, PaginationOptions {}
+
+interface GetManyTablesOptions {
+  ids: string[];
+}
+
+interface CreateTableOptions extends TableFieldOptions {
+  name: string;
+  resultsJson?: string;
+  dataJson?: string;
+}
+
+interface UpdateTableOptions extends TableFieldOptions, TableScopeOptions {
+  patchJson?: string;
+}
+
+interface CloneTableOptions extends TableFieldOptions, TableScopeOptions {
+  patchJson?: string;
+}
+
+interface DrawFromTableOptions extends TableScopeOptions {
+  count?: number;
+  rollMode?: string;
+  chat: boolean;
+  recursive: boolean;
+}
+
+interface ListTableResultsOptions extends NameFilterOptions, PaginationOptions {
+  tableId?: string;
+}
+
+interface CreateTableResultOptions extends TableResultFieldOptions, TableScopeOptions {
+  range: number[];
+  dataJson?: string;
+}
+
+interface UpdateTableResultOptions extends TableResultFieldOptions, TableResultScopeOptions {
+  patchJson?: string;
+}
+
+interface CloneTableResultOptions extends TableResultFieldOptions, TableResultScopeOptions {
+  patchJson?: string;
+}
 
 export function registerTable({ program, dependencies }: RegistrationContext) {
   const { registerOwnershipSet, registerCompendiumImport } = createSharedRegistrars(dependencies);
@@ -45,22 +100,19 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
     commandName: "table.ownership.set",
     noun: "table"
   });
-  addNameFilterOption(addPaginationOptions(table.command("list"))).action(async function listTables(options: {
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
-    await executeRemoteCommand({
-      commandName: "table.list",
-      params: { ...nameFilterParams(options), ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
-  table
-    .command("get")
+  addNameFilterOption(addPaginationOptions(bindProtocolCommand(table.command("list"), "table.list"))).action(
+    async function listTables(options: ListTablesOptions) {
+      await executeRemoteCommand({
+        commandName: "table.list",
+        params: { ...nameFilterParams(options), ...paginationParams(options) },
+        command: this,
+        dependencies
+      });
+    }
+  );
+  bindProtocolCommand(table.command("get"), "table.get")
     .requiredOption("--table-id <tableId>", "Roll table id")
-    .action(async function getTable(options: { tableId: string }) {
+    .action(async function getTable(options: TableScopeOptions) {
       await executeRemoteCommand({
         commandName: "table.get",
         params: { tableId: options.tableId },
@@ -68,10 +120,9 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  table
-    .command("get-many")
+  bindProtocolCommand(table.command("get-many"), "table.get-many")
     .requiredOption("--ids <list>", "Comma-separated roll table ids (atomic: all must exist)", parseIdList)
-    .action(async function getManyTables(options: { ids: string[] }) {
+    .action(async function getManyTables(options: GetManyTablesOptions) {
       await executeRemoteCommand({
         commandName: "table.get-many",
         params: { ids: options.ids },
@@ -80,7 +131,10 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
   addTableFieldOptions(
-    addIdempotencyKeyOption(table.command("create")).requiredOption("--name <name>", "Roll table name"),
+    addIdempotencyKeyOption(bindProtocolCommand(table.command("create"), "table.create")).requiredOption(
+      "--name <name>",
+      "Roll table name"
+    ),
     "create"
   )
     .option(
@@ -88,9 +142,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       'Inline results as a JSON array; each entry REQUIRES `range` ([low, high]), e.g. [{"name":"Sword","range":[1,3]}]'
     )
     .option("--data-json <json>", "Extra table fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createTableCommand(
-      options: TableFieldOptions & { name: string; resultsJson?: string; dataJson?: string }
-    ) {
+    .action(async function createTableCommand(options: CreateTableOptions) {
       await executeRemoteCommand({
         commandName: "table.create",
         params: createTableCreateParams(options),
@@ -99,16 +151,13 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
   addTableFieldOptions(
-    table
-      .command("update")
+    bindProtocolCommand(table.command("update"), "table.update")
       .requiredOption("--table-id <tableId>", "Roll table id")
       .option("--name <name>", "New table name"),
     "update"
   )
     .option("--patch-json <json>", "Extra table patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updateTableCommand(
-      options: TableFieldOptions & { tableId: string; patchJson?: string }
-    ) {
+    .action(async function updateTableCommand(options: UpdateTableOptions) {
       await executeRemoteCommand({
         commandName: "table.update",
         params: createTableUpdateParams(options),
@@ -117,15 +166,13 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
   addTableFieldOptions(
-    addIdempotencyKeyOption(table.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(table.command("clone"), "table.clone"))
       .requiredOption("--table-id <tableId>", "Source roll table id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
   )
     .option("--patch-json <json>", "Override fields for the clone as a JSON object (merged last)")
-    .action(async function cloneTableCommand(
-      options: TableFieldOptions & { tableId: string; patchJson?: string }
-    ) {
+    .action(async function cloneTableCommand(options: CloneTableOptions) {
       await executeRemoteCommand({
         commandName: "table.clone",
         params: createTableCloneParams(options),
@@ -133,10 +180,9 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  table
-    .command("delete")
+  bindProtocolCommand(table.command("delete"), "table.delete")
     .requiredOption("--table-id <tableId>", "Roll table id")
-    .action(async function deleteTable(options: { tableId: string }) {
+    .action(async function deleteTable(options: TableScopeOptions) {
       await executeRemoteCommand({
         commandName: "table.delete",
         params: { tableId: options.tableId },
@@ -145,9 +191,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  table
-    .command("draw")
-    .description("Draw one or more results from a roll table (Foundry's own RollTable#draw)")
+  bindProtocolCommand(table.command("draw"), "table.draw")
     .requiredOption("--table-id <tableId>", "Roll table id")
     .requiredOption(
       "--idempotency-key <key>",
@@ -167,13 +211,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
     )
     .option("--no-chat", "Do not post Foundry's draw message to chat")
     .option("--no-recursive", "Do not roll into nested roll-table results")
-    .action(async function drawFromTableCommand(options: {
-      tableId: string;
-      count?: number;
-      rollMode?: string;
-      chat: boolean;
-      recursive: boolean;
-    }) {
+    .action(async function drawFromTableCommand(options: DrawFromTableOptions) {
       await executeRemoteCommand({
         commandName: "table.draw",
         params: {
@@ -189,10 +227,9 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  addIdempotencyKeyOption(table.command("reset"))
-    .description("Clear the `drawn` flag on every result of a roll table")
+  addIdempotencyKeyOption(bindProtocolCommand(table.command("reset"), "table.reset"))
     .requiredOption("--table-id <tableId>", "Roll table id")
-    .action(async function resetTableCommand(options: { tableId: string }) {
+    .action(async function resetTableCommand(options: TableScopeOptions) {
       await executeRemoteCommand({
         commandName: "table.reset",
         params: { tableId: options.tableId },
@@ -205,17 +242,11 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
   tableResult.addHelpText("after", `\nResult key (--json): ${TABLE_RESULT_KEY_HELP}.`);
   addNameFilterOption(
     addPaginationOptions(
-      tableResult
-        .command("list")
+      bindProtocolCommand(tableResult.command("list"), "table.result.list")
         // --table-id is OPTIONAL: omit it to list rows across ALL roll tables.
         .option("--table-id <tableId>", "Roll table id (omit to list across all roll tables)")
     )
-  ).action(async function listTableResults(options: {
-    tableId?: string;
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
+  ).action(async function listTableResults(options: ListTableResultsOptions) {
     await executeRemoteCommand({
       commandName: "table.result.list",
       params: {
@@ -227,11 +258,10 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  tableResult
-    .command("get")
+  bindProtocolCommand(tableResult.command("get"), "table.result.get")
     .requiredOption("--table-id <tableId>", "Roll table id")
     .requiredOption("--result-id <resultId>", "Result (row) id")
-    .action(async function getTableResult(options: { tableId: string; resultId: string }) {
+    .action(async function getTableResult(options: TableResultScopeOptions) {
       await executeRemoteCommand({
         commandName: "table.result.get",
         params: { tableId: options.tableId, resultId: options.resultId },
@@ -240,7 +270,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
   addTableResultFieldOptions(
-    addIdempotencyKeyOption(tableResult.command("create"))
+    addIdempotencyKeyOption(bindProtocolCommand(tableResult.command("create"), "table.result.create"))
       .requiredOption("--table-id <tableId>", "Roll table id")
       .requiredOption(
         "--range <low,high>",
@@ -250,9 +280,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
     "create"
   )
     .option("--data-json <json>", "Extra row fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createTableResultCommand(
-      options: TableResultFieldOptions & { tableId: string; range: number[]; dataJson?: string }
-    ) {
+    .action(async function createTableResultCommand(options: CreateTableResultOptions) {
       await executeRemoteCommand({
         commandName: "table.result.create",
         params: createTableResultCreateParams(options),
@@ -261,8 +289,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
   addTableResultFieldOptions(
-    tableResult
-      .command("update")
+    bindProtocolCommand(tableResult.command("update"), "table.result.update")
       .requiredOption("--table-id <tableId>", "Roll table id")
       .requiredOption("--result-id <resultId>", "Result (row) id")
       .addOption(
@@ -273,9 +300,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
     "update"
   )
     .option("--patch-json <json>", "Extra row patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updateTableResultCommand(
-      options: TableResultFieldOptions & { tableId: string; resultId: string; patchJson?: string }
-    ) {
+    .action(async function updateTableResultCommand(options: UpdateTableResultOptions) {
       await executeRemoteCommand({
         commandName: "table.result.update",
         params: createTableResultUpdateParams(options),
@@ -284,7 +309,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
   addTableResultFieldOptions(
-    addIdempotencyKeyOption(tableResult.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(tableResult.command("clone"), "table.result.clone"))
       .requiredOption("--table-id <tableId>", "Roll table id")
       .requiredOption("--result-id <resultId>", "Source result (row) id")
       .addOption(
@@ -295,9 +320,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
     "clone"
   )
     .option("--patch-json <json>", "Override fields for the clone as a JSON object (merged last)")
-    .action(async function cloneTableResultCommand(
-      options: TableResultFieldOptions & { tableId: string; resultId: string; patchJson?: string }
-    ) {
+    .action(async function cloneTableResultCommand(options: CloneTableResultOptions) {
       await executeRemoteCommand({
         commandName: "table.result.clone",
         params: createTableResultCloneParams(options),
@@ -305,11 +328,10 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  tableResult
-    .command("delete")
+  bindProtocolCommand(tableResult.command("delete"), "table.result.delete")
     .requiredOption("--table-id <tableId>", "Roll table id")
     .requiredOption("--result-id <resultId>", "Result (row) id")
-    .action(async function deleteTableResult(options: { tableId: string; resultId: string }) {
+    .action(async function deleteTableResult(options: TableResultScopeOptions) {
       await executeRemoteCommand({
         commandName: "table.result.delete",
         params: { tableId: options.tableId, resultId: options.resultId },

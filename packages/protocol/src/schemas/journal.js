@@ -193,14 +193,19 @@ const journalClonePatchSchema = {
 };
 
 export const journalCommands = {
-  "journal.list": cmd(nameFilteredListSchema),
-  "journal.get": cmd(journalIdSchema),
-  "journal.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty },
-    additionalProperties: false
+  "journal.list": cmd(nameFilteredListSchema, {
+    description: "List the journal entries with optional name filter and pagination."
   }),
+  "journal.get": cmd(journalIdSchema, { description: "Read one journal entry with its pages." }),
+  "journal.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty },
+      additionalProperties: false
+    },
+    { description: "Read several journal entries by id in one request." }
+  ),
   "journal.create": cmd(
     {
       type: "object",
@@ -212,7 +217,7 @@ export const journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a journal entry with its pages.", mutation: true }
   ),
   "journal.update": cmd(
     {
@@ -225,7 +230,7 @@ export const journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch a journal entry and its pages.", mutation: true }
   ),
   "journal.delete": cmd(
     {
@@ -237,7 +242,7 @@ export const journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a journal entry.", mutation: true }
   ),
   "journal.clone": cmd(
     {
@@ -251,44 +256,57 @@ export const journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a journal entry, optionally with field overrides.", mutation: true }
   ),
   "journal.import-from-compendium": cmd(compendiumImportSchema(journalDocumentPatchSchema), {
+    description: "Import a journal entry from a compendium pack into the world.",
     mutation: true
   }),
-  "journal.show": cmd({
-    type: "object",
-    required: ["journalId"],
-    properties: {
-      journalId: { type: "string", minLength: 1 },
-      force: { type: "boolean" },
-      ...userIdsProperty
+  "journal.show": cmd(
+    {
+      type: "object",
+      required: ["journalId"],
+      properties: {
+        journalId: { type: "string", minLength: 1 },
+        force: { type: "boolean" },
+        ...userIdsProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    {
+      description: "Open a journal entry or one of its pages in the browsers of connected users.",
+      sideEffect: true
+    }
+  ),
   "journal.ownership.set": cmd(
     ownershipSetSchema("journalId", {
       levelSchema: journalOwnershipLevelSchema,
       extraProperties: { pageId: { type: "string", minLength: 1 } }
     }),
-    { mutation: true }
+    { description: "Set the ownership levels of a journal entry or one of its pages.", mutation: true }
   ),
   ...batchWriteCommands("journal", {
+    noun: "journal entry",
     scopeProperties: emptyScopeProperties,
     patchSchema: journalDocumentPatchSchema,
     verbs: ["update-many", "delete-many"]
   }),
-  "journal.category.list": cmd({
-    type: "object",
-    required: ["journalId"],
-    properties: {
-      journalId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "journal.category.list": cmd(
+    {
+      type: "object",
+      required: ["journalId"],
+      properties: {
+        journalId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
+    { description: "List the page categories of a journal entry." }
+  ),
+  "journal.category.get": cmd(journalCategoryIdSchema, {
+    description: "Read one page category of a journal entry."
   }),
-  "journal.category.get": cmd(journalCategoryIdSchema),
   "journal.category.create": cmd(
     {
       type: "object",
@@ -301,7 +319,7 @@ export const journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a page category in a journal entry.", mutation: true }
   ),
   "journal.category.update": cmd(
     {
@@ -315,7 +333,7 @@ export const journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch a page category of a journal entry.", mutation: true }
   ),
   "journal.category.delete": cmd(
     {
@@ -328,6 +346,6 @@ export const journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a page category of a journal entry.", mutation: true }
   )
 };

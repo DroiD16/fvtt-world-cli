@@ -14,9 +14,11 @@ import {
   APPROVAL_EMPTY_POLL_DELAY_MS,
   APPROVAL_RETRY_MARGIN_MS,
   awaitApprovalOutcome,
+  createApprovalWait,
   type ApprovalSendRequest,
   type ApprovalSignalScope
 } from "../src/approval-wait.js";
+import { AWAIT_FLOOR_MARGIN_MS } from "../src/park-polling.js";
 import { DaemonTransportError, type CommandResponseEnvelope } from "../src/transport-util.js";
 
 const APPROVAL_ID = "AAAAAAAAAAAAAAAAAAAAAA";
@@ -386,6 +388,50 @@ describe("approval wait", () => {
     expect(reconnects).toBe(1);
   });
 
+  it("aborts a reconnect that is still in progress when the wait is interrupted", async () => {
+    const harness = createHarness([new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, "closed")]);
+    const controller = new AbortController();
+    let reconnectSignal: AbortSignal | null = null;
+    const wait = createApprovalWait({
+      pendingResponse: pendingEnvelope(),
+      ...harness.options,
+      reconnect: (signal) =>
+        new Promise<void>((resolve) => {
+          reconnectSignal = signal;
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        })
+    });
+
+    const polling = wait!.poll({ signal: controller.signal });
+    while (reconnectSignal === null) await new Promise((resolve) => setImmediate(resolve));
+    controller.abort();
+
+    expect(await polling).toMatchObject({ kind: "pending", reason: "aborted" });
+    expect((reconnectSignal as AbortSignal).aborted).toBe(true);
+  });
+
+  it("cancels the backoff sleep when the wait is interrupted during it", async () => {
+    const harness = createHarness([new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, "closed")]);
+    const controller = new AbortController();
+    const sleepSignals: AbortSignal[] = [];
+    const wait = createApprovalWait({
+      pendingResponse: pendingEnvelope(),
+      ...harness.options,
+      sleep: (_ms, signal) =>
+        new Promise<void>((resolve) => {
+          sleepSignals.push(signal as AbortSignal);
+          signal?.addEventListener("abort", () => resolve(), { once: true });
+        })
+    });
+
+    const polling = wait!.poll({ signal: controller.signal });
+    while (sleepSignals.length === 0) await new Promise((resolve) => setImmediate(resolve));
+    controller.abort();
+
+    expect(await polling).toMatchObject({ kind: "pending", reason: "aborted" });
+    expect(sleepSignals[0].aborted).toBe(true);
+  });
+
   it("keeps the connection a daemon-reported failure did not break", async () => {
     const harness = createHarness([
       transportEnvelope(ERROR_CODES.BRIDGE_TIMEOUT),
@@ -677,5 +723,118 @@ describe("approval wait", () => {
 
     expect(envelope.protocolVersion).toBe(PROTOCOL_VERSION);
     expect(envelope.type).toBe(MESSAGE_TYPES.COMMAND_RESPONSE);
+  });
+});
+
+describe("approval wait core", () => {
+  it("returns null for a response that is not a readable pending approval", () => {
+    const harness = createHarness([]);
+    expect(createApprovalWait({ pendingResponse: deliveredSuccess(), ...harness.options })).toBeNull();
+    expect(
+      createApprovalWait({ pendingResponse: pendingEnvelope({ approvalId: "short" }), ...harness.options })
+    ).toBeNull();
+  });
+
+  it("exposes the pending approval it will poll", () => {
+    const harness = createHarness([]);
+    const wait = createApprovalWait({ pendingResponse: pendingEnvelope(), ...harness.options });
+    expect(wait?.pending).toEqual({ approvalId: APPROVAL_ID, expiresAt: EXPIRES_AT, command: COMMAND });
+  });
+
+  it("settles through the same outcomes as the CLI wait", async () => {
+    const harness = createHarness([awaitPending(), awaitResolved("approved", deliveredSuccess())]);
+    const wait = createApprovalWait({ pendingResponse: pendingEnvelope(), ...harness.options });
+
+    const result = await wait!.poll();
+
+    expect(result).toEqual({ kind: "settled", envelope: deliveredSuccess() });
+    expect(harness.sleeps).toEqual([APPROVAL_EMPTY_POLL_DELAY_MS]);
+  });
+
+  it("stops at an absolute deadline and reports the wait as still pending", async () => {
+    const harness = createHarness([awaitPending(), awaitPending()]);
+    harness.advanceTo(1_000);
+    const wait = createApprovalWait({
+      pendingResponse: pendingEnvelope(),
+      ...harness.options,
+      sleep: async (ms: number) => {
+        harness.sleeps.push(ms);
+        harness.advanceTo(1_000 + 3_000);
+      }
+    });
+
+    const result = await wait!.poll({ deadlineAt: 1_000 + 3_000 });
+
+    expect(result).toEqual({
+      kind: "pending",
+      pending: { approvalId: APPROVAL_ID, expiresAt: EXPIRES_AT, command: COMMAND },
+      reason: "deadline"
+    });
+    expect(harness.calls).toHaveLength(1);
+    expect(harness.calls[0].params).toEqual({ approvalId: APPROVAL_ID, waitMs: 0 });
+    expect(harness.calls[0].timeoutMs).toBe(3_000);
+  });
+
+  it("keeps a far deadline from shortening the protocol park", async () => {
+    const harness = createHarness([awaitResolved("denied")]);
+    const wait = createApprovalWait({ pendingResponse: pendingEnvelope(), ...harness.options });
+
+    await wait!.poll({ deadlineAt: 10 * 60 * 1_000 });
+
+    expect(harness.calls[0].params).toEqual({ approvalId: APPROVAL_ID, waitMs: APPROVAL_AWAIT_PARK_CAP_MS });
+    expect(harness.calls[0].timeoutMs).toBe(APPROVAL_AWAIT_CLIENT_TIMEOUT_FLOOR_MS);
+  });
+
+  it("returns pending without polling once the deadline has already passed", async () => {
+    const harness = createHarness([]);
+    harness.advanceTo(5_000);
+    const wait = createApprovalWait({ pendingResponse: pendingEnvelope(), ...harness.options });
+
+    const result = await wait!.poll({ deadlineAt: 5_000 });
+
+    expect(result.kind).toBe("pending");
+    expect(harness.calls).toHaveLength(0);
+  });
+
+  it("aborts the in-flight park when the caller's signal fires and reports the wait as pending", async () => {
+    const controller = new AbortController();
+    const abortStates: boolean[] = [];
+    const harness = createHarness([(): Promise<CommandResponseEnvelope> => new Promise(() => {})]);
+    const send = async (request: ApprovalSendRequest) => {
+      request.signal?.addEventListener("abort", () => abortStates.push(true));
+      const hung = harness.options.send(request);
+      return await Promise.race([
+        hung,
+        new Promise<CommandResponseEnvelope>((_resolve, reject) => {
+          request.signal?.addEventListener("abort", () =>
+            reject(new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, "aborted"))
+          );
+        })
+      ]);
+    };
+    const wait = createApprovalWait({ pendingResponse: pendingEnvelope(), ...harness.options, send });
+
+    const pending = wait!.poll({ signal: controller.signal });
+    await Promise.resolve();
+    controller.abort();
+    const result = await pending;
+
+    expect(abortStates).toEqual([true]);
+    expect(result).toMatchObject({ kind: "pending", reason: "aborted" });
+  });
+
+  it("cancels independently of a running poll", async () => {
+    const harness = createHarness([
+      createCommandResponse({ id: "cancel", result: { approvalId: APPROVAL_ID, status: "cancelled" } })
+    ]);
+    const wait = createApprovalWait({ pendingResponse: pendingEnvelope(), ...harness.options });
+
+    const envelope = await wait!.cancel();
+
+    expect(envelope.error?.code).toBe(ERROR_CODES.APPROVAL_CANCELLED);
+    expect(harness.calls[0]).toMatchObject({
+      command: "approval.cancel",
+      params: { approvalId: APPROVAL_ID }
+    });
   });
 });

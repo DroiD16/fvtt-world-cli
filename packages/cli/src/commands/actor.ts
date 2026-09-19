@@ -25,15 +25,132 @@ import {
   addReservedIncludeOption
 } from "./field-options.js";
 import {
+  type NameFilterOptions,
+  type PaginationOptions,
   type RegistrationContext,
   createSharedRegistrars,
   addIdempotencyKeyOption,
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
 import { write } from "../deps.js";
+
+interface ActorScopeOptions {
+  actorId: string;
+}
+
+interface ActorItemScopeOptions extends ActorScopeOptions {
+  itemId: string;
+}
+
+interface ActorEffectScopeOptions extends ActorScopeOptions {
+  effectId: string;
+}
+
+interface ActorItemEffectScopeOptions extends ActorItemScopeOptions {
+  effectId: string;
+}
+
+interface ActorItemFieldOptions {
+  img?: string;
+  sort?: number;
+  systemJson?: string;
+}
+
+interface ListActorsOptions extends NameFilterOptions, PaginationOptions {}
+
+interface GetActorOptions extends ActorScopeOptions {
+  include?: string[];
+}
+
+interface GetManyActorsOptions {
+  ids: string[];
+  include?: string[];
+}
+
+interface CreateActorOptions extends ActorFieldOptions {
+  name: string;
+  type: string;
+  dataJson?: string;
+  include?: string[];
+}
+
+interface UpdateActorOptions extends ActorFieldOptions, ActorScopeOptions {
+  patchJson?: string;
+  include?: string[];
+}
+
+interface CloneActorOptions extends ActorFieldOptions, ActorScopeOptions {}
+
+interface DeleteActorOptions extends ActorScopeOptions {
+  force?: boolean;
+}
+
+interface ImportActorFromCompendiumOptions {
+  pack: string;
+  entryId: string;
+  folder?: string;
+  clearFolder?: boolean;
+  name?: string;
+  img?: string;
+  tokenImg?: string;
+  sort?: number;
+  patchJson?: string;
+}
+
+interface ListActorItemsOptions extends ActorScopeOptions, NameFilterOptions, PaginationOptions {
+  include?: string[];
+}
+
+interface CreateActorItemOptions extends ActorScopeOptions, ActorItemFieldOptions {
+  name: string;
+  type: string;
+  dataJson?: string;
+  include?: string[];
+}
+
+interface UpdateActorItemOptions extends ActorItemScopeOptions, ActorItemFieldOptions {
+  name?: string;
+  patchJson?: string;
+  include?: string[];
+}
+
+interface GetActorItemOptions extends ActorItemScopeOptions {
+  include?: string[];
+}
+
+interface CloneActorItemOptions extends ActorItemScopeOptions, ActorItemFieldOptions {
+  name?: string;
+}
+
+interface ImportActorItemFromCompendiumOptions extends ActorScopeOptions, ActorItemFieldOptions {
+  pack: string;
+  entryId: string;
+  name?: string;
+  patchJson?: string;
+  include?: string[];
+}
+
+interface ListActorEffectsOptions extends ActorScopeOptions, NameFilterOptions, PaginationOptions {}
+
+interface ListAppliedActorEffectsOptions extends ActorScopeOptions, PaginationOptions {}
+
+interface CreateActorEffectOptions extends EffectFieldOptions, ActorScopeOptions {}
+
+interface UpdateActorEffectOptions extends EffectFieldOptions, ActorEffectScopeOptions {}
+
+interface CloneActorEffectOptions extends EffectFieldOptions, ActorEffectScopeOptions {}
+
+interface ListActorItemEffectsOptions extends ActorItemScopeOptions, NameFilterOptions, PaginationOptions {}
+
+interface CreateActorItemEffectOptions extends EffectFieldOptions, ActorItemScopeOptions {}
+
+interface UpdateActorItemEffectOptions extends EffectFieldOptions, ActorItemEffectScopeOptions {}
+
+interface CloneActorItemEffectOptions extends EffectFieldOptions, ActorItemEffectScopeOptions {}
 
 export function registerActor({ program, dependencies }: RegistrationContext) {
   const { registerOwnershipSet, registerBatchWriteCommands } = createSharedRegistrars(dependencies);
@@ -56,36 +173,36 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     commandName: "actor.ownership.set",
     noun: "actor"
   });
-  addNameFilterOption(addPaginationOptions(actor.command("list"))).action(async function listActors(options: {
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
-    await executeRemoteCommand({
-      commandName: "actor.list",
-      params: { ...nameFilterParams(options), ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
-  addActorIncludeOption(actor.command("get").requiredOption("--actor-id <actorId>", "Actor id")).action(
-    async function getActor(options: { actorId: string; include?: string[] }) {
+  addNameFilterOption(addPaginationOptions(bindProtocolCommand(actor.command("list"), "actor.list"))).action(
+    async function listActors(options: ListActorsOptions) {
       await executeRemoteCommand({
-        commandName: "actor.get",
-        params: {
-          actorId: options.actorId,
-          ...(options.include ? { include: options.include } : {})
-        },
+        commandName: "actor.list",
+        params: { ...nameFilterParams(options), ...paginationParams(options) },
         command: this,
         dependencies
       });
     }
   );
   addActorIncludeOption(
-    actor
-      .command("get-many")
-      .requiredOption("--ids <list>", "Comma-separated actor ids (atomic: all must exist)", parseIdList)
-  ).action(async function getManyActors(options: { ids: string[]; include?: string[] }) {
+    bindProtocolCommand(actor.command("get"), "actor.get").requiredOption("--actor-id <actorId>", "Actor id")
+  ).action(async function getActor(options: GetActorOptions) {
+    await executeRemoteCommand({
+      commandName: "actor.get",
+      params: {
+        actorId: options.actorId,
+        ...(options.include ? { include: options.include } : {})
+      },
+      command: this,
+      dependencies
+    });
+  });
+  addActorIncludeOption(
+    bindProtocolCommand(actor.command("get-many"), "actor.get-many").requiredOption(
+      "--ids <list>",
+      "Comma-separated actor ids (atomic: all must exist)",
+      parseIdList
+    )
+  ).action(async function getManyActors(options: GetManyActorsOptions) {
     await executeRemoteCommand({
       commandName: "actor.get-many",
       params: {
@@ -98,7 +215,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
   });
   addReservedIncludeOption(
     addActorFieldOptions(
-      addIdempotencyKeyOption(actor.command("create"))
+      addIdempotencyKeyOption(bindProtocolCommand(actor.command("create"), "actor.create"))
         .requiredOption("--name <name>", "Actor name")
         .requiredOption("--type <type>", "Actor type (e.g. character, npc)"),
       "create"
@@ -107,9 +224,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       "Extra actor fields (e.g. flags, prototypeToken) as a JSON object (merged last)"
     ),
     "in the result"
-  ).action(async function createActorCommand(
-    options: ActorFieldOptions & { name: string; type: string; dataJson?: string; include?: string[] }
-  ) {
+  ).action(async function createActorCommand(options: CreateActorOptions) {
     await executeRemoteCommand({
       commandName: "actor.create",
       params: createActorCreateParams(options),
@@ -119,8 +234,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
   });
   addReservedIncludeOption(
     addActorFieldOptions(
-      actor
-        .command("update")
+      bindProtocolCommand(actor.command("update"), "actor.update")
         .requiredOption("--actor-id <actorId>", "Actor id")
         .option("--name <name>", "New actor name"),
       "update"
@@ -129,9 +243,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       "Extra actor patch fields (e.g. flags, prototypeToken) as a JSON object (merged last)"
     ),
     "in the result"
-  ).action(async function updateActorCommand(
-    options: ActorFieldOptions & { actorId: string; patchJson?: string; include?: string[] }
-  ) {
+  ).action(async function updateActorCommand(options: UpdateActorOptions) {
     await executeRemoteCommand({
       commandName: "actor.update",
       params: createActorUpdateParams(options),
@@ -140,11 +252,11 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     });
   });
   addActorFieldOptions(
-    addIdempotencyKeyOption(actor.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(actor.command("clone"), "actor.clone"))
       .requiredOption("--actor-id <actorId>", "Source actor id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
-  ).action(async function cloneActorCommand(options: ActorFieldOptions & { actorId: string }) {
+  ).action(async function cloneActorCommand(options: CloneActorOptions) {
     await executeRemoteCommand({
       commandName: "actor.clone",
       params: createActorCloneParams(options),
@@ -152,11 +264,10 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  actor
-    .command("delete")
+  bindProtocolCommand(actor.command("delete"), "actor.delete")
     .requiredOption("--actor-id <actorId>", "Actor id")
     .option("--force", "Allow deleting an actor referenced by tokens")
-    .action(async function deleteActorCommand(options: { actorId: string; force?: boolean }) {
+    .action(async function deleteActorCommand(options: DeleteActorOptions) {
       await executeRemoteCommand({
         commandName: "actor.delete",
         params: { actorId: options.actorId, ...(options.force ? { force: true } : {}) },
@@ -164,7 +275,9 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(actor.command("import-from-compendium"))
+  addIdempotencyKeyOption(
+    bindProtocolCommand(actor.command("import-from-compendium"), "actor.import-from-compendium")
+  )
     .requiredOption("--pack <pack>", "Compendium pack id (e.g. dnd5e.monsters)")
     .requiredOption("--entry-id <entryId>", "Compendium entry id")
     .option("--folder <folder>", "Destination folder id")
@@ -174,17 +287,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     .option("--token-img <tokenImg>", "Prototype token texture override (the placed token's image)")
     .addOption(new Option("--sort <sort>", "Sort override").argParser(parseNumber))
     .option("--patch-json <json>", "Extra override fields as a JSON object (merged into updateData)")
-    .action(async function importActorFromCompendium(options: {
-      pack: string;
-      entryId: string;
-      folder?: string;
-      clearFolder?: boolean;
-      name?: string;
-      img?: string;
-      tokenImg?: string;
-      sort?: number;
-      patchJson?: string;
-    }) {
+    .action(async function importActorFromCompendium(options: ImportActorFromCompendiumOptions) {
       await executeRemoteCommand({
         commandName: "actor.import-from-compendium",
         params: createActorImportParams(options),
@@ -195,18 +298,17 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
 
   const actorItem = actor.command("item").description("Foundry actor embedded item commands");
   addNameFilterOption(
-    addPaginationOptions(actorItem.command("list").requiredOption("--actor-id <actorId>", "Actor id")).option(
+    addPaginationOptions(
+      bindProtocolCommand(actorItem.command("list"), "actor.item.list").requiredOption(
+        "--actor-id <actorId>",
+        "Actor id"
+      )
+    ).option(
       "--include <fields>",
       "Comma-separated extra fields to include per row (allowed: flags, effects)",
       parseIncludeFields
     )
-  ).action(async function listActorItems(options: {
-    actorId: string;
-    name?: string;
-    limit?: number;
-    offset?: number;
-    include?: string[];
-  }) {
+  ).action(async function listActorItems(options: ListActorItemsOptions) {
     await executeRemoteCommand({
       commandName: "actor.item.list",
       params: {
@@ -221,23 +323,14 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
   });
   addReservedIncludeOption(
     addEmbeddedItemFieldOptions(
-      addIdempotencyKeyOption(actorItem.command("create"))
+      addIdempotencyKeyOption(bindProtocolCommand(actorItem.command("create"), "actor.item.create"))
         .requiredOption("--actor-id <actorId>", "Actor id")
         .requiredOption("--name <name>", "Item name")
         .requiredOption("--type <type>", "Item type"),
       "create"
     ).option("--data-json <json>", "Extra item fields (e.g. flags, effects) as a JSON object (merged last)"),
     "in the result"
-  ).action(async function createActorItem(options: {
-    actorId: string;
-    name: string;
-    type: string;
-    img?: string;
-    sort?: number;
-    systemJson?: string;
-    dataJson?: string;
-    include?: string[];
-  }) {
+  ).action(async function createActorItem(options: CreateActorItemOptions) {
     await executeRemoteCommand({
       commandName: "actor.item.create",
       params: createActorItemCreateParams(options),
@@ -247,24 +340,14 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
   });
   addReservedIncludeOption(
     addEmbeddedItemFieldOptions(
-      actorItem
-        .command("update")
+      bindProtocolCommand(actorItem.command("update"), "actor.item.update")
         .requiredOption("--actor-id <actorId>", "Actor id")
         .requiredOption("--item-id <itemId>", "Item id")
         .option("--name <name>", "New item name"),
       "update"
     ).option("--patch-json <json>", "Extra item patch fields (e.g. flags) as a JSON object (merged last)"),
     "in the result"
-  ).action(async function updateActorItem(options: {
-    actorId: string;
-    itemId: string;
-    name?: string;
-    img?: string;
-    sort?: number;
-    systemJson?: string;
-    patchJson?: string;
-    include?: string[];
-  }) {
+  ).action(async function updateActorItem(options: UpdateActorItemOptions) {
     await executeRemoteCommand({
       commandName: "actor.item.update",
       params: createActorItemUpdateParams(options),
@@ -273,12 +356,11 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     });
   });
   addReservedIncludeOption(
-    actorItem
-      .command("get")
+    bindProtocolCommand(actorItem.command("get"), "actor.item.get")
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--item-id <itemId>", "Item id"),
     "on this command"
-  ).action(async function getActorItem(options: { actorId: string; itemId: string; include?: string[] }) {
+  ).action(async function getActorItem(options: GetActorItemOptions) {
     await executeRemoteCommand({
       commandName: "actor.item.get",
       params: {
@@ -291,19 +373,12 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     });
   });
   addEmbeddedItemFieldOptions(
-    addIdempotencyKeyOption(actorItem.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(actorItem.command("clone"), "actor.item.clone"))
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--item-id <itemId>", "Source item id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
-  ).action(async function cloneActorItem(options: {
-    actorId: string;
-    itemId: string;
-    name?: string;
-    img?: string;
-    sort?: number;
-    systemJson?: string;
-  }) {
+  ).action(async function cloneActorItem(options: CloneActorItemOptions) {
     await executeRemoteCommand({
       commandName: "actor.item.clone",
       params: createActorItemCloneParams(options),
@@ -312,7 +387,9 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     });
   });
   addReservedIncludeOption(
-    addIdempotencyKeyOption(actorItem.command("import-from-compendium"))
+    addIdempotencyKeyOption(
+      bindProtocolCommand(actorItem.command("import-from-compendium"), "actor.item.import-from-compendium")
+    )
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--pack <pack>", "Compendium pack id (e.g. dnd5e.items)")
       .requiredOption("--entry-id <entryId>", "Compendium entry id")
@@ -322,17 +399,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       .option("--system-json <json>", "Item system override as JSON object")
       .option("--patch-json <json>", "Extra override fields as a JSON object (merged last)"),
     "in the result"
-  ).action(async function importActorItemFromCompendium(options: {
-    actorId: string;
-    pack: string;
-    entryId: string;
-    name?: string;
-    img?: string;
-    sort?: number;
-    systemJson?: string;
-    patchJson?: string;
-    include?: string[];
-  }) {
+  ).action(async function importActorItemFromCompendium(options: ImportActorItemFromCompendiumOptions) {
     await executeRemoteCommand({
       commandName: "actor.item.import-from-compendium",
       params: createActorItemImportParams(options),
@@ -340,11 +407,10 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  actorItem
-    .command("delete")
+  bindProtocolCommand(actorItem.command("delete"), "actor.item.delete")
     .requiredOption("--actor-id <actorId>", "Actor id")
     .requiredOption("--item-id <itemId>", "Item id")
-    .action(async function deleteActorItem(options: { actorId: string; itemId: string }) {
+    .action(async function deleteActorItem(options: ActorItemScopeOptions) {
       await executeRemoteCommand({
         commandName: "actor.item.delete",
         params: { actorId: options.actorId, itemId: options.itemId },
@@ -357,13 +423,13 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
 
   registerBatchWriteCommands(actorEffect, { prefix: "actor.effect", noun: "effect", scope: "actor" });
   addNameFilterOption(
-    addPaginationOptions(actorEffect.command("list").requiredOption("--actor-id <actorId>", "Actor id"))
-  ).action(async function listActorEffects(options: {
-    actorId: string;
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
+    addPaginationOptions(
+      bindProtocolCommand(actorEffect.command("list"), "actor.effect.list").requiredOption(
+        "--actor-id <actorId>",
+        "Actor id"
+      )
+    )
+  ).action(async function listActorEffects(options: ListActorEffectsOptions) {
     await executeRemoteCommand({
       commandName: "actor.effect.list",
       params: { actorId: options.actorId, ...nameFilterParams(options), ...paginationParams(options) },
@@ -372,12 +438,11 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     });
   });
   addPaginationOptions(
-    actorEffect.command("applied").requiredOption("--actor-id <actorId>", "Actor id")
-  ).action(async function listAppliedActorEffects(options: {
-    actorId: string;
-    limit?: number;
-    offset?: number;
-  }) {
+    bindProtocolCommand(actorEffect.command("applied"), "actor.effect.applied").requiredOption(
+      "--actor-id <actorId>",
+      "Actor id"
+    )
+  ).action(async function listAppliedActorEffects(options: ListAppliedActorEffectsOptions) {
     await executeRemoteCommand({
       commandName: "actor.effect.applied",
       params: { actorId: options.actorId, ...paginationParams(options) },
@@ -385,11 +450,10 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  actorEffect
-    .command("get")
+  bindProtocolCommand(actorEffect.command("get"), "actor.effect.get")
     .requiredOption("--actor-id <actorId>", "Actor id")
     .requiredOption("--effect-id <effectId>", "Effect id")
-    .action(async function getActorEffect(options: { actorId: string; effectId: string }) {
+    .action(async function getActorEffect(options: ActorEffectScopeOptions) {
       await executeRemoteCommand({
         commandName: "actor.effect.get",
         params: { actorId: options.actorId, effectId: options.effectId },
@@ -398,12 +462,14 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    addIdempotencyKeyOption(actorEffect.command("create")).requiredOption("--actor-id <actorId>", "Actor id"),
+    addIdempotencyKeyOption(
+      bindProtocolCommand(actorEffect.command("create"), "actor.effect.create")
+    ).requiredOption("--actor-id <actorId>", "Actor id"),
     "create",
     " (item parents only)"
   )
     .option("--data-json <json>", "Effect payload as JSON object (merged last, overrides typed flags)")
-    .action(async function createActorEffect(options: EffectFieldOptions & { actorId: string }) {
+    .action(async function createActorEffect(options: CreateActorEffectOptions) {
       await executeRemoteCommand({
         commandName: "actor.effect.create",
         params: { actorId: options.actorId, ...createEffectCreateParams(options) },
@@ -412,17 +478,14 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    actorEffect
-      .command("update")
+    bindProtocolCommand(actorEffect.command("update"), "actor.effect.update")
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--effect-id <effectId>", "Effect id"),
     "update",
     " (item parents only)"
   )
     .option("--patch-json <json>", "Effect patch as JSON object (merged last, overrides typed flags)")
-    .action(async function updateActorEffect(
-      options: EffectFieldOptions & { actorId: string; effectId: string }
-    ) {
+    .action(async function updateActorEffect(options: UpdateActorEffectOptions) {
       await executeRemoteCommand({
         commandName: "actor.effect.update",
         params: {
@@ -435,16 +498,14 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    addIdempotencyKeyOption(actorEffect.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(actorEffect.command("clone"), "actor.effect.clone"))
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--effect-id <effectId>", "Source effect id"),
     "clone",
     " (item parents only)"
   )
     .option("--patch-json <json>", "Effect override as JSON object (merged last, overrides typed flags)")
-    .action(async function cloneActorEffect(
-      options: EffectFieldOptions & { actorId: string; effectId: string }
-    ) {
+    .action(async function cloneActorEffect(options: CloneActorEffectOptions) {
       await executeRemoteCommand({
         commandName: "actor.effect.clone",
         params: { actorId: options.actorId, effectId: options.effectId, ...createEffectClonePatch(options) },
@@ -452,11 +513,10 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  actorEffect
-    .command("delete")
+  bindProtocolCommand(actorEffect.command("delete"), "actor.effect.delete")
     .requiredOption("--actor-id <actorId>", "Actor id")
     .requiredOption("--effect-id <effectId>", "Effect id")
-    .action(async function deleteActorEffect(options: { actorId: string; effectId: string }) {
+    .action(async function deleteActorEffect(options: ActorEffectScopeOptions) {
       await executeRemoteCommand({
         commandName: "actor.effect.delete",
         params: { actorId: options.actorId, effectId: options.effectId },
@@ -478,18 +538,11 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
   });
   addNameFilterOption(
     addPaginationOptions(
-      actorItemEffect
-        .command("list")
+      bindProtocolCommand(actorItemEffect.command("list"), "actor.item.effect.list")
         .requiredOption("--actor-id <actorId>", "Actor id")
         .requiredOption("--item-id <itemId>", "Item id")
     )
-  ).action(async function listActorItemEffects(options: {
-    actorId: string;
-    itemId: string;
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
+  ).action(async function listActorItemEffects(options: ListActorItemEffectsOptions) {
     await executeRemoteCommand({
       commandName: "actor.item.effect.list",
       params: {
@@ -502,16 +555,11 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  actorItemEffect
-    .command("get")
+  bindProtocolCommand(actorItemEffect.command("get"), "actor.item.effect.get")
     .requiredOption("--actor-id <actorId>", "Actor id")
     .requiredOption("--item-id <itemId>", "Item id")
     .requiredOption("--effect-id <effectId>", "Effect id")
-    .action(async function getActorItemEffect(options: {
-      actorId: string;
-      itemId: string;
-      effectId: string;
-    }) {
+    .action(async function getActorItemEffect(options: ActorItemEffectScopeOptions) {
       await executeRemoteCommand({
         commandName: "actor.item.effect.get",
         params: { actorId: options.actorId, itemId: options.itemId, effectId: options.effectId },
@@ -520,15 +568,15 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    addIdempotencyKeyOption(actorItemEffect.command("create"))
+    addIdempotencyKeyOption(
+      bindProtocolCommand(actorItemEffect.command("create"), "actor.item.effect.create")
+    )
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--item-id <itemId>", "Item id"),
     "create"
   )
     .option("--data-json <json>", "Effect payload as JSON object (merged last, overrides typed flags)")
-    .action(async function createActorItemEffect(
-      options: EffectFieldOptions & { actorId: string; itemId: string }
-    ) {
+    .action(async function createActorItemEffect(options: CreateActorItemEffectOptions) {
       await executeRemoteCommand({
         commandName: "actor.item.effect.create",
         params: { actorId: options.actorId, itemId: options.itemId, ...createEffectCreateParams(options) },
@@ -537,17 +585,14 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    actorItemEffect
-      .command("update")
+    bindProtocolCommand(actorItemEffect.command("update"), "actor.item.effect.update")
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--item-id <itemId>", "Item id")
       .requiredOption("--effect-id <effectId>", "Effect id"),
     "update"
   )
     .option("--patch-json <json>", "Effect patch as JSON object (merged last, overrides typed flags)")
-    .action(async function updateActorItemEffect(
-      options: EffectFieldOptions & { actorId: string; itemId: string; effectId: string }
-    ) {
+    .action(async function updateActorItemEffect(options: UpdateActorItemEffectOptions) {
       await executeRemoteCommand({
         commandName: "actor.item.effect.update",
         params: {
@@ -561,16 +606,14 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
   addEffectFieldOptions(
-    addIdempotencyKeyOption(actorItemEffect.command("clone"))
+    addIdempotencyKeyOption(bindProtocolCommand(actorItemEffect.command("clone"), "actor.item.effect.clone"))
       .requiredOption("--actor-id <actorId>", "Actor id")
       .requiredOption("--item-id <itemId>", "Item id")
       .requiredOption("--effect-id <effectId>", "Source effect id"),
     "clone"
   )
     .option("--patch-json <json>", "Effect override as JSON object (merged last, overrides typed flags)")
-    .action(async function cloneActorItemEffect(
-      options: EffectFieldOptions & { actorId: string; itemId: string; effectId: string }
-    ) {
+    .action(async function cloneActorItemEffect(options: CloneActorItemEffectOptions) {
       await executeRemoteCommand({
         commandName: "actor.item.effect.clone",
         params: {
@@ -583,16 +626,11 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  actorItemEffect
-    .command("delete")
+  bindProtocolCommand(actorItemEffect.command("delete"), "actor.item.effect.delete")
     .requiredOption("--actor-id <actorId>", "Actor id")
     .requiredOption("--item-id <itemId>", "Item id")
     .requiredOption("--effect-id <effectId>", "Effect id")
-    .action(async function deleteActorItemEffect(options: {
-      actorId: string;
-      itemId: string;
-      effectId: string;
-    }) {
+    .action(async function deleteActorItemEffect(options: ActorItemEffectScopeOptions) {
       await executeRemoteCommand({
         commandName: "actor.item.effect.delete",
         params: { actorId: options.actorId, itemId: options.itemId, effectId: options.effectId },

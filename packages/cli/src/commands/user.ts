@@ -5,13 +5,39 @@ import { executeRemoteCommand } from "../exec.js";
 import { parseUserPermissions, parseUserRole } from "../parse.js";
 import { addUserFieldOptions } from "./field-options.js";
 import {
+  type NameFilterOptions,
+  type PaginationOptions,
   type RegistrationContext,
   addIdempotencyKeyOption,
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
+
+interface UserScopeOptions {
+  userId: string;
+}
+
+interface ListUsersOptions extends NameFilterOptions, PaginationOptions {}
+
+interface CreateUserOptions extends UserFieldOptions {
+  name: string;
+  role?: number;
+}
+
+interface UpdateUserOptions extends UserFieldOptions, UserScopeOptions {
+  name?: string;
+}
+
+interface SetUserRoleOptions extends UserScopeOptions {
+  role: number;
+}
+
+interface SetUserPermissionsOptions extends UserScopeOptions {
+  permissionsJson: Record<string, unknown>;
+}
 
 export function registerUser({ program, dependencies }: RegistrationContext) {
   const user = program.command("user").description("Foundry user commands");
@@ -29,22 +55,19 @@ export function registerUser({ program, dependencies }: RegistrationContext) {
       "Roles are integers: 1=player, 2=trusted player, 3=assistant GM, 4=gamemaster."
     ].join("\n")
   );
-  addNameFilterOption(addPaginationOptions(user.command("list"))).action(async function listUsers(options: {
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
-    await executeRemoteCommand({
-      commandName: "user.list",
-      params: { ...nameFilterParams(options), ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
-  user
-    .command("get")
+  addNameFilterOption(addPaginationOptions(bindProtocolCommand(user.command("list"), "user.list"))).action(
+    async function listUsers(options: ListUsersOptions) {
+      await executeRemoteCommand({
+        commandName: "user.list",
+        params: { ...nameFilterParams(options), ...paginationParams(options) },
+        command: this,
+        dependencies
+      });
+    }
+  );
+  bindProtocolCommand(user.command("get"), "user.get")
     .requiredOption("--user-id <userId>", "User id")
-    .action(async function getUser(options: { userId: string }) {
+    .action(async function getUser(options: UserScopeOptions) {
       await executeRemoteCommand({
         commandName: "user.get",
         params: { userId: options.userId },
@@ -53,8 +76,7 @@ export function registerUser({ program, dependencies }: RegistrationContext) {
       });
     });
   addUserFieldOptions(
-    addIdempotencyKeyOption(user.command("create"))
-      .description("Create a player account (no password is set)")
+    addIdempotencyKeyOption(bindProtocolCommand(user.command("create"), "user.create"))
       .requiredOption("--name <name>", "User name")
       .addOption(
         new Option(
@@ -65,7 +87,7 @@ export function registerUser({ program, dependencies }: RegistrationContext) {
     "create"
   )
     .option("--data-json <json>", "Extra user fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createUser(options: UserFieldOptions & { name: string; role?: number }) {
+    .action(async function createUser(options: CreateUserOptions) {
       await executeRemoteCommand({
         commandName: "user.create",
         params: createUserCreateParams(options),
@@ -74,15 +96,13 @@ export function registerUser({ program, dependencies }: RegistrationContext) {
       });
     });
   addUserFieldOptions(
-    user
-      .command("update")
-      .description("Edit a user's presentation fields (the role has its own command)")
+    bindProtocolCommand(user.command("update"), "user.update")
       .requiredOption("--user-id <userId>", "User id")
       .option("--name <name>", "New user name"),
     "update"
   )
     .option("--patch-json <json>", "Extra user patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updateUser(options: UserFieldOptions & { userId: string; name?: string }) {
+    .action(async function updateUser(options: UpdateUserOptions) {
       await executeRemoteCommand({
         commandName: "user.update",
         params: createUserUpdateParams(options),
@@ -90,11 +110,9 @@ export function registerUser({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  user
-    .command("delete")
-    .description("Delete a user account (refuses the bridge's own GM user)")
+  bindProtocolCommand(user.command("delete"), "user.delete")
     .requiredOption("--user-id <userId>", "User id")
-    .action(async function deleteUser(options: { userId: string }) {
+    .action(async function deleteUser(options: UserScopeOptions) {
       await executeRemoteCommand({
         commandName: "user.delete",
         params: { userId: options.userId },
@@ -103,16 +121,14 @@ export function registerUser({ program, dependencies }: RegistrationContext) {
       });
     });
   const userRole = user.command("role").description("User role (which capabilities the role grants)");
-  userRole
-    .command("set")
-    .description("Set a user's role (refuses the bridge's own GM user)")
+  bindProtocolCommand(userRole.command("set"), "user.role.set")
     .requiredOption("--user-id <userId>", "User id")
     .requiredOption(
       "--role <role>",
       "New role (1=player, 2=trusted player, 3=assistant GM, 4=gamemaster)",
       parseUserRole
     )
-    .action(async function setUserRole(options: { userId: string; role: number }) {
+    .action(async function setUserRole(options: SetUserRoleOptions) {
       await executeRemoteCommand({
         commandName: "user.role.set",
         params: { userId: options.userId, role: options.role },
@@ -123,19 +139,14 @@ export function registerUser({ program, dependencies }: RegistrationContext) {
   const userPermissions = user
     .command("permissions")
     .description("Per-user permission overrides on top of the role defaults");
-  userPermissions
-    .command("set")
-    .description("Grant, revoke or drop per-user permission overrides")
+  bindProtocolCommand(userPermissions.command("set"), "user.permissions.set")
     .requiredOption("--user-id <userId>", "User id")
     .requiredOption(
       "--permissions-json <json>",
       'Overrides as a JSON object, e.g. {"FILES_UPLOAD":true,"MACRO_SCRIPT":false,"BROADCAST_AUDIO":null} — true grants, false revokes, null drops the override so the role default applies again. Names are validated against the installed Foundry version.',
       parseUserPermissions
     )
-    .action(async function setUserPermissions(options: {
-      userId: string;
-      permissionsJson: Record<string, unknown>;
-    }) {
+    .action(async function setUserPermissions(options: SetUserPermissionsOptions) {
       await executeRemoteCommand({
         commandName: "user.permissions.set",
         params: { userId: options.userId, permissions: options.permissionsJson },

@@ -1,6 +1,6 @@
 import { Command, CommanderError } from "commander";
 
-import { connectDaemonClient } from "./client/send-command.js";
+import { requestControl } from "./client/control.js";
 import { clientMaxPayloadOption, getCommandConfig } from "./config-io.js";
 import { type CliDependencies, write } from "./deps.js";
 import { exitCodeForErrorCode } from "./errors.js";
@@ -17,18 +17,14 @@ export async function requestDaemonControl(
   params: Record<string, unknown> = {}
 ) {
   const clientConfig = getCommandConfig(command, dependencies);
-  const clientTimeout = clientTimeoutOption(command);
-  const client = await connectDaemonClient({
+  return await requestControl({
     daemonUrl: clientConfig.daemonUrl,
     deviceCredential: clientConfig.deviceCredential,
+    operation,
+    params,
     ...clientMaxPayloadOption(dependencies),
-    ...clientTimeout
+    ...clientTimeoutOption(command)
   });
-  try {
-    return await client.requestControl({ operation, params, ...clientTimeout });
-  } finally {
-    await client.close();
-  }
 }
 
 export function createDaemonControlRunner(dependencies: CliDependencies) {

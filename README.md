@@ -94,6 +94,23 @@ and a paired GM client are both up. [Getting started](docs/getting-started.md) w
 first run in detail. The canonical executable is `fvtt-world-cli`; `worldctl` is an equivalent
 short alias.
 
+### Using the daemon from a program
+
+The package also exports `fvtt-world-cli/lib`, the library entry the bundled MCP server is built
+on. It contains the pieces a local program needs to share the daemon with the CLI: `ensureDaemon`
+starts or reuses one under the start lock, `probeDaemon`, `readDaemonInfo`, and `stopDaemon`
+inspect and stop it, `connectDaemonClient` and `sendCommand` run world commands, `requestControl`
+runs a daemon control operation, and `createApprovalWait` polls a GM decision with a deadline and
+an abort signal. Type declarations ship with the package.
+
+```js
+import { ensureDaemon, readDaemonInfo } from "fvtt-world-cli/lib";
+```
+
+The library writes nothing to stdout and speaks the same release-locked protocol as the CLI, so a
+program and the daemon it talks to come from the same installed version. Its surface follows what
+the MCP server needs and changes with releases; there is no compatibility promise beyond that.
+
 ## Handing it to your agent
 
 The package ships `foundry-world-editor`, an installable [Agent Skill](docs/skill.md) that teaches

@@ -9,6 +9,7 @@ import {
   CLIENT_ID_PATTERN,
   CLIENT_LABEL_MAX_LENGTH,
   CLIENT_LABEL_PATTERN,
+  DAEMON_IDLE_GRACE_DEFAULT_MS,
   DEFAULT_DAEMON_URL,
   DEFAULT_UPLOAD_SIZE_LIMIT_BYTES,
   UPLOAD_SIZE_LIMIT_MAX_BYTES
@@ -64,6 +65,11 @@ export const PersistedCliConfigSchema = z
     deviceCredential: z.string().min(43),
     pairings: z.array(PairingSchema),
     skillInstalls: z.array(z.string().min(1)).optional(),
+    daemonIdleGraceMs: z
+      .number()
+      .int({ message: "daemonIdleGraceMs must be a positive integer of milliseconds" })
+      .positive({ message: "daemonIdleGraceMs must be a positive integer of milliseconds" })
+      .optional(),
 
     uploadLimitBytes: z
       .number()
@@ -122,6 +128,17 @@ export function resolveEffectiveUploadLimitBytes({
   persistedConfig: Pick<PersistedCliConfig, "uploadLimitBytes"> | null;
 }): number {
   return flagUploadLimitBytes ?? persistedConfig?.uploadLimitBytes ?? DEFAULT_UPLOAD_SIZE_LIMIT_BYTES;
+}
+
+export function resolveEffectiveIdleGraceMs({
+  flagIdleMinutes,
+  persistedConfig
+}: {
+  flagIdleMinutes?: number;
+  persistedConfig: Pick<PersistedCliConfig, "daemonIdleGraceMs"> | null;
+}): number {
+  if (flagIdleMinutes !== undefined) return flagIdleMinutes * 60 * 1000;
+  return persistedConfig?.daemonIdleGraceMs ?? DAEMON_IDLE_GRACE_DEFAULT_MS;
 }
 
 function isWebSocketUrl(value: string, { allowSecure }: { allowSecure: boolean }): boolean {

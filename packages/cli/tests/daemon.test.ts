@@ -1662,6 +1662,40 @@ describe("authorization daemon", () => {
     expect(daemon.config.uploadLimitBytes).toBe(200 * 1024 * 1024);
   });
 
+  it("preserves a daemonIdleGraceMs edit, including its removal, when the daemon persists its config", async () => {
+    const credential = "k".repeat(43);
+    const config = createEmptyConfig();
+    addPairing(config, { pairingId: "pair-1", credential });
+    let persisted = structuredClone(config);
+    const configStore = {
+      getConfigPath: () => "/tmp/fvtt-world-cli-test-config.json",
+      readConfig: () => structuredClone(persisted),
+      writeConfig: (value: unknown) => {
+        persisted = structuredClone(value as typeof persisted);
+      }
+    };
+    const daemon = createBridgeDaemon({
+      daemonUrl: `ws://127.0.0.1:${await freePort()}`,
+      config,
+      configStore,
+      logger: pino({ level: "silent" })
+    });
+    daemons.push(daemon);
+    await daemon.start();
+
+    configStore.writeConfig({ ...persisted, daemonIdleGraceMs: 4_242 });
+    await connectBridge(daemon, { pairingId: "pair-1", credential });
+    expect(persisted.daemonIdleGraceMs).toBe(4_242);
+    expect(daemon.config.daemonIdleGraceMs).toBe(4_242);
+
+    const { daemonIdleGraceMs: _removed, ...withoutGrace } = persisted;
+    configStore.writeConfig(withoutGrace);
+    await connectBridge(daemon, { pairingId: "pair-1", credential });
+    expect(persisted.daemonIdleGraceMs).toBeUndefined();
+    expect(daemon.config.daemonIdleGraceMs).toBeUndefined();
+    expect(persisted.pairings.map((entry) => entry.pairingId)).toEqual(["pair-1"]);
+  });
+
   it("returns an error envelope for malformed daemon requests without closing the CLI connection", async () => {
     const config = createEmptyConfig();
     const daemon = createBridgeDaemon({

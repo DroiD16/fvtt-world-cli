@@ -84,12 +84,14 @@ export class BridgeSessionStore {
   pendingRequests: Map<string, PendingRequest>;
 
   inFlightByKey: Map<string, string>;
+  private readonly onPendingChanged: () => void;
 
-  constructor() {
+  constructor({ onPendingChanged = () => {} }: { onPendingChanged?: () => void } = {}) {
     this.activeBridgeSocket = null;
     this.activeSession = null;
     this.pendingRequests = new Map();
     this.inFlightByKey = new Map();
+    this.onPendingChanged = onPendingChanged;
   }
 
   registerBridge(socket: WebSocket, session: BridgeSessionInfo) {
@@ -161,6 +163,7 @@ export class BridgeSessionStore {
         this.inFlightByKey.delete(indexKey);
       }
     }
+    queueMicrotask(this.onPendingChanged);
 
     return pending;
   }
@@ -308,29 +311,22 @@ export class BridgeSessionStore {
       return lostKeyedRequests;
     }
 
-    for (const [requestId, pendingRequest] of this.pendingRequests.entries()) {
-      const remainingWaiters = pendingRequest.waiters.filter((waiter) => waiter.clientSocket !== socket);
-      if (remainingWaiters.length === pendingRequest.waiters.length) {
-        continue;
-      }
-      pendingRequest.waiters = remainingWaiters;
-
-      if (pendingRequest.idempotency) {
-        continue;
-      }
-
-      clearTimeout(pendingRequest.timeout);
-      this.forgetPending(requestId);
+    // Foundry may still execute a forwarded request after its client left, so only the waiter goes.
+    for (const pendingRequest of this.pendingRequests.values()) {
+      pendingRequest.waiters = pendingRequest.waiters.filter((waiter) => waiter.clientSocket !== socket);
     }
 
     return [];
   }
 
-  failPendingForBridge(socket: WebSocket, reason: "disconnected" | "taken-over"): LostKeyedRequest[] {
+  failPendingForBridge(
+    socket: WebSocket | null,
+    reason: "disconnected" | "taken-over" | "daemon-stopping"
+  ): LostKeyedRequest[] {
     const lostKeyedRequests: LostKeyedRequest[] = [];
 
     for (const [requestId, pendingRequest] of this.pendingRequests.entries()) {
-      if (pendingRequest.bridgeSocket !== socket) {
+      if (socket !== null && pendingRequest.bridgeSocket !== socket) {
         continue;
       }
       clearTimeout(pendingRequest.timeout);
@@ -346,7 +342,9 @@ export class BridgeSessionStore {
       const cause =
         reason === "taken-over"
           ? "Authenticated Foundry bridge session was replaced by a newer socket from the same pairing while the request was pending"
-          : "Authenticated Foundry bridge session disconnected while the request was pending";
+          : reason === "daemon-stopping"
+            ? "The daemon stopped while the request was pending"
+            : "Authenticated Foundry bridge session disconnected while the request was pending";
       const retryAdvice = keyed
         ? "verify world state before retrying, then send the command again under a FRESH idempotencyKey (reusing the same key is refused for the dedupe window on this daemon)"
         : "verify world state before retrying";

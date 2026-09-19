@@ -50,8 +50,8 @@ const chatMessageIdSchema = {
 };
 
 export const chatCommands = {
-  "chat.list": cmd(paginatedListSchema),
-  "chat.get": cmd(chatMessageIdSchema),
+  "chat.list": cmd(paginatedListSchema, { description: "List chat messages with pagination." }),
+  "chat.get": cmd(chatMessageIdSchema, { description: "Read one chat message by id." }),
   "chat.create": cmd(
     {
       type: "object",
@@ -64,7 +64,7 @@ export const chatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Post a chat message as the connected GM.", mutation: true }
   ),
   "chat.delete": cmd(
     {
@@ -76,7 +76,7 @@ export const chatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a chat message.", mutation: true }
   ),
   "chat.flush": cmd(
     {
@@ -85,6 +85,6 @@ export const chatCommands = {
       properties: { ...dryRunProperty },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete the entire chat log of the world.", mutation: true }
   )
 };
