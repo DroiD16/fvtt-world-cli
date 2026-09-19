@@ -1,6 +1,7 @@
 import { APPROVAL_AWAIT_PARK_CAP_MS, ERROR_CODES, MESSAGE_TYPES } from "@fvtt-world-cli/protocol";
 
 import { DEFAULT_CLIENT_TIMEOUT_MS } from "./bridge/session-store.js";
+import { abortableSleep } from "./lifecycle/deadline.js";
 import { localErrorEnvelope, toTransportErrorEnvelope } from "./envelopes.js";
 import { AWAIT_EMPTY_POLL_DELAY_MS, AWAIT_FLOOR_MARGIN_MS } from "./park-polling.js";
 import {
@@ -46,9 +47,9 @@ export interface ApprovalWaitCoreOptions {
   pendingResponse: CommandResponseEnvelope;
   send: (request: ApprovalSendRequest) => Promise<CommandResponseEnvelope>;
   timeoutMs?: number;
-  reconnect?: () => Promise<void>;
+  reconnect?: (signal: AbortSignal) => Promise<void>;
   now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
 export interface ApprovalPollOptions {
@@ -112,7 +113,7 @@ export function createApprovalWait({
   timeoutMs,
   reconnect,
   now = () => Date.now(),
-  sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  sleep = abortableSleep
 }: ApprovalWaitCoreOptions): ApprovalWait | null {
   const pendingApproval = readPendingApproval(pendingResponse);
   if (!pendingApproval) {
@@ -320,10 +321,21 @@ export function createApprovalWait({
       }
     };
 
+    const interruptible = async (work: (scope: AbortSignal) => Promise<unknown>) => {
+      const scope = new AbortController();
+      const unlinkScope = linkAbort(signal, scope);
+      try {
+        return await untilInterrupted(work(scope.signal));
+      } finally {
+        scope.abort();
+        unlinkScope();
+      }
+    };
+
     const boundedSleep = async (ms: number) => {
       const budget = Number.isFinite(remaining()) ? Math.min(ms, Math.ceil(remaining())) : ms;
       if (budget <= 0 || signal?.aborted) return;
-      await untilInterrupted(sleep(budget));
+      await interruptible((scope) => sleep(budget, scope));
     };
 
     try {
@@ -382,8 +394,8 @@ export function createApprovalWait({
 
         if (reconnect && step.connectionLost) {
           let failure: unknown = null;
-          const outcome = await untilInterrupted(
-            reconnect().catch((error: unknown) => {
+          const outcome = await interruptible((scope) =>
+            reconnect(scope).catch((error: unknown) => {
               failure = error;
             })
           );

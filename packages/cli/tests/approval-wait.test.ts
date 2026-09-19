@@ -388,6 +388,50 @@ describe("approval wait", () => {
     expect(reconnects).toBe(1);
   });
 
+  it("aborts a reconnect that is still in progress when the wait is interrupted", async () => {
+    const harness = createHarness([new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, "closed")]);
+    const controller = new AbortController();
+    let reconnectSignal: AbortSignal | null = null;
+    const wait = createApprovalWait({
+      pendingResponse: pendingEnvelope(),
+      ...harness.options,
+      reconnect: (signal) =>
+        new Promise<void>((resolve) => {
+          reconnectSignal = signal;
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        })
+    });
+
+    const polling = wait!.poll({ signal: controller.signal });
+    while (reconnectSignal === null) await new Promise((resolve) => setImmediate(resolve));
+    controller.abort();
+
+    expect(await polling).toMatchObject({ kind: "pending", reason: "aborted" });
+    expect((reconnectSignal as AbortSignal).aborted).toBe(true);
+  });
+
+  it("cancels the backoff sleep when the wait is interrupted during it", async () => {
+    const harness = createHarness([new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, "closed")]);
+    const controller = new AbortController();
+    const sleepSignals: AbortSignal[] = [];
+    const wait = createApprovalWait({
+      pendingResponse: pendingEnvelope(),
+      ...harness.options,
+      sleep: (_ms, signal) =>
+        new Promise<void>((resolve) => {
+          sleepSignals.push(signal as AbortSignal);
+          signal?.addEventListener("abort", () => resolve(), { once: true });
+        })
+    });
+
+    const polling = wait!.poll({ signal: controller.signal });
+    while (sleepSignals.length === 0) await new Promise((resolve) => setImmediate(resolve));
+    controller.abort();
+
+    expect(await polling).toMatchObject({ kind: "pending", reason: "aborted" });
+    expect(sleepSignals[0].aborted).toBe(true);
+  });
+
   it("keeps the connection a daemon-reported failure did not break", async () => {
     const harness = createHarness([
       transportEnvelope(ERROR_CODES.BRIDGE_TIMEOUT),
