@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ERROR_CODES, MESSAGE_TYPES, createBridgeHello } from "@fvtt-world-cli/protocol";
+import { ERROR_CODES, MESSAGE_TYPES, PROTOCOL_VERSION, createBridgeHello } from "@fvtt-world-cli/protocol";
 import { afterEach, expect, it } from "vitest";
 
 import { createCliConfigStore, createEmptyConfig } from "../src/config.js";
@@ -12,6 +12,7 @@ import { ensureDaemon } from "../src/lifecycle/ensure.js";
 import { readDaemonInfo } from "../src/lifecycle/http-client.js";
 import { probeDaemon } from "../src/lifecycle/probe.js";
 import { readDaemonShutdownFact, writeDaemonShutdownFact } from "../src/lifecycle/shutdown-fact.js";
+import { createDetachedDaemonSpawner } from "../src/lifecycle/spawn.js";
 import { stopDaemon } from "../src/lifecycle/stop.js";
 import {
   HARNESS_CLIENT_ID,
@@ -27,6 +28,8 @@ import {
 
 const CHILD = fileURLToPath(new URL("./fixtures/ensure-daemon-child.mjs", import.meta.url));
 const CLIENT = fileURLToPath(new URL("./fixtures/daemon-client-child.mjs", import.meta.url));
+const FIXTURE = fileURLToPath(new URL("./fixtures/daemon-fixture.mjs", import.meta.url));
+const BIN = fileURLToPath(new URL("../bin/fvtt-world-cli.js", import.meta.url));
 const IDLE_GRACE_MS = 1_500;
 const PAIRING_ID = "process-pairing";
 const BRIDGE_CREDENTIAL = "b".repeat(43);
@@ -139,6 +142,21 @@ function startClient(configPath: string, daemonUrl: string) {
       return await exited;
     }
   };
+}
+
+async function startOldRelease(port: number, credential: string) {
+  const child = spawn(
+    process.execPath,
+    [FIXTURE, `--port=${port}`, `--credential=${credential}`, "--protocol-version=9.9.9", "--managed"],
+    { stdio: ["ignore", "pipe", "inherit"] }
+  );
+  clients.push(child);
+  const instanceId = await new Promise<string>((resolve, reject) => {
+    child.stdout.once("data", (chunk: Buffer) => resolve(chunk.toString().trim().split(" ")[1]));
+    child.once("exit", (code) => reject(new Error(`fixture exited early with ${code}`)));
+  });
+  const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+  return { child, instanceId, exited };
 }
 
 function prepare(config = createEmptyConfig()) {
@@ -350,3 +368,51 @@ it("treats the daemon's own stop record as stopped after a lost close frame and 
   expect(await probeDaemon(control)).toMatchObject({ status: "absent" });
   expect(readdirSync(stateDir).filter((name) => name === "daemon.lock")).toEqual([]);
 }, 60_000);
+
+it("replaces a real managed daemon of another release with a spawned one and keeps the stored credential and pairing", async () => {
+  const credential = "f".repeat(43);
+  const { configPath } = prepare(
+    withPairing(
+      { ...createEmptyConfig(), deviceCredential: credential },
+      { pairingId: "keep-me", credential: BRIDGE_CREDENTIAL }
+    )
+  );
+  const port = await freePort();
+  const daemonUrl = `ws://127.0.0.1:${port}`;
+  const old = await startOldRelease(port, credential);
+
+  const result = await ensureDaemon({
+    configStore: createCliConfigStore(configPath),
+    env: { FVTT_WORLD_CLI_DAEMON_URL: daemonUrl },
+    spawn: createDetachedDaemonSpawner({
+      command: process.execPath,
+      args: [BIN, "bridge", "serve", "--managed"],
+      env: {
+        ...process.env,
+        XDG_CONFIG_HOME: configHome ?? undefined,
+        FVTT_WORLD_CLI_DAEMON_URL: daemonUrl,
+        FVTT_WORLD_CLI_FORCE_SRC: "1"
+      }
+    }),
+    startTimeoutMs: 40_000,
+    stopTimeoutMs: 10_000,
+    pollMs: 50
+  });
+  expect(result).toMatchObject({
+    spawned: true,
+    replaced: { instanceId: old.instanceId, productVersion: "9.9.9" }
+  });
+  expect(await old.exited).toBe(0);
+  expect(isAlive(old.child.pid as number)).toBe(false);
+
+  const info = await readDaemonInfo({ daemonUrl, deviceCredential: credential });
+  daemonPid = info.pid;
+  expect(info.pid).not.toBe(old.child.pid);
+  expect(info).toMatchObject({ managed: true, protocolVersion: PROTOCOL_VERSION, state: "running" });
+  const persisted = createCliConfigStore(configPath).readConfig();
+  expect(persisted?.deviceCredential).toBe(credential);
+  expect(persisted?.pairings?.map((entry) => entry.pairingId)).toEqual(["keep-me"]);
+
+  await stopDaemon({ daemonUrl, deviceCredential: credential, stopTimeoutMs: 20_000 });
+  await waitFor(() => !isAlive(info.pid), { timeoutMs: 15_000 });
+}, 90_000);
