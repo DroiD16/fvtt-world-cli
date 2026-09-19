@@ -1,21 +1,61 @@
-import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { ERROR_CODES, MESSAGE_TYPES, createBridgeHello } from "@fvtt-world-cli/protocol";
 import { afterEach, expect, it } from "vitest";
 
-import { createCliConfigStore } from "../src/config.js";
+import { createCliConfigStore, createEmptyConfig } from "../src/config.js";
+import { ensureDaemon } from "../src/lifecycle/ensure.js";
 import { readDaemonInfo } from "../src/lifecycle/http-client.js";
-import { readDaemonShutdownFact } from "../src/lifecycle/shutdown-fact.js";
+import { probeDaemon } from "../src/lifecycle/probe.js";
+import { readDaemonShutdownFact, writeDaemonShutdownFact } from "../src/lifecycle/shutdown-fact.js";
 import { stopDaemon } from "../src/lifecycle/stop.js";
-import { freePort, waitFor } from "./helpers/daemon-harness.js";
+import {
+  HARNESS_CLIENT_ID,
+  bridgeSession,
+  closeEvent,
+  freePort,
+  nextMessage,
+  openSocket,
+  sleep,
+  waitFor,
+  withPairing
+} from "./helpers/daemon-harness.js";
 
 const CHILD = fileURLToPath(new URL("./fixtures/ensure-daemon-child.mjs", import.meta.url));
+const CLIENT = fileURLToPath(new URL("./fixtures/daemon-client-child.mjs", import.meta.url));
+const IDLE_GRACE_MS = 1_500;
+const PAIRING_ID = "process-pairing";
+const BRIDGE_CREDENTIAL = "b".repeat(43);
+
+interface ReadyEvent {
+  event: "ready";
+  spawned: boolean;
+  daemonUrl: string;
+  deviceCredential: string;
+  pid: number;
+  instanceId: string;
+}
+
+interface StatusEvent {
+  event: "status";
+  ok: boolean;
+  code: string | null;
+}
+
+interface ClosedEvent {
+  event: "closed";
+  stop: { instanceId: string; reason: string } | null;
+}
+
+type ClientEvent = ReadyEvent | StatusEvent | ClosedEvent;
 
 let configHome: string | null = null;
 let daemonPid: number | null = null;
+const clients: ChildProcess[] = [];
 
 function isAlive(pid: number) {
   try {
@@ -26,10 +66,14 @@ function isAlive(pid: number) {
   }
 }
 
+function childEnv(daemonUrl: string) {
+  return { ...process.env, XDG_CONFIG_HOME: configHome ?? undefined, FVTT_WORLD_CLI_DAEMON_URL: daemonUrl };
+}
+
 function runChild(configPath: string, daemonUrl: string) {
   return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
     const child = spawn(process.execPath, ["--import", "tsx/esm", CHILD, configPath], {
-      env: { ...process.env, XDG_CONFIG_HOME: configHome ?? undefined, FVTT_WORLD_CLI_DAEMON_URL: daemonUrl },
+      env: childEnv(daemonUrl),
       stdio: ["ignore", "pipe", "pipe"]
     });
     let stdout = "";
@@ -44,7 +88,89 @@ function runChild(configPath: string, daemonUrl: string) {
   });
 }
 
-afterEach(() => {
+function startClient(configPath: string, daemonUrl: string) {
+  const child = spawn(process.execPath, ["--import", "tsx/esm", CLIENT, configPath], {
+    env: childEnv(daemonUrl),
+    stdio: ["pipe", "pipe", "pipe"]
+  });
+  clients.push(child);
+  const events: ClientEvent[] = [];
+  let stderr = "";
+  let buffered = "";
+  child.stdout.on("data", (chunk) => {
+    buffered += chunk;
+    const lines = buffered.split("\n");
+    buffered = lines.pop() ?? "";
+    for (const line of lines) if (line.trim()) events.push(JSON.parse(line) as ClientEvent);
+  });
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
+
+  async function next<T extends ClientEvent["event"]>(event: T, from = 0) {
+    await waitFor(
+      () => events.slice(from).some((entry) => entry.event === event) || child.exitCode !== null,
+      {
+        timeoutMs: 40_000
+      }
+    );
+    const found = events.slice(from).find((entry) => entry.event === event);
+    if (!found) throw new Error(`client exited with ${child.exitCode} before "${event}": ${stderr}`);
+    return found as Extract<ClientEvent, { event: T }>;
+  }
+
+  return {
+    child,
+    events,
+    exited,
+    ready: () => next("ready"),
+    async status() {
+      const from = events.length;
+      child.stdin.write("status\n");
+      return await next("status", from);
+    },
+    leave() {
+      child.stdin.end();
+      return exited;
+    },
+    async kill() {
+      child.kill("SIGKILL");
+      return await exited;
+    }
+  };
+}
+
+function prepare(config = createEmptyConfig()) {
+  configHome = mkdtempSync(join(tmpdir(), "fvtt-process-"));
+  const stateDir = join(configHome, "fvtt-world-cli");
+  const configPath = join(stateDir, "config.json");
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+  createCliConfigStore(configPath).writeConfig({ ...config, daemonIdleGraceMs: IDLE_GRACE_MS });
+  return { stateDir, configPath };
+}
+
+async function connectBridge(daemonUrl: string) {
+  const socket = await openSocket(daemonUrl, "http://localhost:30000");
+  const ack = nextMessage(socket);
+  socket.send(
+    JSON.stringify(
+      createBridgeHello({
+        pairingId: PAIRING_ID,
+        credential: BRIDGE_CREDENTIAL,
+        clientId: HARNESS_CLIENT_ID,
+        session: bridgeSession()
+      })
+    )
+  );
+  expect(await ack).toMatchObject({ type: MESSAGE_TYPES.BRIDGE_HELLO_ACK, ok: true });
+  return socket;
+}
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) {
+    if (client.exitCode === null) client.kill("SIGKILL");
+  }
   if (daemonPid !== null && isAlive(daemonPid)) {
     process.kill(daemonPid, "SIGKILL");
   }
@@ -103,3 +229,125 @@ it("lets two concurrent starts with an empty configuration share one credential 
     fact: { instanceId: info.instanceId, reason: "explicit", pid: info.pid }
   });
 }, 120_000);
+
+it("keeps serving a second client after the client that spawned the daemon is killed, then exits idle once that client leaves", async () => {
+  const { stateDir, configPath } = prepare();
+  const daemonUrl = `ws://127.0.0.1:${await freePort()}`;
+
+  const starter = startClient(configPath, daemonUrl);
+  const started = await starter.ready();
+  daemonPid = started.pid;
+  expect(started.spawned).toBe(true);
+  const survivor = startClient(configPath, daemonUrl);
+  const joined = await survivor.ready();
+  expect(joined.spawned).toBe(false);
+  expect(joined.instanceId).toBe(started.instanceId);
+
+  await starter.kill();
+  const control = { daemonUrl, deviceCredential: started.deviceCredential };
+  await waitFor(async () => (await readDaemonInfo(control)).clients.authorized === 1, { timeoutMs: 10_000 });
+  expect(await survivor.status()).toMatchObject({ ok: true });
+  const info = await readDaemonInfo(control);
+  expect(info).toMatchObject({ instanceId: started.instanceId, state: "running", idle: { exitAt: null } });
+  expect(isAlive(started.pid)).toBe(true);
+
+  expect(await survivor.leave()).toBe(0);
+  await waitFor(() => !isAlive(started.pid), { timeoutMs: IDLE_GRACE_MS + 10_000 });
+  expect(readDaemonShutdownFact(stateDir)).toMatchObject({
+    status: "present",
+    fact: { instanceId: started.instanceId, reason: "idle" }
+  });
+}, 60_000);
+
+it("exits after the idle grace with a GM socket still connected, unless a new client arrives before the grace ends", async () => {
+  const { stateDir, configPath } = prepare(
+    withPairing(createEmptyConfig(), { pairingId: PAIRING_ID, credential: BRIDGE_CREDENTIAL })
+  );
+  const daemonUrl = `ws://127.0.0.1:${await freePort()}`;
+
+  const first = startClient(configPath, daemonUrl);
+  const started = await first.ready();
+  daemonPid = started.pid;
+  const control = { daemonUrl, deviceCredential: started.deviceCredential };
+  const bridge = await connectBridge(started.daemonUrl);
+  const bridgeClosed = closeEvent(bridge);
+  expect((await readDaemonInfo(control)).bridge.connected).toBe(true);
+
+  expect(await first.leave()).toBe(0);
+  await waitFor(async () => (await readDaemonInfo(control)).idle.exitAt !== null, { timeoutMs: 10_000 });
+  const second = startClient(configPath, daemonUrl);
+  const rejoined = await second.ready();
+  expect(rejoined).toMatchObject({ spawned: false, instanceId: started.instanceId });
+  expect((await readDaemonInfo(control)).idle.exitAt).toBeNull();
+  await sleep(IDLE_GRACE_MS + 500);
+  expect(isAlive(started.pid)).toBe(true);
+  expect(await second.status()).toMatchObject({ ok: true });
+
+  expect(await second.leave()).toBe(0);
+  await waitFor(() => !isAlive(started.pid), { timeoutMs: IDLE_GRACE_MS + 10_000 });
+  expect(await bridgeClosed).toMatchObject({ code: expect.any(Number) });
+  expect(readDaemonShutdownFact(stateDir)).toMatchObject({
+    status: "present",
+    fact: { instanceId: started.instanceId, reason: "idle" }
+  });
+}, 60_000);
+
+it("treats the daemon's own stop record as stopped after a lost close frame and never spawns on a foreign or corrupt record", async () => {
+  const { stateDir, configPath } = prepare();
+  const daemonUrl = `ws://127.0.0.1:${await freePort()}`;
+
+  const client = startClient(configPath, daemonUrl);
+  const started = await client.ready();
+  daemonPid = started.pid;
+  const control = { daemonUrl, deviceCredential: started.deviceCredential };
+  const stopped = await stopDaemon({ ...control, stopTimeoutMs: 20_000 });
+  expect(stopped).toMatchObject({ stopped: true, instanceId: started.instanceId, portReleased: true });
+  await waitFor(() => client.events.some((entry) => entry.event === "closed"), { timeoutMs: 10_000 });
+  expect(client.events).toContainEqual({
+    event: "closed",
+    stop: { instanceId: started.instanceId, reason: "explicit" }
+  });
+  expect(await client.leave()).toBe(0);
+  await waitFor(() => !isAlive(started.pid), { timeoutMs: 15_000 });
+
+  let spawned = 0;
+  const store = createCliConfigStore(configPath);
+  const attempt = (lastKnownInstanceId: string) =>
+    ensureDaemon({
+      configStore: store,
+      env: { FVTT_WORLD_CLI_DAEMON_URL: daemonUrl },
+      recovery: { lastKnownInstanceId },
+      spawn: () => {
+        spawned += 1;
+      },
+      startTimeoutMs: 500,
+      pollMs: 20
+    });
+
+  await expect(attempt(started.instanceId)).rejects.toMatchObject({
+    code: ERROR_CODES.DAEMON_UNAVAILABLE,
+    details: { reason: "stopped", daemonStop: { instanceId: started.instanceId, reason: "explicit" } }
+  });
+  await expect(attempt("1a2b3c4d-1b2a-4c3d-8e4f-5a6b7c8d9e0f")).rejects.toMatchObject({
+    code: ERROR_CODES.DAEMON_START_FAILED,
+    details: { reason: "ambiguous_shutdown_record", recordedInstanceId: started.instanceId }
+  });
+  writeDaemonShutdownFact(stateDir, {
+    instanceId: "1a2b3c4d-1b2a-4c3d-8e4f-5a6b7c8d9e0f",
+    reason: "replacement",
+    pid: 1,
+    at: new Date().toISOString()
+  });
+  await expect(attempt(started.instanceId)).rejects.toMatchObject({
+    code: ERROR_CODES.DAEMON_START_FAILED,
+    details: { reason: "ambiguous_shutdown_record" }
+  });
+  writeFileSync(join(stateDir, "daemon-shutdown.json"), "{ not json");
+  await expect(attempt(started.instanceId)).rejects.toMatchObject({
+    code: ERROR_CODES.DAEMON_START_FAILED,
+    details: { reason: "corrupt_shutdown_record" }
+  });
+  expect(spawned).toBe(0);
+  expect(await probeDaemon(control)).toMatchObject({ status: "absent" });
+  expect(readdirSync(stateDir).filter((name) => name === "daemon.lock")).toEqual([]);
+}, 60_000);
