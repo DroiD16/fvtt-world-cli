@@ -40,8 +40,8 @@ const typecheck = run(
 expect(typecheck, typecheck.status === 0, "tsc reported errors");
 
 const consumer = run("run the consumer against the built lib bundle", process.execPath, [
-  "--experimental-strip-types",
-  "--no-warnings",
+  "--import",
+  "tsx/esm",
   join(consumerDirectory, "check.ts")
 ]);
 expect(
