@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { SERVER_INFO_META_KEY } from "@modelcontextprotocol/server";
+import { PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 
 import { McpAdapterError } from "./errors.js";
 
 export const DEFAULT_INLINE_RESULT_BYTES = 24 * 1024;
+export const MCP_SERVER_INFO = { name: "fvtt-world-cli", version: PROTOCOL_VERSION };
 
 export type Operation = Record<string, unknown>;
 
@@ -56,6 +59,7 @@ interface CachedResult {
 
 function wrap(envelope: ResultEnvelope, isError: boolean): McpToolResult {
   return {
+    _meta: { [SERVER_INFO_META_KEY]: MCP_SERVER_INFO },
     content: [{ type: "text", text: JSON.stringify(envelope) }],
     structuredContent: { ...envelope },
     ...(isError ? { isError: true } : {})
@@ -160,6 +164,19 @@ export class ResultStore {
     return this.checked(
       wrap({ operation: identity, delivery: { ...delivery, omittedOperationFields } }, isError)
     );
+  }
+
+  checkPendingBudget(operation: Operation): void {
+    try {
+      this.unavailable(operation, "RESULT_ENVELOPE_TOO_LARGE");
+    } catch (error) {
+      if (!(error instanceof McpAdapterError) || error.code !== "RESULT_ENVELOPE_TOO_LARGE") throw error;
+      throw new McpAdapterError(
+        "MCP_RESULT_BUDGET_TOO_SMALL",
+        "Increase --inline-result-bytes to retain this command's pending approval identity.",
+        { delivery: "not_sent", inlineResultBytes: this.inlineResultBytes }
+      );
+    }
   }
 
   fetch({

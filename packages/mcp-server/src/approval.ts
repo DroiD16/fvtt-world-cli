@@ -8,7 +8,7 @@ import {
 } from "fvtt-world-cli/lib";
 import { McpAdapterError, serializeMcpError } from "./errors.js";
 import type { McpConnection } from "./connection.js";
-import type { Operation } from "./results.js";
+import type { Operation, ResultStore } from "./results.js";
 
 export const DEFAULT_APPROVAL_INLINE_WAIT_MS = 45_000;
 const RETENTION_MS = 15 * 60_000;
@@ -65,7 +65,7 @@ export async function withinScope<T>(work: Promise<T>, scope: CallScope): Promis
 
 export function createApprovalManager(
   connection: McpConnection,
-  { maxContexts = 100 }: { maxContexts?: number } = {}
+  { maxContexts = 100, results }: { maxContexts?: number; results?: ResultStore } = {}
 ) {
   const contexts = new Map<string, Context>();
   const active = new Set<Context>();
@@ -259,7 +259,6 @@ export function createApprovalManager(
       };
       if (options.finalize) {
         context.adapterId = ADAPTER_PREFIX + randomUUID();
-        contexts.set(context.adapterId, context);
       }
       active.add(context);
       let dispatched = false;
@@ -283,6 +282,14 @@ export function createApprovalManager(
           throw new McpAdapterError("DAEMON_UNAVAILABLE", "The call expired before command dispatch", {
             delivery: "not_sent"
           });
+        results?.checkPendingBudget(
+          pendingResult({
+            ...context,
+            identity: { ...context.identity, requestId: randomUUID() },
+            pending: { approvalId: "A".repeat(22), expiresAt: Number.MAX_SAFE_INTEGER, command }
+          }).operation
+        );
+        if (context.adapterId) contexts.set(context.adapterId, context);
         dispatched = true;
         const response = await client.send({
           command,
@@ -295,6 +302,8 @@ export function createApprovalManager(
         if (pendingContext) return await resume(pendingContext, scope);
         return await finish(context, response, scope);
       } catch (error) {
+        if (!dispatched && error instanceof McpAdapterError && error.code === "MCP_RESULT_BUDGET_TOO_SMALL")
+          throw error;
         const envelope = errorEnvelope(error);
         if (
           dispatched &&

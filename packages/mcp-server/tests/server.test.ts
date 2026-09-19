@@ -6,34 +6,45 @@ import {
   getCommandDefinition,
   isReadOnlyCommand
 } from "@fvtt-world-cli/protocol";
-import { localSuccessEnvelope } from "fvtt-world-cli/lib";
+import { localErrorEnvelope, localSuccessEnvelope } from "fvtt-world-cli/lib";
 import { createMcpServer } from "../src/server.js";
 import { USER_GUIDANCE } from "../src/guidance.js";
 import type { McpConnection } from "../src/connection.js";
+import { resultByteLength } from "../src/results.js";
 
 const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
   await Promise.all(cleanups.splice(0).map((close) => close()));
 });
-async function harness() {
+async function harness(
+  inlineResultBytes = 1024 * 1024,
+  revision: "2026-07-28" | "2025-11-25" = "2025-11-25"
+) {
   const send = vi.fn(async () => localSuccessEnvelope({ value: true }));
   const requestControl = vi.fn(async () => localSuccessEnvelope({ opened: true }));
   const connection = {
     start: vi.fn(),
     client: async () => ({ send, requestControl }),
-    info: async () => ({ protocolVersion: "1.1.2", bridge: { connected: false, worldId: null } }),
+    info: async () => ({
+      protocolVersion: "1.1.2",
+      instanceId: "11111111-1111-1111-1111-111111111111",
+      bridge: { connected: false, worldId: "world" }
+    }),
     close: async () => {},
     stop: async () => ({ stopped: true }),
     error: null
   } as unknown as McpConnection;
   const server = await createMcpServer({
     connection,
-    inlineResultBytes: 1024 * 1024,
+    inlineResultBytes,
     approvalInlineWaitMs: 50
   });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const handle = serveStdio(() => server, { transport: serverTransport });
-  const client = new Client({ name: "test", version: "0" });
+  const client = new Client(
+    { name: "test", version: "0" },
+    { versionNegotiation: { mode: revision === "2026-07-28" ? { pin: revision } : "legacy" } }
+  );
   await client.connect(clientTransport);
   cleanups.push(async () => {
     await client.close();
@@ -47,6 +58,65 @@ async function harness() {
 }
 
 describe("MCP tools", () => {
+  it.each(["2026-07-28", "2025-11-25"] as const)(
+    "bounds pending identity and rejects oversized calls before dispatch over %s",
+    async (revision) => {
+      const { client, send } = await harness(1024, revision);
+      const approvalId = "A".repeat(22);
+      const requestId = "22222222-2222-2222-2222-222222222222";
+      const pendingResponse = {
+        ...localErrorEnvelope("APPROVAL_PENDING", "Waiting for GM", {
+          approvalId,
+          expiresAt: Date.now() + 600000,
+          command: "actor.create"
+        }),
+        id: requestId
+      };
+      send.mockResolvedValue(pendingResponse);
+      for (const idempotencyKey of ["a".repeat(64), "a".repeat(10000)]) {
+        const result = await client.callTool({
+          name: "command_write",
+          arguments: {
+            name: "actor.create",
+            params: { data: { name: "Actor", type: "npc" }, idempotencyKey }
+          }
+        });
+        expect(resultByteLength(result)).toBeLessThanOrEqual(1024);
+        expect(result.isError).toBe(true);
+        expect(result.structuredContent).toMatchObject({
+          operation: { status: "failed", error: { code: "MCP_RESULT_BUDGET_TOO_SMALL" } },
+          data: {
+            error: {
+              code: "MCP_RESULT_BUDGET_TOO_SMALL",
+              message: expect.stringContaining("--inline-result-bytes"),
+              details: { delivery: "not_sent", inlineResultBytes: 1024 }
+            }
+          }
+        });
+      }
+      expect(send).not.toHaveBeenCalled();
+      send.mockResolvedValueOnce(pendingResponse);
+      send.mockResolvedValue(localSuccessEnvelope({ status: "pending" }));
+      const pending = await client.callTool({
+        name: "command_write",
+        arguments: { name: "actor.create", params: { data: { name: "Actor", type: "npc" } } }
+      });
+      expect(resultByteLength(pending)).toBeLessThanOrEqual(1024);
+      expect(pending.isError).not.toBe(true);
+      expect(pending.structuredContent).toMatchObject({
+        operation: { status: "approval_pending", approvalId, requestId, next: "approval_await" }
+      });
+      send.mockResolvedValueOnce(
+        localSuccessEnvelope({
+          status: "resolved",
+          outcome: "approved",
+          response: { ...localSuccessEnvelope({ actor: { id: "actor" } }), id: requestId }
+        })
+      );
+      const settled = await client.callTool({ name: "approval_await", arguments: { approvalId, waitMs: 0 } });
+      expect(settled.structuredContent).toMatchObject({ operation: { status: "succeeded", requestId } });
+    }
+  );
   it("exposes the compact tool set and lossless offline discovery", async () => {
     const { client, call } = await harness();
     const list = await client.listTools();

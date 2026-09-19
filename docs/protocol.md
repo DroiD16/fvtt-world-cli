@@ -496,6 +496,8 @@ error. Cached delivery replaces `data` with `resultId`, UTF-8 `byteLength`, a te
 `incomplete`, and `nextOffset`. Delivery mode `unavailable` with `reason: RESULT_TOO_LARGE`
 retains the operation outcome when its payload exceeds cache capacity. Cached data expires after
 15 minutes and the process retains at most 50 results and 64 MiB.
+`inlineResultBytes` bounds the serialized tool result, including its text copy, structured content,
+and server identity metadata. It excludes the outer JSON-RPC message framing.
 
 A delivery error after completion also returns `delivery.mode: unavailable`, with the delivery
 error code in `reason`. It preserves the operation's status, outcome, correlation and confirmation;
@@ -503,6 +505,14 @@ it does not turn a saved download or completed world write into a failed operati
 cannot fit the configured budget, file adapter `path` and `destinationPath` may be omitted and are
 listed in `delivery.omittedOperationFields`. The original request id still identifies the operation.
 Payload or delivery failure does not authorize replaying the command.
+
+Before dispatch, MCP reserves enough room for the command's pending identity, including its
+idempotency key, request UUID, approval id, expiry, and known daemon and world identity.
+Downloads reserve their longer adapter continuation id. If the unavailable envelope cannot fit,
+`MCP_RESULT_BUDGET_TOO_SMALL` returns `details.delivery: not_sent` and the configured
+`inlineResultBytes`. Increase `--inline-result-bytes` before retrying. Admission preserves all
+pending fields and uses the same file-path omission rule as delivery. The 1,024-byte minimum
+does not guarantee that every command or key can be admitted.
 
 Download continuation ids have the reserved `mcp-download-` prefix followed by a UUID. They are
 valid only in their creating MCP process. `MCP_OPERATION_CONTEXT_LOST` carries the lost id and

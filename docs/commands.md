@@ -349,6 +349,9 @@ Cache eviction, expiry or delivery failure does not undo a successful world writ
 and must not trigger its replay. When delivery is unavailable, use the retained operation status,
 outcome and request identity. A small byte budget may omit file paths from the operation summary;
 `delivery.omittedOperationFields` names those omissions.
+Before dispatch, the server checks that the budget can retain a pending approval's identity,
+including any idempotency key. `MCP_RESULT_BUDGET_TOO_SMALL` means nothing was sent; increase
+`--inline-result-bytes` and reconnect. The 1,024-byte minimum cannot fit every command's identity.
 The shared [agent workflow](agent-workflow.md) describes targeting, previews, retries, and verification.
 
 When readiness fails, follow `bridge_status.userGuidance`. Confirm that the module is enabled in

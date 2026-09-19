@@ -416,9 +416,9 @@ describe("MCP through the authenticated daemon", () => {
     expect(requests.filter((request) => request.command === "file.upload")).toHaveLength(1);
   });
 
-  it("preserves a saved download when its delivery envelope exceeds the minimum budget", async () => {
+  it("preserves a saved download when its delivery envelope exceeds the admitted budget", async () => {
     const { client, allowed, requests } = await fixture({
-      options: { inlineResultBytes: 1024 },
+      options: { inlineResultBytes: 1280 },
       handler: (request) => response(request.id, { content: "YWJj" })
     });
     const destinationPath = join(allowed, "a".repeat(180) + ".png");
@@ -428,7 +428,7 @@ describe("MCP through the authenticated daemon", () => {
     });
     expect(await readFile(destinationPath, "utf8")).toBe("abc");
     expect(result.isError).not.toBe(true);
-    expect(resultByteLength(result)).toBeLessThanOrEqual(1024);
+    expect(resultByteLength(result)).toBeLessThanOrEqual(1280);
     expect(envelope.operation).toMatchObject({
       tool: "file_download",
       command: "file.read",

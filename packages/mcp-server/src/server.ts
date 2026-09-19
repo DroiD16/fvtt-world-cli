@@ -1,5 +1,4 @@
 import { McpServer } from "@modelcontextprotocol/server";
-import { PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 import type { z } from "zod";
 import {
   createApprovalManager,
@@ -12,7 +11,7 @@ import { createLocalFiles } from "./files.js";
 import { serializeMcpError } from "./errors.js";
 import { guidanceForError } from "./guidance.js";
 import { createInstructions } from "./instructions.js";
-import { ResultStore, DEFAULT_INLINE_RESULT_BYTES, type McpToolResult } from "./results.js";
+import { ResultStore, DEFAULT_INLINE_RESULT_BYTES, MCP_SERVER_INFO, type McpToolResult } from "./results.js";
 import { registerCommandTools } from "./tools/command-tools.js";
 import { registerServerTools } from "./tools/server-tools.js";
 import { registerFileTools } from "./tools/file-tools.js";
@@ -53,11 +52,10 @@ export async function createMcpServer(options: McpServerOptions) {
   const inlineResultBytes = options.inlineResultBytes ?? DEFAULT_INLINE_RESULT_BYTES;
   const approvalInlineWaitMs = options.approvalInlineWaitMs ?? DEFAULT_APPROVAL_INLINE_WAIT_MS;
   const results = new ResultStore({ inlineResultBytes });
-  const approvals = createApprovalManager(connection);
-  const server = new McpServer(
-    { name: "fvtt-world-cli", version: PROTOCOL_VERSION },
-    { instructions: createInstructions(files.allowedDirectories) }
-  );
+  const approvals = createApprovalManager(connection, { results });
+  const server = new McpServer(MCP_SERVER_INFO, {
+    instructions: createInstructions(files.allowedDirectories)
+  });
   let closePromise: Promise<void> | null = null;
   const close = () => (closePromise ??= approvals.close().finally(() => connection.close()));
   const originalClose = server.close.bind(server);
