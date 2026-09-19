@@ -84,9 +84,9 @@ describe("managed idle timer", () => {
     expect(onIdle).toHaveBeenCalledTimes(1);
   });
 
-  it("adds the grace after the latest protected result or pending GM decision expires", () => {
+  it("adds the grace after the latest protected result expires", () => {
     const expiresAt = 25_000;
-    let current = summary({ protectedResults: 1, pendingApprovals: 1, latestExpiresAt: expiresAt });
+    let current = summary({ protectedResults: 1, latestExpiresAt: expiresAt });
     const { timer, onIdle } = createTimer(() => current);
     timer.reevaluate();
     expect(timer.exitAt).toBe(expiresAt + GRACE_MS);

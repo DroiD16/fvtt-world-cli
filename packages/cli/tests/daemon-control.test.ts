@@ -566,9 +566,15 @@ describe("daemon control robustness", () => {
     expect(summary.unconfirmedApprovals).toEqual([]);
   });
 
-  it("keeps an unkeyed decision's hold past its advertised deadline until its outcome is confirmed", async () => {
-    const { daemon, config } = await startDaemon({ managed: true, idleGraceMs: 100 });
-    const bridge = track(
+  it("keeps an executing approval after client cancellation and expiry until a heartbeat confirms its outcome", async () => {
+    const { daemon, config } = await startDaemon({
+      managed: true,
+      idleGraceMs: 100,
+      requestTimeoutMs: 200,
+      approvalLinkOptions: { retentionMs: 100 },
+      heartbeatIntervalMs: 1_000
+    });
+    let bridge = track(
       await connectHarnessBridge(daemon, {
         pairingId: PAIRING_ID,
         credential: BRIDGE_CREDENTIAL,
@@ -577,7 +583,7 @@ describe("daemon control robustness", () => {
     );
     const cli = track(await connectHarnessCli(daemon, config.deviceCredential));
     const approvalId = "EEEEEEEEEEEEEEEEEEEEEE";
-    const expiresAt = Date.now() + 300;
+    const expiresAt = Date.now() + 100;
     cli.send(
       JSON.stringify({
         protocolVersion: PROTOCOL_VERSION,
@@ -601,6 +607,21 @@ describe("daemon control robustness", () => {
       )
     );
     await nextMessage(cli);
+    cli.send(
+      JSON.stringify({
+        protocolVersion: PROTOCOL_VERSION,
+        type: MESSAGE_TYPES.COMMAND_REQUEST,
+        id: "cancel-executing",
+        command: "approval.cancel",
+        params: { approvalId }
+      })
+    );
+    const cancel = await nextMessage(bridge);
+    bridge.send(
+      JSON.stringify(createCommandResponse({ id: cancel.id, result: { approvalId, status: "executing" } }))
+    );
+    await nextMessage(cli);
+    expect(daemon.holdSummary().pendingApprovals).toBe(1);
     cli.close();
     await waitFor(() => daemon.holdSummary().clients === 0);
     await sleep(600);
@@ -615,14 +636,14 @@ describe("daemon control robustness", () => {
     expect(busy.status).toBe(409);
     expect(busy.json.error.code).toBe(ERROR_CODES.DAEMON_BUSY);
 
-    const poller = track(await connectHarnessCli(daemon, config.deviceCredential));
-    poller.send(
-      JSON.stringify({
-        protocolVersion: PROTOCOL_VERSION,
-        type: MESSAGE_TYPES.COMMAND_REQUEST,
-        id: "await-1",
-        command: "approval.await",
-        params: { approvalId, waitMs: 0 }
+    bridge.close();
+    await waitFor(() => !daemon.sessionStore.hasActiveBridge());
+    expect(daemon.holdSummary().pendingApprovals).toBe(1);
+    bridge = track(
+      await connectHarnessBridge(daemon, {
+        pairingId: PAIRING_ID,
+        credential: BRIDGE_CREDENTIAL,
+        commands: ["system.ping", "approval.cancel", "approval.await", "scene.create"]
       })
     );
     const awaitRequest = await nextMessage(bridge);
@@ -640,8 +661,8 @@ describe("daemon control robustness", () => {
         })
       )
     );
-    await nextMessage(poller);
-    expect(daemon.holdSummary().pendingApprovals).toBe(0);
+    await waitFor(() => daemon.holdSummary().pendingApprovals === 0);
+    expect((await daemon.whenStopped()).reason).toBe("idle");
   });
 
   it("retries a refused idle shutdown after a bounded delay instead of spinning", async () => {

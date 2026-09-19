@@ -8,6 +8,7 @@ import {
 import { dirname } from "node:path";
 
 import {
+  APPROVAL_AWAIT_COMMAND,
   APPROVAL_CANCEL_COMMAND,
   AUTH_AWAIT_PARK_CAP_MS,
   AUTH_FIRST_MESSAGE_TIMEOUT_MS,
@@ -100,8 +101,8 @@ interface ShutdownCancelEntry {
 }
 
 interface TrackedApproval {
-  holdUntil: number;
-  command: string;
+  pollId: string | null;
+  polledAt: number;
 }
 
 const IDLE_SHUTDOWN_RETRY_MS = 30_000;
@@ -549,6 +550,7 @@ export class BridgeDaemon {
   }
 
   sweepHeartbeats(server: WebSocketServer) {
+    this.pollTrackedApprovals();
     for (const socket of server.clients) {
       const state = this.connectionStates.get(socket);
       if (!state) {
@@ -645,33 +647,34 @@ export class BridgeDaemon {
     return sockets;
   }
 
-  // A decision the GM took just before its deadline may still be executing, so the hold outlives
-  // the advertised expiry and ends on a confirmed settlement or this generous bound.
-  approvalHoldUntil(expiresAt: number) {
-    return expiresAt + this.requestTimeoutMs + this.approvalLinks.retentionMs;
-  }
-
-  pruneTrackedApprovals() {
+  pollTrackedApprovals() {
+    const bridge = this.sessionStore.activeBridgeSocket;
+    if (this.state !== "running" || !bridge || this.authorizedClientSockets().length > 0) return;
     const now = Date.now();
     for (const [approvalId, tracked] of this.pendingApprovals) {
-      if (tracked.holdUntil <= now) this.pendingApprovals.delete(approvalId);
+      if (tracked.pollId !== null && now - tracked.polledAt < this.requestTimeoutMs) continue;
+      tracked.pollId = `approval_${randomUUID()}`;
+      tracked.polledAt = now;
+      sendJson(bridge, {
+        protocolVersion: PROTOCOL_VERSION,
+        type: MESSAGE_TYPES.COMMAND_REQUEST,
+        id: tracked.pollId,
+        command: APPROVAL_AWAIT_COMMAND,
+        params: { approvalId, waitMs: 0 }
+      });
     }
   }
 
   openApprovalIds(): string[] {
-    this.pruneTrackedApprovals();
     return [...new Set([...this.pendingApprovals.keys(), ...this.approvalLinks.pendingApprovalIds()])];
   }
 
   holdSummary(): HoldSummary {
     this.idempotencyCache.prune();
     this.approvalLinks.prune();
-    this.pruneTrackedApprovals();
-    const expiries = [
-      this.idempotencyCache.latestExpiresAt(),
-      this.approvalLinks.latestExpiresAt(),
-      ...[...this.pendingApprovals.values()].map((tracked) => tracked.holdUntil)
-    ].filter((value): value is number => value !== null);
+    const expiries = [this.idempotencyCache.latestExpiresAt(), this.approvalLinks.latestExpiresAt()].filter(
+      (value): value is number => value !== null
+    );
     return {
       clients: this.authorizedClientSockets().length,
       pendingRequests: this.sessionStore.pendingRequests.size,
@@ -1511,7 +1514,9 @@ export class BridgeDaemon {
       if (this.cachedWorldId !== null && this.cachedWorldId !== idempotencyScope) {
         this.idempotencyCache.clear();
         this.approvalLinks.clear();
+        this.pendingApprovals.clear();
       }
+      for (const tracked of this.pendingApprovals.values()) tracked.pollId = null;
       this.cachedWorldId = idempotencyScope;
       const { lostKeyedRequests } = this.sessionStore.registerBridge(socket, newSession);
       this.tombstoneLostKeyedRequests(lostKeyedRequests);
@@ -1543,15 +1548,23 @@ export class BridgeDaemon {
       return;
     }
 
-    const { command, idempotency, worldId: matchedWorldId } = this.sessionStore.resolveResponse(message);
-    this.trackApprovalOutcome(command, message);
-
+    const trackedPoll = [...this.pendingApprovals.values()].find((tracked) => tracked.pollId === message.id);
+    if (trackedPoll && socket !== this.sessionStore.activeBridgeSocket) return;
+    if (trackedPoll) trackedPoll.pollId = null;
+    const {
+      command: forwardedCommand,
+      idempotency,
+      worldId: matchedWorldId
+    } = this.sessionStore.resolveResponse(message);
+    const command = trackedPoll ? APPROVAL_AWAIT_COMMAND : forwardedCommand;
     const inScope =
       socket === this.sessionStore.activeBridgeSocket ||
       (matchedWorldId !== null && matchedWorldId === this.cachedWorldId);
     if (!inScope) {
       return;
     }
+
+    this.trackApprovalOutcome(command, message);
 
     if (idempotency && message.ok === true) {
       this.idempotencyCache.storeIfAbsent(idempotency.key, idempotency.fingerprint, message);
@@ -1585,9 +1598,20 @@ export class BridgeDaemon {
     const pendingApproval = readPendingApprovalDetails(message);
     if (pendingApproval) {
       this.pendingApprovals.set(pendingApproval.approvalId, {
-        holdUntil: this.approvalHoldUntil(pendingApproval.expiresAt),
-        command: command ?? "unknown"
+        pollId: null,
+        polledAt: 0
       });
+      return;
+    }
+    const report = message.result as { approvalId?: string; status?: string } | undefined;
+    if (command === APPROVAL_CANCEL_COMMAND && message.ok && report?.status === "executing") return;
+    if (
+      command === APPROVAL_CANCEL_COMMAND &&
+      message.ok &&
+      report?.status === "resolved" &&
+      report.approvalId
+    ) {
+      this.pendingApprovals.delete(report.approvalId);
       return;
     }
     const settlement = readApprovalSettlement(command, message);

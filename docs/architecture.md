@@ -98,8 +98,11 @@ program that started it has no special claim on its lifetime, and a client that 
 stop it; the daemon notices the closed socket and re-evaluates. A request that Foundry may still
 be executing and a GM decision that is still open keep their hold after the client that raised them
 disconnects, so a crashed client cannot let the daemon exit or be replaced under running work; the
-hold ends with the response, the request timeout, or the confirmed outcome of the decision, and a
-decision whose outcome never arrives releases its hold only well past its deadline. A connected GM browser
+request hold ends with the response or request timeout. Approval holds have no execution deadline.
+The existing heartbeat polls their outcomes after a client leaves, releasing them when the bridge
+reports a terminal or unknown outcome. A bridge disconnect preserves these holds for reconnect;
+changing the pairing or world clears the old scope. If the bridge never returns, an explicit stop
+is needed. Unknown outcomes and lost scopes remain indeterminate. A connected GM browser
 is not a user of the daemon, so an idle exit can close a live bridge; the GM reconnects with
 *Connect* after the next start.
 

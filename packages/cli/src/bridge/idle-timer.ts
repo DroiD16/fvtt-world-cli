@@ -25,7 +25,7 @@ export function holdsAreEmpty(summary: HoldSummary) {
 }
 
 function hasLiveUsers(summary: HoldSummary) {
-  return summary.clients > 0 || summary.pendingRequests > 0;
+  return summary.clients > 0 || summary.pendingRequests > 0 || summary.pendingApprovals > 0;
 }
 
 export class IdleTimer {
