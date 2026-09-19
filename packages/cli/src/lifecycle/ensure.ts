@@ -203,6 +203,12 @@ export async function ensureDaemon({
       );
     }
 
+    if (recovery) {
+      const assessment = assessRecovery(readDaemonShutdownFact(stateDir), recovery);
+      if (assessment.verdict !== "recover") throw assessment.error;
+    }
+    if (signal?.aborted) throw abortedError();
+
     if (current.status === "mismatch") {
       const mismatch = current;
       const deadline = createDeadline(stopTimeoutMs, { now });

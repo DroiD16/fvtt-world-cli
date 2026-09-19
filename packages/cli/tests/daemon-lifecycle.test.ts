@@ -499,6 +499,58 @@ describe("recovery after a lost close frame", () => {
     ).toMatchObject({ verdict: "diagnose", error: { details: { reason: "corrupt_shutdown_record" } } });
   });
 
+  it.each(["explicit", "foreign", "corrupt"])(
+    "does not replace an incompatible listener during recovery with a %s shutdown record",
+    async (record) => {
+      const dir = tempDir();
+      const store = createCliConfigStore(join(dir, "config.json"));
+      const config = createEmptyConfig();
+      store.writeConfig(config);
+      const port = await freePort();
+      const fixture = await startFixture(port, config.deviceCredential, [
+        "--protocol-version=9.9.9",
+        "--managed",
+        "--hang"
+      ]);
+      if (record === "corrupt") writeFileSync(join(dir, "daemon-shutdown.json"), "{ not json");
+      else
+        writeDaemonShutdownFact(dir, {
+          instanceId: record === "explicit" ? KNOWN : OTHER,
+          reason: "explicit",
+          pid: 1,
+          at: new Date().toISOString()
+        });
+      let spawned = false;
+      await expect(
+        ensureDaemon({
+          configStore: store,
+          env: { FVTT_WORLD_CLI_DAEMON_URL: fixture.url },
+          recovery: { lastKnownInstanceId: KNOWN },
+          spawn: () => {
+            spawned = true;
+          },
+          stopTimeoutMs: 200,
+          pollMs: 20
+        })
+      ).rejects.toMatchObject({
+        details: {
+          reason:
+            record === "explicit"
+              ? "stopped"
+              : record === "foreign"
+                ? "ambiguous_shutdown_record"
+                : "corrupt_shutdown_record"
+        }
+      });
+      const state = await fetch(`http://127.0.0.1:${port}/fixture/state`, {
+        headers: { authorization: `Bearer ${config.deviceCredential}` }
+      }).then((response) => response.json());
+      expect(state).toEqual({ shutdownRequests: 0 });
+      expect(spawned).toBe(false);
+      expect(isAlive(fixture.child.pid as number)).toBe(true);
+    }
+  );
+
   it("never spawns during recovery when the record says the known instance was stopped, names another one, or is corrupt", async () => {
     const dir = tempDir();
     const store = createCliConfigStore(join(dir, "config.json"));
