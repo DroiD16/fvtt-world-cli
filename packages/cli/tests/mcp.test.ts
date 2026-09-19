@@ -57,14 +57,14 @@ describe("MCP serve command", () => {
     );
   });
 
-  it("keeps startup errors on stderr even with the global JSON flag", async () => {
+  it.each([
+    ["--json", "mcp", "serve", "--inline-result-bytes", "0"],
+    ["mcp", "--json", "serve", "--inline-result-bytes", "0"],
+    ["mcp", "serve", "--json", "--inline-result-bytes", "0"],
+    ["mcp", "--json", "serve", "--timeout-ms", "0"]
+  ])("keeps startup errors on stderr with global options in %j", async (...command) => {
     const deps = dependencies();
-    expect(
-      await executeCli(
-        ["node", "fvtt-world-cli", "--json", "mcp", "serve", "--inline-result-bytes", "0"],
-        deps
-      )
-    ).not.toBe(0);
+    expect(await executeCli(["node", "fvtt-world-cli", ...command], deps)).not.toBe(0);
     expect(deps.stdout.write).not.toHaveBeenCalled();
     expect(deps.stderr.write).toHaveBeenCalled();
   });
