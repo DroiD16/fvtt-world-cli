@@ -551,6 +551,43 @@ describe("recovery after a lost close frame", () => {
     }
   );
 
+  it.each(["info", "shutdown"])(
+    "does not recover over an explicit stop that begins during %s",
+    async (stopAt) => {
+      const dir = tempDir();
+      const store = createCliConfigStore(join(dir, "config.json"));
+      const config = createEmptyConfig();
+      store.writeConfig(config);
+      const fixture = await startFixture(await freePort(), config.deviceCredential, [
+        "--managed",
+        `--state-dir=${dir}`,
+        `--explicit-stop-at=${stopAt}`
+      ]);
+      let spawned = false;
+      await expect(
+        ensureDaemon({
+          configStore: store,
+          env: { FVTT_WORLD_CLI_DAEMON_URL: fixture.url },
+          recovery: { lastKnownInstanceId: KNOWN },
+          spawn: () => {
+            spawned = true;
+          },
+          startTimeoutMs: 200,
+          pollMs: 10
+        })
+      ).rejects.toMatchObject({
+        code: ERROR_CODES.DAEMON_START_FAILED,
+        details: {
+          reason: "ambiguous_shutdown_record",
+          recordedInstanceId: fixture.instanceId,
+          recordedReason: "explicit"
+        }
+      });
+      expect(spawned).toBe(false);
+      expect(await fixture.exited).toBe(0);
+    }
+  );
+
   it("never spawns during recovery when the record says the known instance was stopped, names another one, or is corrupt", async () => {
     const dir = tempDir();
     const store = createCliConfigStore(join(dir, "config.json"));
@@ -773,12 +810,17 @@ describe("ensureDaemon", () => {
       )
     );
     const port = await freePort();
-    const fixture = await startFixture(port, credential, ["--protocol-version=9.9.9", "--managed"]);
+    const fixture = await startFixture(port, credential, [
+      "--protocol-version=9.9.9",
+      "--managed",
+      `--state-dir=${dir}`
+    ]);
     const started: Array<ReturnType<typeof createBridgeDaemon>> = [];
 
     const result = await ensureDaemon({
       configStore: store,
       env: { FVTT_WORLD_CLI_DAEMON_URL: fixture.url },
+      recovery: { lastKnownInstanceId: "0f3c1c9e-1b2a-4c3d-8e4f-5a6b7c8d9e0f" },
       spawn: inProcessSpawner(started),
       pollMs: 20,
       stopTimeoutMs: 5_000

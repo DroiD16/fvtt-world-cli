@@ -2,6 +2,8 @@
 // protocol version and serves the HTTP control contract, so version replacement, busy refusal,
 // missing routes and a hanging stop can be exercised without touching release metadata.
 import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createServer } from "node:http";
 
 import { WebSocketServer } from "ws";
@@ -24,6 +26,31 @@ let shutdownRequests = 0;
 const instanceId = randomUUID();
 const startedAt = Date.now();
 let state = "running";
+let stopReason = "replacement";
+
+function beginStop(reason) {
+  if (state === "stopping") return;
+  stopReason = reason;
+  const stateDir = args.get("state-dir");
+  if (stateDir) {
+    writeFileSync(
+      join(stateDir, "daemon-shutdown.json"),
+      JSON.stringify({ instanceId, reason, pid: process.pid, at: new Date().toISOString() })
+    );
+  }
+  state = "stopping";
+  if (!hang) {
+    setTimeout(
+      () => {
+        wss.close();
+        httpServer.close();
+        httpServer.closeAllConnections();
+        process.exit(0);
+      },
+      dropShutdownResponse ? 400 : 50
+    );
+  }
+}
 
 function info() {
   return {
@@ -36,7 +63,7 @@ function info() {
     uptimeMs: Date.now() - startedAt,
     daemonUrl: `ws://127.0.0.1:${port}/`,
     state,
-    ...(state === "stopping" ? { stopReason: "replacement" } : {}),
+    ...(state === "stopping" ? { stopReason } : {}),
     clients: { authorized: busy ? 1 : 0 },
     bridge: { connected: false, worldId: null, worldTitle: null },
     requests: { pending: 0 },
@@ -66,6 +93,7 @@ const httpServer = createServer((request, response) => {
     return;
   }
   if (request.method === "GET" && request.url === "/daemon/info") {
+    if (args.get("explicit-stop-at") === "info") beginStop("explicit");
     send(response, 200, info());
     return;
   }
@@ -94,21 +122,10 @@ const httpServer = createServer((request, response) => {
         });
         return;
       }
-      state = "stopping";
+      beginStop(args.get("explicit-stop-at") === "shutdown" ? "explicit" : "replacement");
       shutdownRequests += 1;
       if (dropShutdownResponse) response.socket.destroy();
       else send(response, 202, { status: "stopping", instanceId });
-      if (!hang) {
-        setTimeout(
-          () => {
-            wss.close();
-            httpServer.close();
-            httpServer.closeAllConnections();
-            process.exit(0);
-          },
-          dropShutdownResponse ? 400 : 50
-        );
-      }
     });
     return;
   }

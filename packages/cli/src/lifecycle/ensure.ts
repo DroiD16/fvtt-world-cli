@@ -321,9 +321,17 @@ export async function ensureDaemon({
       );
     }
 
-    if (recovery && replaced === null) {
-      const assessment = assessRecovery(readDaemonShutdownFact(stateDir), recovery);
-      if (assessment.verdict !== "recover") throw assessment.error;
+    if (recovery) {
+      const reading = readDaemonShutdownFact(stateDir);
+      const confirmedReplacement =
+        replaced !== null &&
+        reading.status === "present" &&
+        reading.fact.instanceId === replaced.instanceId &&
+        reading.fact.reason === "replacement";
+      if (!confirmedReplacement) {
+        const assessment = assessRecovery(reading, recovery);
+        if (assessment.verdict !== "recover") throw assessment.error;
+      }
     }
     if (signal?.aborted) throw abortedError();
 
