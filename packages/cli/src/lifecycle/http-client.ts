@@ -100,7 +100,7 @@ function performRequest(
         response.on("error", (error) => reject(transportFailure(error)));
       }
     );
-    req.setTimeout(timeoutMs, () => {
+    const expire = () =>
       req.destroy(
         new DaemonTransportError(
           ERROR_CODES.DAEMON_UNAVAILABLE,
@@ -108,7 +108,10 @@ function performRequest(
           { reason: "timeout", timeoutMs }
         )
       );
-    });
+    // req.setTimeout only watches socket inactivity; the wall-clock timer bounds a trickling listener.
+    const wallClock = setTimeout(expire, timeoutMs);
+    req.setTimeout(timeoutMs, expire);
+    req.on("close", () => clearTimeout(wallClock));
     req.on("error", (error) => reject(transportFailure(error)));
     if (payload) req.write(payload);
     req.end();

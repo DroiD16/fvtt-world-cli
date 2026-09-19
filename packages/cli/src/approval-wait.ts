@@ -299,6 +299,33 @@ export function createApprovalWait({
       return null;
     };
 
+    const remaining = () => deadlineAt - now();
+
+    const untilInterrupted = async <T>(work: Promise<T>): Promise<T | "interrupted"> => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let onAbort = () => {};
+      const interruption = new Promise<"interrupted">((resolve) => {
+        const budget = remaining();
+        if (Number.isFinite(budget)) {
+          timer = setTimeout(() => resolve("interrupted"), Math.max(0, Math.ceil(budget)));
+        }
+        onAbort = () => resolve("interrupted");
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
+      try {
+        return await Promise.race([work, interruption]);
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      }
+    };
+
+    const boundedSleep = async (ms: number) => {
+      const budget = Number.isFinite(remaining()) ? Math.min(ms, Math.ceil(remaining())) : ms;
+      if (budget <= 0 || signal?.aborted) return;
+      await untilInterrupted(sleep(budget));
+    };
+
     try {
       let retryDelayMs = APPROVAL_RETRY_BASE_DELAY_MS;
 
@@ -310,10 +337,13 @@ export function createApprovalWait({
 
         pollAbort = new AbortController();
         unlink = linkAbort(signal, pollAbort);
-        const remainingMs = deadlineAt - now();
-        const waitMs = Math.min(APPROVAL_AWAIT_PARK_CAP_MS, Math.max(0, Math.floor(remainingMs)));
+        const remainingMs = remaining();
+        const waitMs = Math.min(
+          APPROVAL_AWAIT_PARK_CAP_MS,
+          Math.max(0, Math.floor(remainingMs) - AWAIT_FLOOR_MARGIN_MS)
+        );
         const requestTimeoutMs = Number.isFinite(remainingMs)
-          ? Math.min(pollTimeoutMs, Math.max(1, Math.ceil(remainingMs) + AWAIT_FLOOR_MARGIN_MS))
+          ? Math.min(pollTimeoutMs, Math.max(1, Math.ceil(remainingMs)))
           : pollTimeoutMs;
         const step = await pollOnce(pollAbort.signal, waitMs, requestTimeoutMs);
         unlink();
@@ -329,7 +359,7 @@ export function createApprovalWait({
           if (stopBeforeSleep) {
             return stopBeforeSleep;
           }
-          await sleep(APPROVAL_EMPTY_POLL_DELAY_MS);
+          await boundedSleep(APPROVAL_EMPTY_POLL_DELAY_MS);
           continue;
         }
 
@@ -342,14 +372,24 @@ export function createApprovalWait({
           return { kind: "settled", envelope: step.envelope };
         }
 
-        await sleep(retryDelayMs);
+        await boundedSleep(retryDelayMs);
         retryDelayMs = Math.min(retryDelayMs * 2, APPROVAL_RETRY_MAX_DELAY_MS);
+
+        const stopBeforeReconnect = interrupted();
+        if (stopBeforeReconnect) {
+          return stopBeforeReconnect;
+        }
 
         if (reconnect && step.connectionLost) {
           let failure: unknown = null;
-          await reconnect().catch((error: unknown) => {
-            failure = error;
-          });
+          const outcome = await untilInterrupted(
+            reconnect().catch((error: unknown) => {
+              failure = error;
+            })
+          );
+          if (outcome === "interrupted") {
+            return interrupted() ?? { kind: "pending", pending, reason: "deadline" };
+          }
           if (failure !== null && now() > expiresAt + APPROVAL_RETRY_MARGIN_MS) {
             return { kind: "settled", envelope: toTransportErrorEnvelope(failure) };
           }

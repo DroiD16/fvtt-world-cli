@@ -95,9 +95,12 @@ therefore end up with one credential and one daemon.
 A managed daemon keeps running while an authenticated client socket, a pending request, an open GM
 decision, or a protected result holds it, and leaves after an idle grace once none does. The
 program that started it has no special claim on its lifetime, and a client that exits does not
-stop it; the daemon notices the closed socket and re-evaluates. A connected GM browser is not a
-user of the daemon, so an idle exit can close a live bridge; the GM reconnects with *Connect*
-after the next start.
+stop it; the daemon notices the closed socket and re-evaluates. A request that Foundry may still
+be executing and a GM decision that is still open keep their hold after the client that raised them
+disconnects, so a crashed client cannot let the daemon exit or be replaced under running work; the
+hold ends with the response, the request timeout, or the decision's expiry. A connected GM browser
+is not a user of the daemon, so an idle exit can close a live bridge; the GM reconnects with
+*Connect* after the next start.
 
 Process control is deliberately independent of the world-command protocol. The two HTTP routes
 and the stop close frame keep one contract across releases, because their job is to let a newer

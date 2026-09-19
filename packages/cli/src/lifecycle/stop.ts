@@ -1,7 +1,9 @@
 import { ERROR_CODES } from "@fvtt-world-cli/protocol";
 
 import { DaemonTransportError } from "../transport-util.js";
+import { abortableSleep, createDeadline, type Deadline } from "./deadline.js";
 import {
+  DAEMON_HTTP_TIMEOUT_MS,
   readDaemonInfo,
   requestDaemonShutdown,
   type DaemonControlOptions,
@@ -15,8 +17,9 @@ export interface StopDaemonOptions extends DaemonControlOptions {
   mode?: "ifIdle" | "explicit";
   stopTimeoutMs?: number;
   pollMs?: number;
+  signal?: AbortSignal;
   now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
 export interface StopDaemonResult {
@@ -30,6 +33,10 @@ export interface StopDaemonResult {
   replacedBy: string | null;
 }
 
+export type DaemonLeaveOutcome =
+  | { left: true; portReleased: true; replacedBy: null; lastInfo: DaemonInfo | null }
+  | { left: true; portReleased: false; replacedBy: string; lastInfo: DaemonInfo };
+
 function isTransport(error: unknown, code: string, reasons?: string[]): error is DaemonTransportError {
   if (!(error instanceof DaemonTransportError) || error.code !== code) return false;
   if (!reasons) return true;
@@ -40,67 +47,82 @@ export function isDaemonAbsent(error: unknown) {
   return isTransport(error, ERROR_CODES.DAEMON_UNAVAILABLE, ["connect_error"]);
 }
 
-function isConnectionReset(error: unknown) {
-  return isTransport(error, ERROR_CODES.DAEMON_UNAVAILABLE, ["closed"]);
+function isInconclusiveInspection(error: unknown) {
+  return (
+    isTransport(error, ERROR_CODES.DAEMON_UNAVAILABLE, ["closed", "timeout"]) ||
+    isTransport(error, ERROR_CODES.INVALID_MESSAGE) ||
+    isTransport(error, ERROR_CODES.UNAUTHORIZED)
+  );
 }
 
-async function readInfoOrAbsent(options: DaemonControlOptions): Promise<DaemonInfo | null> {
-  try {
-    return await readDaemonInfo(options);
-  } catch (error) {
-    if (isDaemonAbsent(error)) return null;
-    throw error;
-  }
+function abortedError(what: string) {
+  return new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, `Stopped ${what} on request`, {
+    reason: "closed"
+  });
 }
 
+function boundedControl(control: DaemonControlOptions, deadline: Deadline): DaemonControlOptions {
+  return { ...control, timeoutMs: deadline.clamp(control.timeoutMs ?? DAEMON_HTTP_TIMEOUT_MS) };
+}
+
+// Only a refused connection proves that the address is free; every other failure keeps the wait going.
 export async function waitForDaemonToLeave({
   daemonUrl,
   deviceCredential,
   instanceId,
-  deadlineAt,
+  deadline,
   pollMs = STOP_POLL_MS,
   timeoutMs,
-  now = () => Date.now(),
-  sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+  signal,
+  sleep = abortableSleep
 }: DaemonControlOptions & {
   instanceId: string;
-  deadlineAt: number;
+  deadline: Deadline;
   pollMs?: number;
-  now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
-}): Promise<{ portReleased: boolean; replacedBy: string | null; lastInfo: DaemonInfo | null }> {
+  signal?: AbortSignal;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}): Promise<DaemonLeaveOutcome> {
+  const requestTimeoutMs = timeoutMs ?? DAEMON_HTTP_TIMEOUT_MS;
+  const control = { daemonUrl, deviceCredential };
   let lastInfo: DaemonInfo | null = null;
-  const startedAt = now();
+  let lastFailure: DaemonTransportError | null = null;
   for (;;) {
-    let info: DaemonInfo | null;
+    if (signal?.aborted) throw abortedError("waiting for the daemon to leave");
+    const budgetMs = deadline.clamp(requestTimeoutMs);
     try {
-      info = await readInfoOrAbsent({ daemonUrl, deviceCredential, ...(timeoutMs ? { timeoutMs } : {}) });
-    } catch (error) {
-      if (
-        isConnectionReset(error) ||
-        isTransport(error, ERROR_CODES.INVALID_MESSAGE) ||
-        isTransport(error, ERROR_CODES.UNAUTHORIZED)
-      ) {
-        info = lastInfo;
-      } else {
-        throw error;
+      const info = await readDaemonInfo({ ...control, timeoutMs: budgetMs });
+      if (info.instanceId !== instanceId) {
+        return { left: true, portReleased: false, replacedBy: info.instanceId, lastInfo: info };
       }
+      lastInfo = info;
+      lastFailure = null;
+    } catch (error) {
+      if (isDaemonAbsent(error)) {
+        return { left: true, portReleased: true, replacedBy: null, lastInfo };
+      }
+      if (!isInconclusiveInspection(error)) throw error;
+      const cutShortByDeadline =
+        budgetMs < requestTimeoutMs && isTransport(error, ERROR_CODES.DAEMON_UNAVAILABLE, ["timeout"]);
+      if (!cutShortByDeadline) lastFailure = error as DaemonTransportError;
     }
-    if (info === null) {
-      return { portReleased: true, replacedBy: null, lastInfo };
-    }
-    if (info.instanceId !== instanceId) {
-      return { portReleased: false, replacedBy: info.instanceId, lastInfo: info };
-    }
-    lastInfo = info;
-    if (now() >= deadlineAt) {
+    if (deadline.expired()) {
       throw new DaemonTransportError(
         ERROR_CODES.DAEMON_STOP_TIMEOUT,
-        `Daemon instance ${instanceId} (pid ${info.pid}) accepted the stop but was still serving ${info.daemonUrl} after ${Math.round(now() - startedAt)}ms; nothing was killed. If the process is hung, end it with your operating system's tools`,
-        { reason: "stop_timeout", instanceId, pid: info.pid, state: info.state }
+        `Daemon instance ${instanceId}${lastInfo ? ` (pid ${lastInfo.pid})` : ""} was still bound to ${daemonUrl} when the wait ran out; nothing was killed. If the process is hung, end it with your operating system's tools`,
+        {
+          reason: "stop_timeout",
+          instanceId,
+          pid: lastInfo?.pid ?? null,
+          state: lastInfo?.state ?? null,
+          lastInspection: lastFailure
+            ? { code: lastFailure.code, ...(lastFailure.details ?? {}) }
+            : lastInfo
+              ? "answered"
+              : "none"
+        }
       );
     }
-    await sleep(pollMs);
+    await sleep(deadline.clamp(pollMs), signal);
   }
 }
 
@@ -111,24 +133,36 @@ export async function stopDaemon({
   timeoutMs,
   stopTimeoutMs = DAEMON_STOP_TIMEOUT_MS,
   pollMs = STOP_POLL_MS,
+  signal,
   now = () => Date.now(),
-  sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+  sleep = abortableSleep
 }: StopDaemonOptions): Promise<StopDaemonResult> {
   const control = { daemonUrl, deviceCredential, ...(timeoutMs ? { timeoutMs } : {}) };
   const startedAt = now();
-  const info = await readDaemonInfo(control);
-  const deadlineAt = startedAt + stopTimeoutMs;
+  const deadline = createDeadline(stopTimeoutMs, { now });
+  const info = await readDaemonInfo(boundedControl(control, deadline));
 
   let reason: StopDaemonResult["reason"] =
     info.stopReason ?? (mode === "ifIdle" ? "replacement" : "explicit");
   if (info.state !== "stopping") {
+    if (signal?.aborted) throw abortedError("the daemon stop");
     try {
-      await requestDaemonShutdown({ ...control, instanceId: info.instanceId, mode });
+      await requestDaemonShutdown({
+        ...boundedControl(control, deadline),
+        instanceId: info.instanceId,
+        mode
+      });
     } catch (error) {
       if (!isTransport(error, ERROR_CODES.DAEMON_UNAVAILABLE, ["timeout", "closed"])) {
         throw error;
       }
-      const current = await readInfoOrAbsent(control);
+      let current: DaemonInfo | null;
+      try {
+        current = await readDaemonInfo(boundedControl(control, deadline));
+      } catch (inspection) {
+        if (!isDaemonAbsent(inspection)) throw inspection;
+        current = null;
+      }
       if (current !== null && current.instanceId !== info.instanceId) {
         throw new DaemonTransportError(
           ERROR_CODES.DAEMON_INSTANCE_CHANGED,
@@ -150,9 +184,9 @@ export async function stopDaemon({
   const left = await waitForDaemonToLeave({
     ...control,
     instanceId: info.instanceId,
-    deadlineAt,
+    deadline,
     pollMs,
-    now,
+    signal,
     sleep
   });
   return {

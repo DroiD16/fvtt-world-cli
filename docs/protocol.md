@@ -118,12 +118,23 @@ operator signal counts as `explicit`. Every connected local client receives it, 
 that asked. The GM socket closes as before, so the bridge's terminal-stop and reconnect behaviour
 is unchanged. Alongside the close frame the daemon writes `daemon-shutdown.json` with the same
 instance id and reason into its configuration directory before it confirms the stop; when the
-record cannot be written, the stop is not accepted.
+record cannot be written, the stop is not accepted. An operator signal in that state still ends
+the process, but without the close frame, and the daemon's output names the cause.
 
 A client stopping a daemon waits until the instance no longer answers and the address is free;
-the 202 alone is not a completed stop. If the instance keeps its address past the deadline the
-client reports `DAEMON_STOP_TIMEOUT` without signalling the process. A lost response is resolved
-by reading `/daemon/info` again; a stop meant for one instance is never carried over to another.
+the 202 alone is not a completed stop. Only a refused connection counts as a free address. A reset,
+a timeout, a rejected credential, or an answer without the control contract keeps the wait going,
+and every request and pause in that wait is bounded by the same deadline. If the address is still
+bound when the deadline passes, the client reports `DAEMON_STOP_TIMEOUT` without signalling the
+process; `details.lastInspection` carries the last answer it got, so a foreign listener and a
+hung instance are told apart. A lost response is resolved by reading `/daemon/info` again; a stop
+meant for one instance is never carried over to another.
+
+A library client that lost its connection without a close frame passes the instance it knew to
+`ensureDaemon` as `recovery`. The daemon's own shutdown record for that instance yields
+`DAEMON_UNAVAILABLE` with `details.reason: "stopped"` and `details.daemonStop`; a record naming
+another instance yields `DAEMON_START_FAILED` with `details.reason: "ambiguous_shutdown_record"`,
+and an unreadable record `corrupt_shutdown_record`. None of the three starts a daemon.
 
 ## Bridge sessions
 
@@ -342,7 +353,8 @@ Daemon lifecycle codes describe the local process rather than a command: `DAEMON
 (a daemon of another release answers the address; `details.replacement` says whether it was
 replaced, refused, or could not be reached), `DAEMON_PORT_OCCUPIED` (something other than a daemon
 listens there), `DAEMON_NOT_MANAGED`, `DAEMON_BUSY`, `DAEMON_INSTANCE_CHANGED`,
-`DAEMON_START_FAILED` (start lock or spawn problems, with the log path), and
+`DAEMON_START_FAILED` (start lock, shutdown record, or spawn problems, with `details.reason` and
+the log path where one exists), and
 `DAEMON_STOP_TIMEOUT`. A connection closed by a stopping daemon surfaces as `DAEMON_UNAVAILABLE`
 with `details.daemonStop` carrying the instance id and reason from the close frame.
 

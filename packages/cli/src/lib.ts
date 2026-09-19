@@ -24,6 +24,7 @@ export {
   type DaemonStopSummary
 } from "./bridge/daemon.js";
 export { DEFAULT_CLIENT_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS } from "./bridge/session-store.js";
+export { requestControl, type RequestControlOptions } from "./client/control.js";
 export {
   connectDaemonClient,
   sendCommand,
@@ -50,10 +51,13 @@ export {
   type ResolvedRemoteCommandConfig
 } from "./config.js";
 export { localErrorEnvelope, localSuccessEnvelope, toTransportErrorEnvelope } from "./envelopes.js";
+export { abortableSleep, createDeadline, type Deadline } from "./lifecycle/deadline.js";
 export {
   DAEMON_LOG_RELATIVE_PATH,
   DAEMON_START_TIMEOUT_MS,
+  assessRecovery,
   ensureDaemon,
+  type DaemonRecoveryContext,
   type EnsureDaemonOptions,
   type EnsureDaemonResult,
   type LifecycleLogger
@@ -103,6 +107,7 @@ export {
   isDaemonAbsent,
   stopDaemon,
   waitForDaemonToLeave,
+  type DaemonLeaveOutcome,
   type StopDaemonOptions,
   type StopDaemonResult
 } from "./lifecycle/stop.js";

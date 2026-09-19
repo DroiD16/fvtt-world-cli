@@ -266,12 +266,14 @@ where world commands would only get `UNSUPPORTED_PROTOCOL_VERSION`. Against a da
 without `--managed`, `bridge stop` fails with `DAEMON_NOT_MANAGED` and leaves it running. An
 explicit stop cancels GM decisions that are still open, gives in-flight requests a few seconds to
 finish, and then reports any it could not settle as indeterminate. A daemon that accepted the stop
-but kept its address past the wait yields `DAEMON_STOP_TIMEOUT`; the CLI never kills a process by
+but kept its address past the wait yields `DAEMON_STOP_TIMEOUT`, as does an address where something
+else keeps answering; the error names the last answer it saw. The CLI never kills a process by
 pid, so a hung daemon is ended with the operating system's tools.
 
 Every stop, including Ctrl+C, tells connected local clients why the daemon left: `explicit` for a
 requested stop or an operator signal, `idle` for an idle exit, and `replacement` when a newer
-release replaced an idle managed daemon of an older one.
+release replaced an idle managed daemon of an older one. A daemon that cannot write its shutdown
+record refuses a requested stop and, on Ctrl+C, exits without that notice after printing the cause.
 
 ## Local configuration
 
@@ -285,6 +287,7 @@ If set, `XDG_CONFIG_HOME` places configuration under `$XDG_CONFIG_HOME/fvtt-worl
 - macOS: `~/Library/Application Support/fvtt-world-cli`.
 - Windows: `%APPDATA%\fvtt-world-cli`.
 
-The same directory holds the daemon's lifecycle files: `daemon.lock` while a start is in progress,
-`daemon-shutdown.json` with the instance id and reason of the last requested stop, and
-`logs/daemon.log` for a daemon started by another program. None of them contains a credential.
+The same directory holds the daemon's lifecycle files: `daemon.lock` while a start is in progress
+(with a short-lived `daemon.lock.reclaim` directory while a stale lock is being reclaimed),
+`daemon-shutdown.json` with the instance id and reason of the last stop, and `logs/daemon.log` for
+a daemon started by another program. None of them contains a credential.

@@ -727,8 +727,8 @@ describe("approval wait core", () => {
       reason: "deadline"
     });
     expect(harness.calls).toHaveLength(1);
-    expect(harness.calls[0].params).toEqual({ approvalId: APPROVAL_ID, waitMs: 3_000 });
-    expect(harness.calls[0].timeoutMs).toBe(3_000 + AWAIT_FLOOR_MARGIN_MS);
+    expect(harness.calls[0].params).toEqual({ approvalId: APPROVAL_ID, waitMs: 0 });
+    expect(harness.calls[0].timeoutMs).toBe(3_000);
   });
 
   it("keeps a far deadline from shortening the protocol park", async () => {

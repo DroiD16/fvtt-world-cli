@@ -182,12 +182,22 @@ ever ends a process by pid: an unresponsive daemon yields a diagnostic and is ha
 operating system's tools.
 
 The start lock `daemon.lock` in the configuration directory keeps two concurrent starts from
-creating two credentials or two daemons. It records the holder's pid and a random token; a lock
-older than a minute is removed only when that pid is gone, and a holder removes only its own lock.
+creating two credentials or two daemons. It records the holder's pid and a random token and is
+published with a hard link, so a crash never leaves an empty lock behind. A lock older than a
+minute is reclaimed only when its record is readable and the recorded pid is gone. Reclaimers take
+turns through the directory `daemon.lock.reclaim` and re-read the record before removing it, so a
+lock that another start published in the meantime survives. A lock without a readable record, and
+a reclaim guard left behind by an interrupted reclaim, are never removed automatically; the waiting
+start fails with `DAEMON_START_FAILED` and names what it found. A holder removes only its own lock.
+
 The shutdown record `daemon-shutdown.json` names the stopped instance and the reason so that a
-client which missed the close frame does not restart a daemon the user stopped on purpose. The
-detached daemon's `logs/daemon.log` contains what the daemon prints, never a credential. Processes
-of the same OS user can read all three files, as they can read the configuration.
+client which missed the close frame does not restart a daemon the user stopped on purpose. A record
+that names another instance, or one that cannot be parsed, gives such a client a diagnostic instead
+of a new daemon; only a missing record leaves a fresh start open. A daemon that cannot write the
+record refuses a requested stop; an operator signal in that state still ends the process, without
+a confirmed stop notice. The detached daemon's `logs/daemon.log` contains what the daemon prints,
+never a credential. Processes of the same OS user can read all of these files, as they can read
+the configuration.
 
 ## Availability and resource limits
 

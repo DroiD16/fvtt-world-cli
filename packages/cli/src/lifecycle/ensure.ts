@@ -9,9 +9,17 @@ import {
   resolveRemoteCommandConfig
 } from "../config.js";
 import { DaemonTransportError } from "../transport-util.js";
-import { readDaemonInfo, requestDaemonShutdown, type DaemonInfo } from "./http-client.js";
+import { abortableSleep, createDeadline, type Deadline } from "./deadline.js";
+import {
+  DAEMON_HTTP_TIMEOUT_MS,
+  readDaemonInfo,
+  requestDaemonShutdown,
+  type DaemonControlOptions,
+  type DaemonInfo
+} from "./http-client.js";
 import { acquireDaemonLock } from "./lock.js";
-import { probeDaemon, type DaemonProbe } from "./probe.js";
+import { DAEMON_PROBE_TIMEOUT_MS, probeDaemon, type DaemonProbe } from "./probe.js";
+import { readDaemonShutdownFact, type DaemonShutdownFactReading } from "./shutdown-fact.js";
 import { type DaemonSpawner } from "./spawn.js";
 import { DAEMON_STOP_TIMEOUT_MS, waitForDaemonToLeave } from "./stop.js";
 
@@ -24,19 +32,25 @@ export interface LifecycleLogger {
   warn(payload: Record<string, unknown>, message: string): void;
 }
 
+export interface DaemonRecoveryContext {
+  lastKnownInstanceId: string;
+}
+
 export interface EnsureDaemonOptions {
   configStore: CliConfigStore;
   spawn: DaemonSpawner;
   env?: NodeJS.ProcessEnv;
   logger?: LifecycleLogger;
+  recovery?: DaemonRecoveryContext;
   lockWaitMs?: number;
   startTimeoutMs?: number;
   stopTimeoutMs?: number;
   probeTimeoutMs?: number;
   httpTimeoutMs?: number;
   pollMs?: number;
+  signal?: AbortSignal;
   now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
 export interface EnsureDaemonResult {
@@ -70,19 +84,79 @@ function mismatchError(
   );
 }
 
+function bounded(control: DaemonControlOptions, deadline: Deadline): DaemonControlOptions {
+  return { ...control, timeoutMs: deadline.clamp(control.timeoutMs ?? DAEMON_HTTP_TIMEOUT_MS) };
+}
+
+function abortedError() {
+  return new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, "Stopped ensuring the daemon on request", {
+    reason: "closed"
+  });
+}
+
+export function assessRecovery(
+  reading: DaemonShutdownFactReading,
+  recovery: DaemonRecoveryContext
+):
+  | { verdict: "recover" }
+  | { verdict: "stopped"; error: DaemonTransportError }
+  | { verdict: "diagnose"; error: DaemonTransportError } {
+  if (reading.status === "absent") {
+    return { verdict: "recover" };
+  }
+  if (reading.status === "corrupt") {
+    return {
+      verdict: "diagnose",
+      error: new DaemonTransportError(
+        ERROR_CODES.DAEMON_START_FAILED,
+        `The daemon shutdown record at ${reading.path} is unreadable (${reading.message}); no daemon was started. Inspect the record and the daemon log, then remove the record to allow a fresh start`,
+        { reason: "corrupt_shutdown_record", path: reading.path }
+      )
+    };
+  }
+  if (reading.fact.instanceId === recovery.lastKnownInstanceId) {
+    return {
+      verdict: "stopped",
+      error: new DaemonTransportError(
+        ERROR_CODES.DAEMON_UNAVAILABLE,
+        `Daemon instance ${reading.fact.instanceId} was stopped on purpose (${reading.fact.reason}) and is not restarted automatically; a new connection has to be requested explicitly`,
+        {
+          reason: "stopped",
+          daemonStop: { instanceId: reading.fact.instanceId, reason: reading.fact.reason }
+        }
+      )
+    };
+  }
+  return {
+    verdict: "diagnose",
+    error: new DaemonTransportError(
+      ERROR_CODES.DAEMON_START_FAILED,
+      `The last recorded daemon stop names instance ${reading.fact.instanceId} (${reading.fact.reason}), not the instance ${recovery.lastKnownInstanceId} this client knew; no daemon was started. Another client stopped or replaced the daemon, so the state needs a look before a new start`,
+      {
+        reason: "ambiguous_shutdown_record",
+        recordedInstanceId: reading.fact.instanceId,
+        recordedReason: reading.fact.reason,
+        lastKnownInstanceId: recovery.lastKnownInstanceId
+      }
+    )
+  };
+}
+
 export async function ensureDaemon({
   configStore,
   spawn,
   env = process.env,
   logger = silentLogger,
+  recovery,
   lockWaitMs,
   startTimeoutMs = DAEMON_START_TIMEOUT_MS,
   stopTimeoutMs = DAEMON_STOP_TIMEOUT_MS,
-  probeTimeoutMs,
-  httpTimeoutMs,
+  probeTimeoutMs = DAEMON_PROBE_TIMEOUT_MS,
+  httpTimeoutMs = DAEMON_HTTP_TIMEOUT_MS,
   pollMs = START_POLL_MS,
+  signal,
   now = () => Date.now(),
-  sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+  sleep = abortableSleep
 }: EnsureDaemonOptions): Promise<EnsureDaemonResult> {
   const configPath = configStore.getConfigPath();
   const stateDir = dirname(configPath);
@@ -90,48 +164,50 @@ export async function ensureDaemon({
     stateDir,
     ...(lockWaitMs === undefined ? {} : { waitMs: lockWaitMs }),
     now,
-    sleep
+    sleep: (ms) => sleep(ms, signal)
   });
 
   try {
     const config = readOrCreateConfig(configStore);
     const { daemonUrl, deviceCredential } = resolveRemoteCommandConfig({ env, persistedConfig: config });
-    const probeOptions = {
-      daemonUrl,
-      deviceCredential,
-      ...(probeTimeoutMs ? { timeoutMs: probeTimeoutMs } : {})
-    };
-    const control = { daemonUrl, deviceCredential, ...(httpTimeoutMs ? { timeoutMs: httpTimeoutMs } : {}) };
+    const control = { daemonUrl, deviceCredential, timeoutMs: httpTimeoutMs };
     const base = { daemonUrl, deviceCredential, configPath, stateDir };
+    const probe = (deadline?: Deadline) =>
+      probeDaemon({
+        daemonUrl,
+        deviceCredential,
+        timeoutMs: deadline ? deadline.clamp(probeTimeoutMs) : probeTimeoutMs
+      });
 
-    let probe = await probeDaemon(probeOptions);
+    let current = await probe();
     let replaced: EnsureDaemonResult["replaced"] = null;
 
-    if (probe.status === "ready") {
+    if (current.status === "ready") {
       return { ...base, spawned: false, replaced: null };
     }
-    if (probe.status === "unauthorized") {
+    if (current.status === "unauthorized") {
       throw new DaemonTransportError(
         ERROR_CODES.UNAUTHORIZED,
-        `${probe.message} (${configPath}); stop that daemon from its own terminal or point this client at its configuration`,
+        `${current.message} (${configPath}); stop that daemon from its own terminal or point this client at its configuration`,
         { daemonUrl, configPath }
       );
     }
-    if (probe.status === "occupied") {
+    if (current.status === "occupied") {
       throw new DaemonTransportError(
-        probe.code,
-        `${probe.message}; choose another daemon URL or free the address`,
+        current.code,
+        `${current.message}; choose another daemon URL or free the address`,
         {
           daemonUrl
         }
       );
     }
 
-    if (probe.status === "mismatch") {
-      const mismatch = probe;
+    if (current.status === "mismatch") {
+      const mismatch = current;
+      const deadline = createDeadline(stopTimeoutMs, { now });
       let info: DaemonInfo;
       try {
-        info = await readDaemonInfo(control);
+        info = await readDaemonInfo(bounded(control, deadline));
       } catch (error) {
         const cause = error instanceof DaemonTransportError ? error : null;
         throw mismatchError(
@@ -159,7 +235,11 @@ export async function ensureDaemon({
       }
       if (info.state !== "stopping") {
         try {
-          await requestDaemonShutdown({ ...control, instanceId: info.instanceId, mode: "ifIdle" });
+          await requestDaemonShutdown({
+            ...bounded(control, deadline),
+            instanceId: info.instanceId,
+            mode: "ifIdle"
+          });
         } catch (error) {
           const cause = error instanceof DaemonTransportError ? error : null;
           if (cause?.code === ERROR_CODES.DAEMON_BUSY) {
@@ -190,12 +270,12 @@ export async function ensureDaemon({
       const left = await waitForDaemonToLeave({
         ...control,
         instanceId: info.instanceId,
-        deadlineAt: now() + stopTimeoutMs,
+        deadline,
         pollMs,
-        now,
+        signal,
         sleep
       });
-      if (left.replacedBy !== null) {
+      if (!left.portReleased) {
         throw new DaemonTransportError(
           ERROR_CODES.DAEMON_INSTANCE_CHANGED,
           `Daemon instance ${info.instanceId} left but another instance ${left.replacedBy} appeared at ${daemonUrl} while this client held the start lock`,
@@ -207,38 +287,46 @@ export async function ensureDaemon({
         productVersion: info.productVersion,
         protocolVersion: mismatch.actualVersion ?? "unknown"
       };
-      probe = await probeDaemon(probeOptions);
+      current = await probe();
     }
 
-    if (probe.status === "stopping") {
-      const deadlineAt = now() + stopTimeoutMs;
-      while (probe.status !== "absent") {
-        if (now() >= deadlineAt) {
+    if (current.status === "stopping") {
+      const deadline = createDeadline(stopTimeoutMs, { now });
+      while (current.status !== "absent") {
+        if (signal?.aborted) throw abortedError();
+        if (deadline.expired()) {
           throw new DaemonTransportError(
             ERROR_CODES.DAEMON_STOP_TIMEOUT,
             `The daemon at ${daemonUrl} reports that it is stopping but kept its address for longer than ${stopTimeoutMs}ms; nothing was started`,
-            { reason: "stop_timeout", instanceId: probe.status === "stopping" ? probe.instanceId : null }
+            { reason: "stop_timeout", instanceId: current.status === "stopping" ? current.instanceId : null }
           );
         }
-        await sleep(pollMs);
-        probe = await probeDaemon(probeOptions);
+        await sleep(deadline.clamp(pollMs), signal);
+        current = await probe(deadline);
       }
     }
 
-    if (probe.status !== "absent") {
+    if (current.status !== "absent") {
       throw new DaemonTransportError(
         ERROR_CODES.DAEMON_START_FAILED,
-        `The daemon address ${daemonUrl} did not become free (${probe.status}); nothing was started`,
-        { reason: "address_not_free", probe: probe.status }
+        `The daemon address ${daemonUrl} did not become free (${current.status}); nothing was started`,
+        { reason: "address_not_free", probe: current.status }
       );
     }
 
+    if (recovery && replaced === null) {
+      const assessment = assessRecovery(readDaemonShutdownFact(stateDir), recovery);
+      if (assessment.verdict !== "recover") throw assessment.error;
+    }
+    if (signal?.aborted) throw abortedError();
+
     const logPath = join(stateDir, DAEMON_LOG_RELATIVE_PATH);
     await spawn({ daemonUrl, configPath, stateDir, logPath });
-    const startDeadline = now() + startTimeoutMs;
+    const startDeadline = createDeadline(startTimeoutMs, { now });
     for (;;) {
-      await sleep(pollMs);
-      const started = await probeDaemon(probeOptions);
+      await sleep(startDeadline.clamp(pollMs), signal);
+      if (signal?.aborted) throw abortedError();
+      const started = await probe(startDeadline);
       if (started.status === "ready") {
         return { ...base, spawned: true, replaced };
       }
@@ -253,7 +341,7 @@ export async function ensureDaemon({
           { reason: "unexpected_handshake", probe: started.status, logPath }
         );
       }
-      if (now() >= startDeadline) {
+      if (startDeadline.expired()) {
         throw new DaemonTransportError(
           ERROR_CODES.DAEMON_START_FAILED,
           `The spawned daemon did not start listening on ${daemonUrl} within ${startTimeoutMs}ms; see ${logPath}`,

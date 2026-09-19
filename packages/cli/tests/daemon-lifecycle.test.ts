@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,12 +11,15 @@ import { WebSocketServer } from "ws";
 
 import { createBridgeDaemon } from "../src/bridge/daemon.js";
 import { createCliConfigStore, createEmptyConfig } from "../src/config.js";
-import { ensureDaemon } from "../src/lifecycle/ensure.js";
+import { requestControl } from "../src/client/control.js";
+import { createDeadline } from "../src/lifecycle/deadline.js";
+import { assessRecovery, ensureDaemon } from "../src/lifecycle/ensure.js";
 import { readDaemonInfo } from "../src/lifecycle/http-client.js";
 import { daemonLockPath } from "../src/lifecycle/lock.js";
 import { probeDaemon } from "../src/lifecycle/probe.js";
+import { writeDaemonShutdownFact } from "../src/lifecycle/shutdown-fact.js";
 import { inspectDaemon } from "../src/lifecycle/status.js";
-import { stopDaemon } from "../src/lifecycle/stop.js";
+import { stopDaemon, waitForDaemonToLeave } from "../src/lifecycle/stop.js";
 import { createDetachedDaemonSpawner, type DaemonSpawnContext } from "../src/lifecycle/spawn.js";
 import { DaemonTransportError } from "../src/transport-util.js";
 import { freePort, sleep, waitFor, withPairing } from "./helpers/daemon-harness.js";
@@ -243,6 +246,198 @@ describe("daemon control client", () => {
       code: ERROR_CODES.DAEMON_VERSION_MISMATCH,
       details: { actualVersion: "8.8.8", replacement: "unavailable" }
     });
+  });
+});
+
+describe("leaving an address", () => {
+  it("does not report a released address while a foreign or unauthorized listener still answers", async () => {
+    const port = await freePort();
+    const http = createServer((_request, response) => {
+      response.writeHead(401, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "no", details: {} } }));
+    });
+    await new Promise<void>((resolve) => http.listen(port, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => http.close(() => resolve())));
+    await expect(
+      waitForDaemonToLeave({
+        daemonUrl: `ws://127.0.0.1:${port}`,
+        deviceCredential: "x",
+        instanceId: "0f3c1c9e-1b2a-4c3d-8e4f-5a6b7c8d9e0f",
+        deadline: createDeadline(400),
+        pollMs: 50
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_STOP_TIMEOUT,
+      details: { reason: "stop_timeout", lastInspection: { code: ERROR_CODES.UNAUTHORIZED } }
+    });
+  });
+
+  it("bounds a control request by wall-clock time even when the listener keeps trickling bytes", async () => {
+    const port = await freePort();
+    const timers: NodeJS.Timeout[] = [];
+    const http = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      timers.push(setInterval(() => response.write(" "), 50));
+    });
+    await new Promise<void>((resolve) => http.listen(port, "127.0.0.1", resolve));
+    closers.push(() => {
+      for (const timer of timers) clearInterval(timer);
+      http.closeAllConnections();
+      return new Promise<void>((resolve) => http.close(() => resolve()));
+    });
+    const startedAt = Date.now();
+    await expect(
+      readDaemonInfo({ daemonUrl: `ws://127.0.0.1:${port}`, deviceCredential: "x", timeoutMs: 300 })
+    ).rejects.toMatchObject({ code: ERROR_CODES.DAEMON_UNAVAILABLE, details: { reason: "timeout" } });
+    expect(Date.now() - startedAt).toBeLessThan(1_500);
+  });
+
+  it("caps every request and sleep of a stop by the stop deadline", async () => {
+    const port = await freePort();
+    const timers: NodeJS.Timeout[] = [];
+    const http = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      timers.push(setInterval(() => response.write(" "), 50));
+    });
+    await new Promise<void>((resolve) => http.listen(port, "127.0.0.1", resolve));
+    closers.push(() => {
+      for (const timer of timers) clearInterval(timer);
+      http.closeAllConnections();
+      return new Promise<void>((resolve) => http.close(() => resolve()));
+    });
+    const startedAt = Date.now();
+    await expect(
+      stopDaemon({
+        daemonUrl: `ws://127.0.0.1:${port}`,
+        deviceCredential: "x",
+        stopTimeoutMs: 400,
+        timeoutMs: 5_000
+      })
+    ).rejects.toMatchObject({ code: ERROR_CODES.DAEMON_UNAVAILABLE, details: { reason: "timeout" } });
+    expect(Date.now() - startedAt).toBeLessThan(1_500);
+  });
+
+  it("stops waiting when the caller aborts", async () => {
+    const daemon = await startDaemon({ managed: true });
+    const controller = new AbortController();
+    const pending = waitForDaemonToLeave({
+      daemonUrl: daemon.daemonUrl,
+      deviceCredential: daemon.config.deviceCredential,
+      instanceId: daemon.instanceId,
+      deadline: createDeadline(10_000),
+      pollMs: 50,
+      signal: controller.signal
+    });
+    setTimeout(() => controller.abort(), 120);
+    await expect(pending).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_UNAVAILABLE,
+      details: { reason: "closed" }
+    });
+  });
+});
+
+describe("requestControl", () => {
+  it("runs one control operation over a fresh authenticated connection and closes it", async () => {
+    const daemon = await startDaemon();
+    const response = await requestControl({
+      daemonUrl: daemon.daemonUrl,
+      deviceCredential: daemon.config.deviceCredential,
+      operation: "auth.status"
+    });
+    expect(response).toMatchObject({
+      type: MESSAGE_TYPES.DAEMON_RESPONSE,
+      operation: "auth.status",
+      ok: true
+    });
+    await waitFor(() => daemon.holdSummary().clients === 0);
+  });
+});
+
+describe("recovery after a lost close frame", () => {
+  const KNOWN = "0f3c1c9e-1b2a-4c3d-8e4f-5a6b7c8d9e0f";
+  const OTHER = "1a2b3c4d-1b2a-4c3d-8e4f-5a6b7c8d9e0f";
+
+  it("classifies the shutdown record against the instance the client knew", () => {
+    expect(assessRecovery({ status: "absent" }, { lastKnownInstanceId: KNOWN })).toEqual({
+      verdict: "recover"
+    });
+    expect(
+      assessRecovery(
+        { status: "present", fact: { instanceId: KNOWN, reason: "explicit", pid: 1, at: "x" } },
+        { lastKnownInstanceId: KNOWN }
+      )
+    ).toMatchObject({
+      verdict: "stopped",
+      error: { code: ERROR_CODES.DAEMON_UNAVAILABLE, details: { reason: "stopped" } }
+    });
+    expect(
+      assessRecovery(
+        { status: "present", fact: { instanceId: OTHER, reason: "replacement", pid: 1, at: "x" } },
+        { lastKnownInstanceId: KNOWN }
+      )
+    ).toMatchObject({ verdict: "diagnose", error: { details: { reason: "ambiguous_shutdown_record" } } });
+    expect(
+      assessRecovery({ status: "corrupt", path: "/x", message: "bad" }, { lastKnownInstanceId: KNOWN })
+    ).toMatchObject({ verdict: "diagnose", error: { details: { reason: "corrupt_shutdown_record" } } });
+  });
+
+  it("never spawns during recovery when the record says the known instance was stopped, names another one, or is corrupt", async () => {
+    const dir = tempDir();
+    const store = createCliConfigStore(join(dir, "config.json"));
+    store.writeConfig(createEmptyConfig());
+    const port = await freePort();
+    let spawned = 0;
+    const attempt = () =>
+      ensureDaemon({
+        configStore: store,
+        env: { FVTT_WORLD_CLI_DAEMON_URL: `ws://127.0.0.1:${port}` },
+        recovery: { lastKnownInstanceId: KNOWN },
+        spawn: () => {
+          spawned += 1;
+        },
+        startTimeoutMs: 200,
+        pollMs: 20
+      });
+
+    writeDaemonShutdownFact(dir, {
+      instanceId: KNOWN,
+      reason: "explicit",
+      pid: 1,
+      at: new Date().toISOString()
+    });
+    await expect(attempt()).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_UNAVAILABLE,
+      details: { reason: "stopped" }
+    });
+    writeDaemonShutdownFact(dir, { instanceId: OTHER, reason: "idle", pid: 1, at: new Date().toISOString() });
+    await expect(attempt()).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_START_FAILED,
+      details: { reason: "ambiguous_shutdown_record" }
+    });
+    writeFileSync(join(dir, "daemon-shutdown.json"), "{ not json");
+    await expect(attempt()).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_START_FAILED,
+      details: { reason: "corrupt_shutdown_record" }
+    });
+    expect(spawned).toBe(0);
+    expect(existsSync(daemonLockPath(dir))).toBe(false);
+  });
+
+  it("performs the limited recovery of a fresh start when no record exists", async () => {
+    const dir = tempDir();
+    const store = createCliConfigStore(join(dir, "config.json"));
+    store.writeConfig(createEmptyConfig());
+    const port = await freePort();
+    const started: Array<ReturnType<typeof createBridgeDaemon>> = [];
+    const result = await ensureDaemon({
+      configStore: store,
+      env: { FVTT_WORLD_CLI_DAEMON_URL: `ws://127.0.0.1:${port}` },
+      recovery: { lastKnownInstanceId: KNOWN },
+      spawn: inProcessSpawner(started),
+      pollMs: 20
+    });
+    expect(result.spawned).toBe(true);
+    expect(started).toHaveLength(1);
   });
 });
 
@@ -476,7 +671,6 @@ describe("detached daemon spawner", () => {
       options: { detached: true, windowsHide: true }
     });
 
-    const { writeFileSync } = await import("node:fs");
     writeFileSync(logPath, "x".repeat(50));
     await spawner({
       daemonUrl: "ws://127.0.0.1:1",

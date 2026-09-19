@@ -1,5 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  rmdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync
+} from "node:fs";
 import { join } from "node:path";
 
 import { ERROR_CODES } from "@fvtt-world-cli/protocol";
@@ -66,11 +75,54 @@ function lockAgeMs(path: string, now: number): number | null {
   }
 }
 
+function isMissing(error: unknown) {
+  return (error as NodeJS.ErrnoException).code === "ENOENT";
+}
+
 function tryUnlink(path: string) {
   try {
     unlinkSync(path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (!isMissing(error)) throw error;
+  }
+}
+
+// link(2) publishes the record atomically, so a crash never leaves an empty lock behind.
+function tryPublishLock(path: string, content: LockContent): boolean {
+  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  writeFileSync(temporary, JSON.stringify(content), { encoding: "utf8", mode: 0o600 });
+  try {
+    linkSync(temporary, path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw error;
+  } finally {
+    tryUnlink(temporary);
+  }
+}
+
+// The guard directory serializes reclaimers: the record is unlinked only while holding it and
+// only if it is still the stale record that was inspected, so a lock published in between survives.
+function reclaimGuardPath(path: string) {
+  return `${path}.reclaim`;
+}
+
+function tryReclaimStaleLock(path: string, stale: LockContent): boolean {
+  const guard = reclaimGuardPath(path);
+  try {
+    mkdirSync(guard);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw error;
+  }
+  try {
+    const current = readLockContent(path);
+    if (current === null || current.pid !== stale.pid || current.token !== stale.token) return false;
+    tryUnlink(path);
+    return true;
+  } finally {
+    rmdirSync(guard);
   }
 }
 
@@ -89,25 +141,15 @@ export async function acquireDaemonLock({
   const deadline = now() + waitMs;
   let lastHolder: LockContent | null = null;
   let lastAgeMs: number | null = null;
+  let lastReadable = true;
 
   for (;;) {
-    let fd: number | null = null;
-    try {
-      fd = openSync(path, "wx", 0o600);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-    if (fd !== null) {
-      try {
-        writeSync(fd, JSON.stringify({ pid: process.pid, token, createdAt: new Date(now()).toISOString() }));
-      } finally {
-        closeSync(fd);
-      }
+    if (tryPublishLock(path, { pid: process.pid, token, createdAt: new Date(now()).toISOString() })) {
       return {
         path,
         release() {
           const current = readLockContent(path);
-          if (current === null || current.token === token) tryUnlink(path);
+          if (current !== null && current.token === token) tryUnlink(path);
         }
       };
     }
@@ -116,27 +158,34 @@ export async function acquireDaemonLock({
     const holder = readLockContent(path);
     lastHolder = holder;
     lastAgeMs = ageMs;
-    if (ageMs !== null && ageMs > staleMs) {
-      const abandoned = holder === null || !isProcessAlive(holder.pid);
-      if (abandoned) {
-        tryUnlink(path);
-        continue;
-      }
+    lastReadable = holder !== null;
+    if (
+      holder !== null &&
+      ageMs !== null &&
+      ageMs > staleMs &&
+      !isProcessAlive(holder.pid) &&
+      tryReclaimStaleLock(path, holder)
+    ) {
+      continue;
     }
 
     if (now() >= deadline) {
+      const holderText = lastReadable ? `process ${lastHolder?.pid}` : "an unreadable record";
+      const guardPresent = existsSync(reclaimGuardPath(path));
       throw new DaemonTransportError(
         ERROR_CODES.DAEMON_START_FAILED,
-        `Another process has held the daemon start lock ${path} for longer than ${waitMs}ms; if no daemon start is in progress and process ${holder?.pid ?? "unknown"} is not fvtt-world-cli, remove the lock file by hand and retry`,
+        `The daemon start lock ${path} has been held by ${holderText} for longer than ${waitMs}ms; the lock is only reclaimed when its recorded process is gone, so remove the file by hand if no daemon start is in progress and that process is not fvtt-world-cli${guardPresent ? `. The reclaim guard ${reclaimGuardPath(path)} was left behind by an interrupted reclaim and also has to be removed by hand` : ""}`,
         {
           reason: "lock_timeout",
           lockPath: path,
           holderPid: lastHolder?.pid ?? null,
           lockAgeMs: lastAgeMs === null ? null : Math.round(lastAgeMs),
-          holderAlive: lastHolder ? isProcessAlive(lastHolder.pid) : null
+          holderAlive: lastHolder ? isProcessAlive(lastHolder.pid) : null,
+          readable: lastReadable,
+          reclaimGuardPresent: guardPresent
         }
       );
     }
-    await sleep(pollMs);
+    await sleep(Math.min(pollMs, Math.max(1, deadline - now())));
   }
 }
