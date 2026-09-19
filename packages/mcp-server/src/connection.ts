@@ -100,7 +100,13 @@ export function createMcpConnection({
       if (closed) return;
       const options = control();
       const next = await clientFactory({ ...options, signal: shutdown.signal });
-      const info = await readDaemonInfo(options);
+      let info: DaemonInfo;
+      try {
+        info = await readDaemonInfo(options);
+      } catch (error) {
+        await next.close();
+        throw error;
+      }
       if (closed) {
         await next.close();
         return;
