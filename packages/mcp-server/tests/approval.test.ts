@@ -65,6 +65,22 @@ describe("MCP approval continuation", () => {
   });
   it.each([
     {
+      command: "scene.fog.reset",
+      response: localErrorEnvelope("FOG_RESET_UNCONFIRMED", "Unconfirmed fog reset", {
+        sceneId: "scene-1",
+        timeoutMs: 5000,
+        elapsedMs: 5000,
+        snapshotCount: 1,
+        queryError: "socket disconnected",
+        remaining: { count: 1, ids: ["fog-before-reset"], truncated: false, observed: false }
+      }),
+      expected: {
+        status: "failed",
+        outcome: "indeterminate",
+        error: { code: "FOG_RESET_UNCONFIRMED" }
+      }
+    },
+    {
       command: "cards.shuffle",
       response: localErrorEnvelope("INTERNAL_ERROR", "Unconfirmed shuffle", {
         cardsId: "cards",

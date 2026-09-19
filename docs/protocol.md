@@ -490,7 +490,9 @@ The closed MCP response envelope has these top-level fields:
 `operation` retains known request, daemon and world identity and confirmation. Its status is
 `succeeded`, `failed`, or `approval_pending`; settled outcomes distinguish `complete`, `partial`,
 and `indeterminate`. An unknown action mutation or bulk element takes precedence over a partial
-outcome. Known `mutation` and `reconciliation` markers remain in `operation` alongside any
+outcome. `FOG_RESET_UNCONFIRMED` also produces an `indeterminate` outcome because the reset was
+dispatched without confirmation.
+Known `mutation` and `reconciliation` markers remain in `operation` alongside any
 `confirmation`. Inline `data` contains the command result, or `error` with the full protocol
 error. Cached delivery replaces `data` with `resultId`, UTF-8 `byteLength`, a text `preview`,
 `incomplete`, and `nextOffset`. Delivery mode `unavailable` with `reason: RESULT_TOO_LARGE`

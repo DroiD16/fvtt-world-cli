@@ -111,7 +111,9 @@ export function createApprovalManager(
       value?.localOutcome === "indeterminate" ||
       value?.mutation === "unknown" ||
       (Array.isArray(value?.outcomes) && value.outcomes.some((outcome) => outcome?.status === "unknown")) ||
-      ["APPROVAL_UNKNOWN", "BRIDGE_DISCONNECTED", "BRIDGE_TIMEOUT"].includes(response.error?.code ?? "");
+      ["APPROVAL_UNKNOWN", "BRIDGE_DISCONNECTED", "BRIDGE_TIMEOUT", "FOG_RESET_UNCONFIRMED"].includes(
+        response.error?.code ?? ""
+      );
     context.final = {
       operation: {
         ...context.identity,

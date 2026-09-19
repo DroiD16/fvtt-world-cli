@@ -343,6 +343,7 @@ A response with `status: approval_pending` has no final outcome yet. Continue wi
 approval or operation id. The operation may already be executing; do not resend it because the
 inline wait ended. A download finishes only after the local save. After an MCP restart, a lost
 continuation returns `MCP_OPERATION_CONTEXT_LOST`; inspect the destination before starting over.
+`FOG_RESET_UNCONFIRMED` retains an `indeterminate` outcome; read the scene's fog state before retrying.
 
 Large responses provide a summary and `resultId`. Fetch only the fields or fragments needed.
 Cache eviction, expiry or delivery failure does not undo a successful world write or local download
