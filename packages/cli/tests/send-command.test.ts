@@ -695,6 +695,27 @@ describe("one-shot sendCommand transport", () => {
 });
 
 describe("persistent daemon client transport", () => {
+  it("aborts a connection while the server withholds the client handshake", async () => {
+    const controller = new AbortController();
+    let closed!: Promise<void>;
+    const server = await startScriptedServer((socket) => {
+      closed = new Promise((resolve) => socket.once("close", () => resolve()));
+      socket.once("message", () => controller.abort());
+    });
+    const startedAt = Date.now();
+    await expect(
+      connectDaemonClient({
+        daemonUrl: server.url,
+        deviceCredential: CREDENTIAL,
+        timeoutMs: 60_000,
+        signal: controller.signal
+      })
+    ).rejects.toMatchObject({ code: ERROR_CODES.DAEMON_UNAVAILABLE, details: { reason: "closed" } });
+    await closed;
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    expect(server.connections[0].readyState).toBe(WebSocket.CLOSED);
+  });
+
   it("resolves a control request from the daemon.response frame the daemon replies with", async () => {
     const server = await startScriptedServer((socket) => {
       acceptThen(socket, (request) =>

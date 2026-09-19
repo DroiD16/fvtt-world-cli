@@ -305,13 +305,20 @@ export async function connectDaemonClient({
   daemonUrl = DEFAULT_DAEMON_URL,
   deviceCredential,
   timeoutMs = DEFAULT_CLIENT_TIMEOUT_MS,
-  maxPayloadBytes = DEFAULT_WS_MAX_PAYLOAD_BYTES
+  maxPayloadBytes = DEFAULT_WS_MAX_PAYLOAD_BYTES,
+  signal
 }: {
   daemonUrl?: string;
   deviceCredential?: string;
   timeoutMs?: number;
   maxPayloadBytes?: number;
+  signal?: AbortSignal;
 }): Promise<PersistentDaemonClient> {
+  const abortedError = () =>
+    new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, "Stopped connecting to the daemon on request", {
+      reason: "closed"
+    });
+  if (signal?.aborted) throw abortedError();
   warnIfClientTimeoutUnsafe(timeoutMs);
 
   const socket = new WebSocket(daemonUrl, { maxPayload: maxPayloadBytes });
@@ -336,9 +343,25 @@ export async function connectDaemonClient({
   }
 
   await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      socket.removeAllListeners();
+    };
+    const finish = (error?: DaemonTransportError) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (error) {
+        socket.on("error", () => {});
+        socket.terminate();
+        reject(error);
+      } else resolve();
+    };
+    const onAbort = () => finish(abortedError());
     const timer = setTimeout(() => {
-      socket.terminate();
-      reject(
+      finish(
         new DaemonTransportError(
           ERROR_CODES.DAEMON_UNAVAILABLE,
           `Timed out connecting to daemon after ${timeoutMs}ms`,
@@ -354,9 +377,7 @@ export async function connectDaemonClient({
       const parsed = parseBridgeMessage(normalizeIncomingData(data));
       const skew = parsed.ok ? protocolVersionSkewError(parsed.value) : null;
       if (skew) {
-        clearTimeout(timer);
-        reject(skew);
-        socket.close();
+        finish(skew);
         return;
       }
       const validation = parsed.ok ? validateTransportMessage(parsed.value) : { ok: false };
@@ -369,23 +390,19 @@ export async function connectDaemonClient({
             })
           : null;
       if (!message || message.type !== MESSAGE_TYPES.CLIENT_HELLO_ACK || !message.ok) {
-        clearTimeout(timer);
-        reject(
+        finish(
           new DaemonTransportError(
             message?.error?.code ?? ERROR_CODES.UNAUTHORIZED,
             message?.error?.message ?? "Daemon rejected client authentication",
             message?.error?.details
           )
         );
-        socket.close();
         return;
       }
-      clearTimeout(timer);
-      resolve();
+      finish();
     });
     socket.once("error", (error) => {
-      clearTimeout(timer);
-      reject(
+      finish(
         new DaemonTransportError(
           ERROR_CODES.DAEMON_UNAVAILABLE,
           error instanceof Error ? error.message : String(error),
@@ -394,9 +411,10 @@ export async function connectDaemonClient({
       );
     });
     socket.once("close", (code, reason) => {
-      clearTimeout(timer);
-      reject(daemonClosedError(readDaemonCloseInfo(code, reason)));
+      finish(daemonClosedError(readDaemonCloseInfo(code, reason)));
     });
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
   });
 
   socket.removeAllListeners();

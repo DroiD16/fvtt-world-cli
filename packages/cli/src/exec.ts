@@ -240,7 +240,7 @@ export async function runExecBatch({
     send: (request) => client.send(request),
     reconnect: async (signal) => {
       const replaced = client;
-      const next = await connectDaemonClient(connectOptions);
+      const next = await connectDaemonClient({ ...connectOptions, signal });
       if (signal.aborted) {
         await next.close();
         return;
