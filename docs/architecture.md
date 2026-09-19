@@ -98,7 +98,8 @@ program that started it has no special claim on its lifetime, and a client that 
 stop it; the daemon notices the closed socket and re-evaluates. A request that Foundry may still
 be executing and a GM decision that is still open keep their hold after the client that raised them
 disconnects, so a crashed client cannot let the daemon exit or be replaced under running work; the
-hold ends with the response, the request timeout, or the decision's expiry. A connected GM browser
+hold ends with the response, the request timeout, or the confirmed outcome of the decision, and a
+decision whose outcome never arrives releases its hold only well past its deadline. A connected GM browser
 is not a user of the daemon, so an idle exit can close a live bridge; the GM reconnects with
 *Connect* after the next start.
 

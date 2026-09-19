@@ -37,6 +37,7 @@ export class IdleTimer {
   private readonly clearTimer: (handle: unknown) => void;
   private idleSince: number | null;
   private holdUntil: number | null;
+  private notBefore: number | null;
   private handle: unknown;
   private targetAt: number | null;
   private disposed: boolean;
@@ -57,6 +58,7 @@ export class IdleTimer {
     this.clearTimer = clearTimer;
     this.idleSince = null;
     this.holdUntil = null;
+    this.notBefore = null;
     this.handle = null;
     this.targetAt = null;
     this.disposed = false;
@@ -74,6 +76,7 @@ export class IdleTimer {
     if (hasLiveUsers(summary)) {
       this.idleSince = null;
       this.holdUntil = null;
+      this.notBefore = null;
       this.disarm();
       return;
     }
@@ -84,12 +87,18 @@ export class IdleTimer {
 
     // The release time only moves later, or a reevaluation after the last expiry would exit at once.
     this.holdUntil = Math.max(this.holdUntil ?? this.idleSince, this.idleSince, summary.latestExpiresAt ?? 0);
-    const targetAt = this.holdUntil + this.graceMs;
+    const targetAt = Math.max(this.holdUntil + this.graceMs, this.notBefore ?? 0);
     if (this.handle !== null && this.targetAt === targetAt) return;
 
     this.disarm();
     this.targetAt = targetAt;
     this.handle = this.setTimer(() => this.fire(), Math.max(0, targetAt - now));
+  }
+
+  retryAfter(delayMs: number) {
+    if (this.disposed) return;
+    this.notBefore = this.now() + delayMs;
+    this.reevaluate();
   }
 
   dispose() {

@@ -17,6 +17,7 @@ import {
   parseDaemonStopCloseReason,
   validateDaemonInfo
 } from "@fvtt-world-cli/protocol";
+import pino from "pino";
 import { afterEach, describe, expect, it } from "vitest";
 import type WebSocket from "ws";
 
@@ -563,6 +564,104 @@ describe("daemon control robustness", () => {
     );
     const summary = await daemon.whenStopped();
     expect(summary.unconfirmedApprovals).toEqual([]);
+  });
+
+  it("keeps an unkeyed decision's hold past its advertised deadline until its outcome is confirmed", async () => {
+    const { daemon, config } = await startDaemon({ managed: true, idleGraceMs: 100 });
+    const bridge = track(
+      await connectHarnessBridge(daemon, {
+        pairingId: PAIRING_ID,
+        credential: BRIDGE_CREDENTIAL,
+        commands: ["system.ping", "approval.cancel", "approval.await", "scene.create"]
+      })
+    );
+    const cli = track(await connectHarnessCli(daemon, config.deviceCredential));
+    const approvalId = "EEEEEEEEEEEEEEEEEEEEEE";
+    const expiresAt = Date.now() + 300;
+    cli.send(
+      JSON.stringify({
+        protocolVersion: PROTOCOL_VERSION,
+        type: MESSAGE_TYPES.COMMAND_REQUEST,
+        id: "late-approve-1",
+        command: "scene.create",
+        params: { data: { name: "Late approve" } }
+      })
+    );
+    const forwarded = await nextMessage(bridge);
+    bridge.send(
+      JSON.stringify(
+        createErrorResponse({
+          id: forwarded.id,
+          error: createProtocolError({
+            code: ERROR_CODES.APPROVAL_PENDING,
+            message: "waiting",
+            details: { approvalId, expiresAt, command: "scene.create" }
+          })
+        })
+      )
+    );
+    await nextMessage(cli);
+    cli.close();
+    await waitFor(() => daemon.holdSummary().clients === 0);
+    await sleep(600);
+    expect(Date.now()).toBeGreaterThan(expiresAt);
+    expect(daemon.state).toBe("running");
+    expect(daemon.holdSummary().pendingApprovals).toBe(1);
+    const busy = await controlRequest(daemon.daemonUrl, "/daemon/shutdown", {
+      method: "POST",
+      credential: config.deviceCredential,
+      body: JSON.stringify({ instanceId: daemon.instanceId, mode: "ifIdle" })
+    });
+    expect(busy.status).toBe(409);
+    expect(busy.json.error.code).toBe(ERROR_CODES.DAEMON_BUSY);
+
+    const poller = track(await connectHarnessCli(daemon, config.deviceCredential));
+    poller.send(
+      JSON.stringify({
+        protocolVersion: PROTOCOL_VERSION,
+        type: MESSAGE_TYPES.COMMAND_REQUEST,
+        id: "await-1",
+        command: "approval.await",
+        params: { approvalId, waitMs: 0 }
+      })
+    );
+    const awaitRequest = await nextMessage(bridge);
+    expect(awaitRequest).toMatchObject({ command: "approval.await", params: { approvalId } });
+    bridge.send(
+      JSON.stringify(
+        createCommandResponse({
+          id: awaitRequest.id,
+          result: {
+            approvalId,
+            status: "resolved",
+            outcome: "approved",
+            response: createCommandResponse({ id: forwarded.id, result: { scene: { id: "s-late" } } })
+          }
+        })
+      )
+    );
+    await nextMessage(poller);
+    expect(daemon.holdSummary().pendingApprovals).toBe(0);
+  });
+
+  it("retries a refused idle shutdown after a bounded delay instead of spinning", async () => {
+    const warnings: string[] = [];
+    const blocked = join(stateDir(), "not-a-directory");
+    writeFileSync(blocked, "");
+    const { daemon } = await startDaemon({
+      managed: true,
+      idleGraceMs: 100,
+      stateDir: blocked,
+      logger: pino({ level: "warn" }, { write: (line: string) => warnings.push(line) })
+    });
+    await sleep(500);
+    expect(daemon.state).toBe("running");
+    const shutdownWarnings = warnings.filter((line) => line.includes("Idle shutdown was not accepted"));
+    expect(shutdownWarnings).toHaveLength(1);
+    expect(shutdownWarnings[0]).toContain("shutdown_record_failed");
+    const exitAt = daemon.idleTimer?.exitAt ?? null;
+    expect(exitAt).not.toBeNull();
+    expect((exitAt as number) - Date.now()).toBeGreaterThan(25_000);
   });
 
   it("cancels a GM decision that appears while the explicit stop is draining", async () => {

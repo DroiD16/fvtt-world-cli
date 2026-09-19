@@ -99,9 +99,11 @@ interface ShutdownCancelEntry {
 }
 
 interface TrackedApproval {
-  expiresAt: number;
+  holdUntil: number;
   command: string;
 }
+
+const IDLE_SHUTDOWN_RETRY_MS = 30_000;
 
 interface ConnectionState {
   authorizedCli: boolean;
@@ -515,8 +517,11 @@ export class BridgeDaemon {
         onIdle: () => {
           const decision = this.requestShutdown({ mode: "idle" });
           if (!decision.ok) {
-            this.logger.warn({ error: decision }, "Idle shutdown was not accepted; the daemon keeps running");
-            this.idleTimer?.reevaluate();
+            this.logger.warn(
+              { error: decision, retryInMs: IDLE_SHUTDOWN_RETRY_MS },
+              "Idle shutdown was not accepted; the daemon keeps running and retries later"
+            );
+            this.idleTimer?.retryAfter(IDLE_SHUTDOWN_RETRY_MS);
           }
         }
       });
@@ -621,10 +626,16 @@ export class BridgeDaemon {
     return sockets;
   }
 
+  // A decision the GM took just before its deadline may still be executing, so the hold outlives
+  // the advertised expiry and ends on a confirmed settlement or this generous bound.
+  approvalHoldUntil(expiresAt: number) {
+    return expiresAt + this.requestTimeoutMs + this.approvalLinks.retentionMs;
+  }
+
   pruneTrackedApprovals() {
     const now = Date.now();
     for (const [approvalId, tracked] of this.pendingApprovals) {
-      if (tracked.expiresAt <= now) this.pendingApprovals.delete(approvalId);
+      if (tracked.holdUntil <= now) this.pendingApprovals.delete(approvalId);
     }
   }
 
@@ -640,7 +651,7 @@ export class BridgeDaemon {
     const expiries = [
       this.idempotencyCache.latestExpiresAt(),
       this.approvalLinks.latestExpiresAt(),
-      ...[...this.pendingApprovals.values()].map((tracked) => tracked.expiresAt)
+      ...[...this.pendingApprovals.values()].map((tracked) => tracked.holdUntil)
     ].filter((value): value is number => value !== null);
     return {
       clients: this.authorizedClientSockets().length,
@@ -1551,7 +1562,7 @@ export class BridgeDaemon {
     const pendingApproval = readPendingApprovalDetails(message);
     if (pendingApproval) {
       this.pendingApprovals.set(pendingApproval.approvalId, {
-        expiresAt: pendingApproval.expiresAt,
+        holdUntil: this.approvalHoldUntil(pendingApproval.expiresAt),
         command: command ?? "unknown"
       });
       return;

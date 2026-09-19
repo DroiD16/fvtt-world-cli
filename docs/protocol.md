@@ -105,7 +105,10 @@ the scheduled idle exit time. Reading it registers no client and does not move t
 
 `POST /daemon/shutdown` takes `{ instanceId, mode }`. `mode` is `ifIdle` for an automatic
 replacement, which the daemon refuses with `DAEMON_BUSY` while any client, request, GM decision,
-or protected result holds it, or `explicit` for a user's direct request. A stale `instanceId`
+or protected result holds it, or `explicit` for a user's direct request. A GM decision holds the
+daemon until the daemon sees its outcome; because the GM can decide just before the deadline and
+Foundry then executes without one, a decision whose outcome never reaches the daemon keeps its
+hold past the advertised expiry for the request timeout plus the result retention. A stale `instanceId`
 yields `DAEMON_INSTANCE_CHANGED`; a daemon started without `--managed` yields
 `DAEMON_NOT_MANAGED`. The daemon checks its holds, records the shutdown, and flips to `stopping`
 in one step, so a client that authenticates after the decision is turned away with

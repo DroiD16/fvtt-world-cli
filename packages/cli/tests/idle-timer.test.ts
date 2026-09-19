@@ -117,6 +117,22 @@ describe("managed idle timer", () => {
     expect(onIdle).toHaveBeenCalledTimes(1);
   });
 
+  it("defers the next attempt by the retry delay after a refused idle exit", () => {
+    const { timer, onIdle } = createTimer(() => summary());
+    timer.reevaluate();
+    vi.advanceTimersByTime(GRACE_MS);
+    expect(onIdle).toHaveBeenCalledTimes(1);
+
+    timer.retryAfter(3_000);
+    expect(timer.exitAt).toBe(GRACE_MS + 3_000);
+    timer.reevaluate();
+    expect(timer.exitAt).toBe(GRACE_MS + 3_000);
+    vi.advanceTimersByTime(2_999);
+    expect(onIdle).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(onIdle).toHaveBeenCalledTimes(2);
+  });
+
   it("does not extend the exit time when a non-holding event reevaluates it", () => {
     const { timer } = createTimer(() => summary());
     timer.reevaluate();
