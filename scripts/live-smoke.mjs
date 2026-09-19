@@ -738,7 +738,7 @@ async function evaluateInGmPage(gmControlUrl, script) {
   try {
     response = await fetch(gmControlUrl, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", connection: "close" },
       body: JSON.stringify({ script }),
       signal: AbortSignal.timeout(GM_CONTROL_TIMEOUT_MS)
     });
