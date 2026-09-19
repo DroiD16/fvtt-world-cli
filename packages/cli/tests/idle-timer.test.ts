@@ -42,6 +42,19 @@ describe("managed idle timer", () => {
     expect(onIdle).toHaveBeenCalledTimes(1);
   });
 
+  it("splits a long grace into supported timers without changing the exit deadline", () => {
+    const graceMs = 43_200 * 60_000;
+    const onIdle = vi.fn();
+    const timer = new IdleTimer({ graceMs, holds: () => summary(), onIdle });
+    timer.reevaluate();
+    expect(timer.exitAt).toBe(graceMs);
+    vi.advanceTimersByTime(2_147_483_647);
+    expect(onIdle).not.toHaveBeenCalled();
+    expect(timer.exitAt).toBe(graceMs);
+    vi.advanceTimersByTime(graceMs - 2_147_483_647);
+    expect(onIdle).toHaveBeenCalledTimes(1);
+  });
+
   it("is held by an authorized client and restarts the grace when the client leaves", () => {
     let current = summary({ clients: 1 });
     const { timer, onIdle } = createTimer(() => current);

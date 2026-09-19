@@ -92,7 +92,7 @@ export class IdleTimer {
 
     this.disarm();
     this.targetAt = targetAt;
-    this.handle = this.setTimer(() => this.fire(), Math.max(0, targetAt - now));
+    this.handle = this.setTimer(() => this.fire(), Math.min(2_147_483_647, Math.max(0, targetAt - now)));
   }
 
   retryAfter(delayMs: number) {
