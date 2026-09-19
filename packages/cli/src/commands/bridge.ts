@@ -187,16 +187,24 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
           process.off("SIGTERM", onSignal);
         };
 
+        let forceOnNextSignal = false;
         const onSignal = () => {
-          detach();
-          const decision = daemon.requestShutdown({ mode: "signal" });
-          if (!decision.ok) {
-            write(
-              dependencies.stderr,
-              `${decision.code}: ${decision.message}; stopping without a confirmed stop notice\n`
-            );
+          if (forceOnNextSignal) {
+            detach();
+            write(dependencies.stderr, "Forcing an exit without a recorded stop\n");
             daemon.stop().then(resolve, reject);
+            return;
           }
+          const decision = daemon.requestShutdown({ mode: "signal" });
+          if (decision.ok) {
+            detach();
+            return;
+          }
+          forceOnNextSignal = true;
+          write(
+            dependencies.stderr,
+            `${decision.code}: ${decision.message}. The daemon keeps running because the stop could not be recorded; fix the cause and stop again, or send the signal once more to force an exit without a recorded stop\n`
+          );
         };
 
         process.on("SIGINT", onSignal);

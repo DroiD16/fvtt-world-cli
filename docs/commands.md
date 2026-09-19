@@ -267,13 +267,16 @@ without `--managed`, `bridge stop` fails with `DAEMON_NOT_MANAGED` and leaves it
 explicit stop cancels GM decisions that are still open, gives in-flight requests a few seconds to
 finish, and then reports any it could not settle as indeterminate. A daemon that accepted the stop
 but kept its address past the wait yields `DAEMON_STOP_TIMEOUT`, as does an address where something
-else keeps answering; the error names the last answer it saw. The CLI never kills a process by
-pid, so a hung daemon is ended with the operating system's tools.
+else keeps answering; the error names the last answer it saw. When a different daemon instance takes
+the address before it is free, the command reports `DAEMON_INSTANCE_CHANGED` rather than a
+completed stop, and it never asks that newcomer to stop. The CLI never kills a process by pid, so
+a hung daemon is ended with the operating system's tools.
 
 Every stop, including Ctrl+C, tells connected local clients why the daemon left: `explicit` for a
 requested stop or an operator signal, `idle` for an idle exit, and `replacement` when a newer
 release replaced an idle managed daemon of an older one. A daemon that cannot write its shutdown
-record refuses a requested stop and, on Ctrl+C, exits without that notice after printing the cause.
+record refuses a requested stop; on Ctrl+C it keeps running and prints the cause, and a second
+Ctrl+C forces an exit that leaves no record and sends no stop notice.
 
 ## Local configuration
 

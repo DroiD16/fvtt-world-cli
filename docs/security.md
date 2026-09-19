@@ -194,8 +194,8 @@ The shutdown record `daemon-shutdown.json` names the stopped instance and the re
 client which missed the close frame does not restart a daemon the user stopped on purpose. A record
 that names another instance, or one that cannot be parsed, gives such a client a diagnostic instead
 of a new daemon; only a missing record leaves a fresh start open. A daemon that cannot write the
-record refuses a requested stop; an operator signal in that state still ends the process, without
-a confirmed stop notice. The detached daemon's `logs/daemon.log` contains what the daemon prints,
+record refuses a requested stop and keeps running after an operator signal, naming the cause; a
+second signal forces an exit without a record or a stop notice. The detached daemon's `logs/daemon.log` contains what the daemon prints,
 never a credential. Processes of the same OS user can read all of these files, as they can read
 the configuration.
 

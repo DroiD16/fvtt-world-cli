@@ -121,8 +121,9 @@ operator signal counts as `explicit`. Every connected local client receives it, 
 that asked. The GM socket closes as before, so the bridge's terminal-stop and reconnect behaviour
 is unchanged. Alongside the close frame the daemon writes `daemon-shutdown.json` with the same
 instance id and reason into its configuration directory before it confirms the stop; when the
-record cannot be written, the stop is not accepted. An operator signal in that state still ends
-the process, but without the close frame, and the daemon's output names the cause.
+record cannot be written, the stop is not accepted, and an operator signal in that state leaves
+the daemon running with the cause on its output; only a repeated signal forces an exit, which
+sends no close frame and leaves no record.
 
 A client stopping a daemon waits until the instance no longer answers and the address is free;
 the 202 alone is not a completed stop. Only a refused connection counts as a free address. A reset,
