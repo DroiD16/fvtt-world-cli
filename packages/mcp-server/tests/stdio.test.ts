@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -39,7 +39,7 @@ describe("stdio protocol negotiation", () => {
         Object.entries({
           ...process.env,
           XDG_CONFIG_HOME: directory,
-          FVTT_WORLD_CLI_DAEMON_URL: daemonUrl
+          FVTT_WORLD_CLI_DAEMON_URL: undefined
         }).filter((entry): entry is [string, string] => entry[1] !== undefined)
       );
       const transport = new StdioClientTransport({
@@ -48,7 +48,9 @@ describe("stdio protocol negotiation", () => {
           "--conditions=fvtt-source",
           "--import",
           "tsx/esm",
-          resolve("packages/mcp-server/src/stdio.ts")
+          resolve("packages/mcp-server/src/stdio.ts"),
+          "--daemon-url",
+          daemonUrl
         ],
         env,
         stderr: "pipe"
@@ -66,6 +68,13 @@ describe("stdio protocol negotiation", () => {
         const result = await client.callTool({ name: "workflow_guide", arguments: { section: "approval" } });
         expect(result.isError).not.toBe(true);
         expect(JSON.stringify(result.structuredContent)).toContain("approval");
+        await vi.waitFor(
+          async () => {
+            const status = await client.callTool({ name: "bridge_status", arguments: {} });
+            expect(status.structuredContent).toMatchObject({ data: { daemon: { available: true } } });
+          },
+          { timeout: 10000 }
+        );
       } finally {
         await client.close();
       }

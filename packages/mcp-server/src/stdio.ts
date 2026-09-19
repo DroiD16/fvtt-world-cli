@@ -32,6 +32,7 @@ export async function startStdio(options: StdioOptions = {}) {
       fileURLToPath(import.meta.url),
       "daemon",
       "--managed",
+      ...(options.daemonUrl === undefined ? [] : ["--daemon-url", options.daemonUrl]),
       ...(options.idleMinutes === undefined ? [] : ["--idle-minutes", String(options.idleMinutes)])
     ]
   };
