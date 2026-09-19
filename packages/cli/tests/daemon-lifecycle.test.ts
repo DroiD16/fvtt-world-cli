@@ -640,6 +640,27 @@ describe("ensureDaemon", () => {
     }
   });
 
+  it("rejects starting on an occupied address and can start after the address is freed", async () => {
+    const port = await freePort();
+    const listener = createServer();
+    await new Promise<void>((resolve) => listener.listen(port, "127.0.0.1", resolve));
+    const daemon = createBridgeDaemon({ daemonUrl: `ws://127.0.0.1:${port}`, config: createEmptyConfig() });
+    daemons.push(daemon);
+    try {
+      await expect(daemon.start()).rejects.toMatchObject({
+        code: ERROR_CODES.DAEMON_PORT_OCCUPIED,
+        details: { reason: "listen_error", cause: "EADDRINUSE" }
+      });
+    } finally {
+      await new Promise<void>((resolve) => listener.close(() => resolve()));
+    }
+    await daemon.start();
+    expect(
+      (await probeDaemon({ daemonUrl: daemon.daemonUrl, deviceCredential: daemon.config.deviceCredential }))
+        .status
+    ).toBe("ready");
+  });
+
   it("creates the configuration under the lock and spawns a daemon when the address is free", async () => {
     const dir = tempDir();
     const configPath = join(dir, "config.json");

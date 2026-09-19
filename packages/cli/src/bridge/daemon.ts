@@ -45,6 +45,7 @@ import type { CliConfigStore, PersistedCliConfig, PersistedCliConfigV3 } from ".
 import { PersistedCliConfigSchema, createEmptyConfig } from "../config.js";
 import { writeDaemonShutdownFact } from "../lifecycle/shutdown-fact.js";
 import {
+  DaemonTransportError,
   isCommandResponseEnvelope,
   normalizeIncomingData,
   readPendingApprovalDetails,
@@ -482,8 +483,25 @@ export class BridgeDaemon {
     });
 
     await new Promise<void>((resolve, reject) => {
-      httpServer.once("listening", () => resolve());
-      httpServer.once("error", (error) => reject(error));
+      const onError = (error: NodeJS.ErrnoException) => {
+        httpServer.removeListener("listening", onListening);
+        server.close();
+        httpServer.close();
+        reject(
+          new DaemonTransportError(
+            error.code === "EADDRINUSE" ? ERROR_CODES.DAEMON_PORT_OCCUPIED : ERROR_CODES.DAEMON_START_FAILED,
+            `Could not listen at ${this.daemonUrl}: ${error.message}`,
+            { reason: "listen_error", cause: error.code ?? null }
+          )
+        );
+      };
+      const onListening = () => {
+        server.removeListener("error", onError);
+        server.on("error", (error) => this.logger.error({ error }, "Daemon listener failed"));
+        resolve();
+      };
+      server.once("error", onError);
+      httpServer.once("listening", onListening);
       httpServer.listen(port, host);
     });
 
