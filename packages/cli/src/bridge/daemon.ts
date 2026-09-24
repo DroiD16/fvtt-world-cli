@@ -43,7 +43,7 @@ import pino, { type Logger } from "pino";
 import { WebSocketServer } from "ws";
 import type WebSocket from "ws";
 import type { CliConfigStore, PersistedCliConfig, PersistedCliConfigV3 } from "../config.js";
-import { PersistedCliConfigSchema, createEmptyConfig } from "../config.js";
+import { CliConfigError, PersistedCliConfigSchema, createEmptyConfig } from "../config.js";
 import { writeDaemonShutdownFact } from "../lifecycle/shutdown-fact.js";
 import {
   DaemonTransportError,
@@ -125,6 +125,8 @@ const DAEMON_OWNED_CONFIG_KEYS = [
   "pairingConsoleToken"
 ] as const;
 
+type DaemonOwnedConfig = Pick<PersistedCliConfigV3, (typeof DAEMON_OWNED_CONFIG_KEYS)[number]>;
+
 interface ConnectionState {
   authorizedCli: boolean;
   role: "unknown" | "bridge" | "cli" | "pairing";
@@ -201,6 +203,11 @@ function normalizeOrigin(value: string | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+function describeFailure(error: unknown) {
+  const failure = (error ?? {}) as { name?: string; code?: string; cause?: { code?: string } };
+  return { name: failure.name, code: failure.code ?? failure.cause?.code };
 }
 
 function digestCredential(value: string) {
@@ -531,11 +538,7 @@ export class BridgeDaemon {
       });
     }
 
-    this.config = PersistedCliConfigSchema.parse({
-      ...this.config,
-      daemonUrl: this.daemonUrl
-    });
-    this.persistConfig();
+    this.persistConfig({ daemonUrl: this.daemonUrl });
 
     this.server = server;
     this.httpServer = httpServer;
@@ -1107,16 +1110,28 @@ export class BridgeDaemon {
     socket.close(1008, "Unsupported message type");
   }
 
-  persistConfig() {
-    if (!this.configStore) return;
-    this.config = this.configStore.update((current) => {
-      const merged: Record<string, unknown> = { ...(current ?? this.config) };
-      for (const key of DAEMON_OWNED_CONFIG_KEYS) {
-        if (this.config[key] === undefined) delete merged[key];
-        else merged[key] = this.config[key];
-      }
-      return merged;
-    });
+  persistConfig(patch: Partial<DaemonOwnedConfig>) {
+    const next = { ...this.config, ...patch };
+    if (!this.configStore) {
+      this.config = next;
+      return;
+    }
+    try {
+      this.config = this.configStore.update((current) => {
+        const merged: Record<string, unknown> = { ...(current ?? next) };
+        for (const key of DAEMON_OWNED_CONFIG_KEYS) {
+          if (next[key] === undefined) delete merged[key];
+          else merged[key] = next[key];
+        }
+        return merged;
+      });
+    } catch (error) {
+      if (error instanceof CliConfigError) throw error;
+      throw new CliConfigError(
+        `Could not save the CLI config at ${this.configStore.getConfigPath()}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error }
+      );
+    }
   }
 
   handlePairingRequest(socket: WebSocket, state: ConnectionState, message: Record<string, unknown>) {
@@ -1199,10 +1214,20 @@ export class BridgeDaemon {
     if (!pairingId) return;
     // Stamp only a record that still exists: a pairing deleted while its browser was connected must
     // not come back through that browser's own disconnect.
-    const pairing = this.config.pairings.find((entry) => entry.pairingId === pairingId);
-    if (!pairing) return;
-    pairing.lastSeenAt = new Date().toISOString();
-    this.persistConfig();
+    if (!this.config.pairings.some((entry) => entry.pairingId === pairingId)) return;
+    const lastSeenAt = new Date().toISOString();
+    try {
+      this.persistConfig({
+        pairings: this.config.pairings.map((entry) =>
+          entry.pairingId === pairingId ? { ...entry, lastSeenAt } : entry
+        )
+      });
+    } catch (error) {
+      this.logger.warn(
+        { pairingId, ...describeFailure(error) },
+        "The pairing last-seen time could not be saved"
+      );
+    }
   }
 
   findReplacedPairing(pending: PendingPairingEntry) {
@@ -1241,15 +1266,8 @@ export class BridgeDaemon {
   }
 
   pairingPageUrl() {
-    if (!this.config.pairingConsoleToken) {
-      this.config.pairingConsoleToken = randomBytes(32).toString("base64url");
-      try {
-        this.persistConfig();
-      } catch (error) {
-        delete this.config.pairingConsoleToken;
-        throw error;
-      }
-    }
+    if (!this.config.pairingConsoleToken)
+      this.persistConfig({ pairingConsoleToken: randomBytes(32).toString("base64url") });
     return `http://${new URL(this.daemonUrl).host}${PAIRING_PATH_PREFIX}${this.config.pairingConsoleToken}`;
   }
 
@@ -1309,20 +1327,38 @@ export class BridgeDaemon {
 
   runDaemonOperation(operation: PairingOperation, params: Record<string, unknown>) {
     return new Promise<PairingOperationOutcome>((resolve) => {
-      const reject = (code: string, message: string, details: Record<string, unknown> = {}) =>
-        resolve({ ok: false, error: { code, message, details } });
-      try {
-        this.daemonOperations[operation](params, (result) => resolve({ ok: true, result }), reject, null);
-      } catch (error) {
-        const { name, code } = (error ?? {}) as { name?: string; code?: string };
-        this.logger.warn({ operation, name, code }, "A pairing page decision could not be completed");
+      this.invokeDaemonOperation(
+        operation,
+        params,
+        (result) => resolve({ ok: true, result }),
+        (code, message, details = {}) => resolve({ ok: false, error: { code, message, details } }),
+        null
+      );
+    });
+  }
+
+  invokeDaemonOperation(
+    operation: string,
+    params: Record<string, unknown>,
+    respond: DaemonOperationRespond,
+    reject: DaemonOperationReject,
+    socket: WebSocket | null
+  ) {
+    try {
+      this.daemonOperations[operation](params, respond, reject, socket);
+    } catch (error) {
+      this.logger.warn(
+        { operation, ...describeFailure(error) },
+        "A control operation could not be completed"
+      );
+      if (error instanceof CliConfigError)
         reject(
           ERROR_CODES.INTERNAL_ERROR,
-          "The local helper could not read or save its config file, so the request is still pending",
+          "The local helper could not read or save its config file, so the operation changed nothing",
           { reason: "config_error" }
         );
-      }
-    });
+      else reject(ERROR_CODES.INTERNAL_ERROR, "The local helper could not complete the operation");
+    }
   }
 
   livePendingPairings() {
@@ -1421,17 +1457,9 @@ export class BridgeDaemon {
         lastSeenAt: now,
         credentialDigest: digestCredential(credential)
       };
-      const previousPairings = this.config.pairings;
-      this.config.pairings = [
-        ...this.config.pairings.filter((entry) => entry.pairingId !== pairingId),
-        record
-      ];
-      try {
-        this.persistConfig();
-      } catch (error) {
-        this.config.pairings = previousPairings;
-        throw error;
-      }
+      this.persistConfig({
+        pairings: [...this.config.pairings.filter((entry) => entry.pairingId !== pairingId), record]
+      });
       this.pendingPairings.delete(code);
       sendJson(pending.socket, {
         protocolVersion: PROTOCOL_VERSION,
@@ -1480,8 +1508,9 @@ export class BridgeDaemon {
       const pruned = removed.map((entry) => this.publicPairing(entry));
       if (removed.length > 0) {
         const removedIds = new Set(removed.map((entry) => entry.pairingId));
-        this.config.pairings = this.config.pairings.filter((entry) => !removedIds.has(entry.pairingId));
-        this.persistConfig();
+        this.persistConfig({
+          pairings: this.config.pairings.filter((entry) => !removedIds.has(entry.pairingId))
+        });
       }
       respond({ olderThanDays, pruned });
     };
@@ -1493,8 +1522,9 @@ export class BridgeDaemon {
         return;
       }
 
-      this.config.pairings = this.config.pairings.filter((entry) => entry.pairingId !== pairingId);
-      this.persistConfig();
+      this.persistConfig({
+        pairings: this.config.pairings.filter((entry) => entry.pairingId !== pairingId)
+      });
       respond({ revoked: true, pairingId });
       if (this.activePairingId === pairingId && this.sessionStore.activeBridgeSocket) {
         this.releaseActiveBridge(this.sessionStore.activeBridgeSocket, 1008, "Pairing revoked");
@@ -1502,9 +1532,10 @@ export class BridgeDaemon {
     };
 
     operations["auth.rotate-client"] = (params, respond) => {
-      this.config.deviceCredential = randomBytes(32).toString("base64url");
-      delete this.config.pairingConsoleToken;
-      this.persistConfig();
+      this.persistConfig({
+        deviceCredential: randomBytes(32).toString("base64url"),
+        pairingConsoleToken: undefined
+      });
       this.pairingPageOpening = null;
       const rotatedSockets = this.authorizedClientSockets();
       respond({ rotated: true });
@@ -1557,13 +1588,12 @@ export class BridgeDaemon {
         )
       );
 
-    const handler = this.daemonOperations[operation];
-    if (!handler) {
+    if (!this.daemonOperations[operation]) {
       reject(ERROR_CODES.UNKNOWN_COMMAND, `Unknown daemon operation: ${String(operation)}`);
       return;
     }
 
-    handler(params, respond, reject, socket);
+    this.invokeDaemonOperation(operation, params, respond, reject, socket);
   }
 
   handleBridgeMessage(socket: WebSocket, message: Record<string, unknown>) {
@@ -1648,8 +1678,7 @@ export class BridgeDaemon {
       state.role = "bridge";
       state.pairingId = pairing.pairingId;
       this.connectionStates.set(socket, state);
-      pairing.lastSeenAt = new Date().toISOString();
-      this.persistConfig();
+      this.stampPairingLastSeen(pairing.pairingId);
 
       const idempotencyScope = `${pairing.pairingId}:${pairing.origin}:${newSession.world.id}`;
       if (this.cachedWorldId !== null && this.cachedWorldId !== idempotencyScope) {

@@ -227,6 +227,11 @@ unpair and pair again. *Disconnect* preserves its pairing. *Unpair* revokes it, 
 only deletes the browser's credential. After `bridge release`, the released browser stays stopped
 until its operator chooses *Connect*.
 
+`auth approve`, `auth prune`, `auth revoke`, and `auth rotate-client` save the config file before
+they take effect. If the daemon cannot save it, for example because another process has held
+`config.json.lock` for five seconds, the command fails with `INTERNAL_ERROR` and changes nothing.
+After a failed rotation the old credential still works, so the command can be run again.
+
 ### Pairing approval page
 
 The daemon also serves a pairing approval page on its own loopback address. The page lists each

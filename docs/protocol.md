@@ -116,6 +116,15 @@ opener attempt still running at that moment no longer counts: the next `auth.ope
 attempt with the new token, and the old attempt's result does not replace the new one in
 `lastPageOpen`.
 
+An operation that changes the config file saves the change before it takes effect. When the daemon
+cannot read or save the file, for example because another process has held `config.json.lock` for
+five seconds, the operation returns `INTERNAL_ERROR` with `details.reason: "config_error"` and
+changes nothing. A failed `auth.rotate-client` leaves the old credential and page token valid, and
+a failed `auth.revoke` or `auth.prune` keeps the pairings. Any other unexpected failure returns
+`INTERNAL_ERROR` without that reason. The daemon keeps serving either way. A `lastSeenAt` refresh
+that cannot be saved is logged and skipped, and the hello or disconnect that triggered it goes
+ahead.
+
 The active authenticated bridge may use only one control operation: revoking its own pairing.
 It deletes its local credential only after a correlated successful revocation response. A failed
 revocation retains the credential for retry.

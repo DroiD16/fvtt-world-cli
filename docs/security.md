@@ -226,6 +226,11 @@ lock. A reclaim guard left behind by an interrupted reclaim is never removed aut
 timeout message names it. A writer removes only its own lock; when that removal fails, the lock is
 reclaimed by the same process's next write or once the process exits.
 
+The daemon changes its in-memory credentials and pairings only after the config file has saved
+them. A rotation, revocation, prune, or approval that cannot be saved fails with `INTERNAL_ERROR`
+and leaves both the file and the running daemon as they were. The old credential keeps working
+after a failed rotation, and a revocation the daemon reported cannot be undone by a restart.
+
 The shutdown record `daemon-shutdown.json` names the stopped instance and the reason so that a
 client which missed the close frame does not restart a daemon the user stopped on purpose. A record
 that names another instance, or one that cannot be parsed, gives such a client a diagnostic instead

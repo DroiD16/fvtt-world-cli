@@ -1,4 +1,8 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 
 import {
@@ -25,7 +29,12 @@ import WebSocket, { WebSocketServer } from "ws";
 import { createBridgeDaemon } from "../src/bridge/daemon.js";
 import { DEFAULT_CLIENT_TIMEOUT_MS } from "../src/bridge/session-store.js";
 import { AWAIT_CLIENT_TIMEOUT_FLOOR_MS, AWAIT_EMPTY_POLL_DELAY_MS } from "../src/commands/auth.js";
-import { type CliConfigStore, PersistedCliConfigSchema, createEmptyConfig } from "../src/config.js";
+import {
+  type CliConfigStore,
+  PersistedCliConfigSchema,
+  createCliConfigStore,
+  createEmptyConfig
+} from "../src/config.js";
 import { createProgram, planCliErrorOutput } from "../src/index.js";
 import { DaemonTransportError } from "../src/transport-util.js";
 import {
@@ -191,6 +200,27 @@ function closed(socket: WebSocket) {
   return new Promise<{ code: number; reason: string }>((resolve) =>
     socket.once("close", (code, reason) => resolve({ code, reason: reason.toString() }))
   );
+}
+
+function unsavableConfigStore(config: ReturnType<typeof createEmptyConfig>) {
+  let persisted = structuredClone(config);
+  let failing = false;
+  const configStore = {
+    getConfigPath: () => "/tmp/fvtt-world-cli-test-config.json",
+    readConfig: () => structuredClone(persisted),
+    update: (mutate) => {
+      if (failing) throw Object.assign(new Error("EACCES: permission denied, open"), { code: "EACCES" });
+      persisted = PersistedCliConfigSchema.parse(mutate(structuredClone(persisted))) as typeof persisted;
+      return structuredClone(persisted);
+    }
+  } satisfies CliConfigStore;
+  return {
+    configStore,
+    persisted: () => persisted,
+    fail() {
+      failing = true;
+    }
+  };
 }
 
 async function waitFor(check: () => boolean) {
@@ -1506,6 +1536,100 @@ describe("authorization daemon", () => {
     expect(daemon.config.deviceCredential).not.toBe(oldCredential);
     expect(bridge.socket.readyState).toBe(WebSocket.OPEN);
     expect(daemon.activePairingId).toBe("pair-1");
+  });
+
+  it("refuses a rotation it cannot save under a held config lock and keeps serving the old credential", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "fvtt-world-cli-daemon-"));
+    const store = createCliConfigStore(join(directory, "config.json"));
+    store.update(() => ({ ...createEmptyConfig(), pairingConsoleToken: "t".repeat(43) }));
+    const daemon = createBridgeDaemon({
+      daemonUrl: `ws://127.0.0.1:${await freePort()}`,
+      configStore: store,
+      logger: pino({ level: "silent" })
+    });
+    daemons.push(daemon);
+    await daemon.start();
+    const oldCredential = daemon.config.deviceCredential;
+    const cli = await connectCli(daemon, oldCredential);
+    const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    try {
+      writeFileSync(`${store.getConfigPath()}.lock`, JSON.stringify({ pid: holder.pid, token: "foreign" }));
+
+      expect(await control(cli, "rotate-1", "auth.rotate-client")).toMatchObject({
+        ok: false,
+        error: { code: ERROR_CODES.INTERNAL_ERROR, details: { reason: "config_error" } }
+      });
+      const onDisk = store.readConfig();
+      expect(daemon.config.deviceCredential).toBe(oldCredential);
+      expect(onDisk?.deviceCredential).toBe(oldCredential);
+      expect(daemon.config.pairingConsoleToken).toBe(onDisk?.pairingConsoleToken);
+      expect(await control(cli, "list-1", "auth.list")).toMatchObject({ ok: true });
+      await connectCli(daemon, oldCredential);
+    } finally {
+      holder.kill();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 20_000);
+
+  it("refuses a revoke or prune it cannot save and leaves the pairings as saved", async () => {
+    const config = createEmptyConfig();
+    addPairing(config, {
+      pairingId: "pair-1",
+      credential: "b".repeat(43),
+      lastSeenAt: "2020-01-01T00:00:00.000Z"
+    });
+    const store = unsavableConfigStore(config);
+    const daemon = createBridgeDaemon({
+      daemonUrl: `ws://127.0.0.1:${await freePort()}`,
+      config,
+      configStore: store.configStore,
+      logger: pino({ level: "silent" })
+    });
+    daemons.push(daemon);
+    await daemon.start();
+    const cli = await connectCli(daemon, config.deviceCredential);
+    store.fail();
+
+    for (const [id, operation, params] of [
+      ["revoke-1", "auth.revoke", { pairingId: "pair-1" }],
+      ["prune-1", "auth.prune", { olderThanDays: 0 }]
+    ] as const) {
+      expect(await control(cli, id, operation, params), operation).toMatchObject({
+        ok: false,
+        error: { code: ERROR_CODES.INTERNAL_ERROR, details: { reason: "config_error" } }
+      });
+      expect(daemon.config.pairings).toEqual(store.persisted().pairings);
+      expect(daemon.config.pairings.map((entry) => entry.pairingId)).toEqual(["pair-1"]);
+    }
+  });
+
+  it("accepts a bridge and survives its disconnect when the last-seen time cannot be saved", async () => {
+    const credential = "b".repeat(43);
+    const config = createEmptyConfig();
+    addPairing(config, { pairingId: "pair-1", credential, lastSeenAt: "2020-01-01T00:00:00.000Z" });
+    const store = unsavableConfigStore(config);
+    const daemon = createBridgeDaemon({
+      daemonUrl: `ws://127.0.0.1:${await freePort()}`,
+      config,
+      configStore: store.configStore,
+      logger: pino({ level: "silent" })
+    });
+    daemons.push(daemon);
+    await daemon.start();
+    store.fail();
+
+    const bridge = await connectBridge(daemon, { pairingId: "pair-1", credential });
+    expect(bridge.ack).toMatchObject({ ok: true });
+    expect(daemon.activePairingId).toBe("pair-1");
+    const bridgeClosed = closed(bridge.socket);
+    bridge.socket.close(1000);
+    await bridgeClosed;
+    await waitFor(() => daemon.activePairingId === null);
+
+    const cli = await connectCli(daemon, config.deviceCredential);
+    expect(await control(cli, "list-1", "auth.list")).toMatchObject({ ok: true });
+    expect(daemon.config.pairings).toEqual(store.persisted().pairings);
+    expect(daemon.config.pairings[0].lastSeenAt).toBe("2020-01-01T00:00:00.000Z");
   });
 
   it("persists the bound URL through later daemon writes", async () => {
