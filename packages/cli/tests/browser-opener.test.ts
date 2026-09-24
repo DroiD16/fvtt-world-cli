@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { createSystemBrowserOpener } from "../src/bridge/browser-opener.js";
+import { OPENER_LATE_FAILURE_WINDOW_MS, createSystemBrowserOpener } from "../src/bridge/browser-opener.js";
 
 const URL_UNDER_TEST = "http://127.0.0.1:47833/pair/secret-token";
 
@@ -60,24 +60,38 @@ describe("system browser opener", () => {
     expect(JSON.stringify(outcomes)).not.toContain("secret-token");
   });
 
-  it("accepts an opener still running after the grace period and reports its later failure", async () => {
-    const children: EventEmitter[] = [];
-    const open = createSystemBrowserOpener({
-      platform: "linux",
-      acceptGraceMs: 10,
-      spawn: fakeSpawn((child) => children.push(child)).spawn
-    });
-    const onLateFailure = vi.fn();
+  it("accepts an opener still running after the grace period and reports a failing exit inside the late window", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const children: EventEmitter[] = [];
+      const open = createSystemBrowserOpener({
+        platform: "linux",
+        acceptGraceMs: 10,
+        spawn: fakeSpawn((child) => children.push(child)).spawn
+      });
+      const onLateFailure = vi.fn();
+      const accept = async () => {
+        const opening = open(URL_UNDER_TEST, onLateFailure);
+        await vi.advanceTimersByTimeAsync(10);
+        return await opening;
+      };
 
-    expect(await open(URL_UNDER_TEST, onLateFailure)).toEqual({ opened: true });
-    expect(await open(URL_UNDER_TEST, onLateFailure)).toEqual({ opened: true });
-    children[0].emit("exit", 0, null);
-    expect(onLateFailure).not.toHaveBeenCalled();
-    children[1].emit("exit", 3, null);
-    expect(onLateFailure).toHaveBeenCalledExactlyOnceWith({
-      opened: false,
-      reason: "opener_failed",
-      cause: 3
-    });
+      for (let index = 0; index < 4; index += 1) expect(await accept()).toEqual({ opened: true });
+      children[0].emit("exit", 0, null);
+      children[1].emit("exit", null, "SIGTERM");
+      children[2].emit("exit", 3, null);
+      expect(onLateFailure).toHaveBeenCalledExactlyOnceWith({
+        opened: false,
+        reason: "opener_failed",
+        cause: 3
+      });
+
+      await vi.advanceTimersByTimeAsync(OPENER_LATE_FAILURE_WINDOW_MS);
+      expect(children[3].listenerCount("exit")).toBe(0);
+      children[3].emit("exit", 3, null);
+      expect(onLateFailure).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

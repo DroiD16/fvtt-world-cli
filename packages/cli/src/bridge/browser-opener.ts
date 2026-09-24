@@ -1,6 +1,7 @@
 import { spawn as spawnProcess, type SpawnOptions } from "node:child_process";
 
 export const OPENER_ACCEPT_GRACE_MS = 1_500;
+export const OPENER_LATE_FAILURE_WINDOW_MS = 15_000;
 
 export type BrowserOpenFailure = {
   opened: false;
@@ -52,10 +53,14 @@ export function createSystemBrowserOpener({
       };
       const grace = setTimeout(() => {
         settle({ opened: true });
-        child.once("exit", (code, signal) => {
-          const outcome = exitOutcome(code, signal);
-          if (!outcome.opened) onLateFailure(outcome);
-        });
+        const onLateExit = (code: number | null) => {
+          clearTimeout(lateWindow);
+          if (code !== null && code !== 0)
+            onLateFailure({ opened: false, reason: "opener_failed", cause: code });
+        };
+        const lateWindow = setTimeout(() => child.off("exit", onLateExit), OPENER_LATE_FAILURE_WINDOW_MS);
+        lateWindow.unref();
+        child.once("exit", onLateExit);
       }, acceptGraceMs);
       child.once("error", (error: NodeJS.ErrnoException) =>
         settle({ opened: false, reason: "opener_unavailable", cause: error.code ?? "spawn_error" })

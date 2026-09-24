@@ -79,8 +79,9 @@ Origin. `replaces` is `null`, or `{ pairingId, label, createdAt, lastSeenAt }` o
 pairing that approving this request would re-pair. `lastPageOpen` is `null` until the daemon first
 tries to open the pairing page, then `{ at, trigger, opened }` with `trigger` `automatic` or
 `explicit`, plus `reason` and an optional `cause` when `opened` is false. An opener that was still
-running when the daemon accepted it and later exits with an error turns that entry into
-`opened: false` with `reason: "opener_failed"`. `auth.approve` returns
+running when the daemon accepted it and exits with a non-zero status within the next 15 seconds
+turns that entry into `opened: false` with `reason: "opener_failed"`. An exit by signal or after
+those 15 seconds leaves the entry unchanged, because a generic opener may run the browser itself. `auth.approve` returns
 `{ pairing, replaced }`, where `replaced` tells whether an existing profile was re-paired.
 
 `auth.await` returns the earliest live pending request in the public `auth.pending` entry shape, without
