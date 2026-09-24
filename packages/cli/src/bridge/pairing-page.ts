@@ -223,6 +223,11 @@ export function createPairingPage(backend: PairingPageBackend) {
     return attempts.count <= PAIRING_ATTEMPT_LIMIT;
   };
 
+  const currentToken = (token: string) => {
+    const current = backend.token();
+    return current !== undefined && equalSecret(token, current);
+  };
+
   const crossSite = (request: IncomingMessage) => {
     const origin = request.headers.origin;
     if (origin !== undefined && origin !== `http://${request.headers.host}`) return true;
@@ -245,9 +250,8 @@ export function createPairingPage(backend: PairingPageBackend) {
       const slash = remainder.indexOf("/");
       const token = slash === -1 ? remainder : remainder.slice(0, slash);
       const route = slash === -1 ? "" : remainder.slice(slash);
-      const current = backend.token();
       const method = PAIRING_ROUTE_METHODS[route];
-      if (!current || !equalSecret(token, current) || !method) {
+      if (!currentToken(token) || !method) {
         sendNotFound(response);
         return;
       }
@@ -307,6 +311,10 @@ export function createPairingPage(backend: PairingPageBackend) {
           message: "A pairing decision needs exactly one pending code",
           details: { errors }
         });
+        return;
+      }
+      if (!currentToken(token)) {
+        sendNotFound(response);
         return;
       }
       sendOutcome(

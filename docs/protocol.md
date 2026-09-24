@@ -182,8 +182,9 @@ the local config:
 
 `Host` must be `127.0.0.1`, `localhost`, or `[::1]` with the daemon's port; any other value gets
 HTTP 400. A wrong or missing token answers every path under `/pair/` with the same HTTP 404 body
-as an unknown route. A POST body is the closed `{ code }` object with an 8-character code, so an
-empty body cannot approve a sole pending request. A POST with an `Origin` other than the page's own
+as an unknown route. The daemon checks the token again after reading a decision body, so a decision
+sent before `auth.rotate-client` but finished after it gets the same 404. A POST body is the closed
+`{ code }` object with an 8-character code, so an empty body cannot approve a sole pending request. A POST with an `Origin` other than the page's own
 or with `Sec-Fetch-Site: cross-site` gets HTTP 403 and `UNAUTHORIZED`. Ten decisions per minute are
 allowed per token; more get HTTP 429 with `RATE_LIMITED`, whose `details` carry `limit` and
 `windowMs`.

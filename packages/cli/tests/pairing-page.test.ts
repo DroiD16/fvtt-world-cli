@@ -143,8 +143,14 @@ function page(
   {
     method = "GET",
     headers = {},
-    body
-  }: { method?: string; headers?: Record<string, string>; body?: unknown } = {}
+    body,
+    bodySent
+  }: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: unknown;
+    bodySent?: Promise<unknown>;
+  } = {}
 ) {
   const { port } = new URL(daemon.daemonUrl);
   const payload = body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body);
@@ -179,7 +185,11 @@ function page(
         }
       );
       request.on("error", reject);
-      request.end(payload);
+      if (bodySent === undefined) request.end(payload);
+      else {
+        request.flushHeaders();
+        void bodySent.then(() => request.end(payload));
+      }
     }
   );
 }
@@ -611,6 +621,41 @@ describe("pairing page routes", () => {
     expect(rotated).not.toBe(token);
     expect(urls.at(-1)).toBe(`http://${new URL(daemon.daemonUrl).host}/pair/${rotated}`);
     expect((await page(daemon, `/pair/${rotated}/api/pending`)).status).toBe(200);
+  });
+
+  it("answers a decision whose body arrives after a rotation like a wrong token", async () => {
+    const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const { pending } = await requestPairing(daemon);
+    const wrongToken = await page(daemon, "/pair/not-the-token/api/approve", {
+      method: "POST",
+      body: { code: pending.code }
+    });
+    let sendBody: (value?: unknown) => void = () => {};
+    const bodySent = new Promise((resolve) => {
+      sendBody = resolve;
+    });
+
+    const held = page(daemon, `/pair/${token}/api/approve`, {
+      method: "POST",
+      body: { code: pending.code },
+      bodySent
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    daemon.daemonOperations["auth.rotate-client"](
+      {},
+      () => {},
+      () => {},
+      null
+    );
+    sendBody();
+
+    expect({ status: (await held).status, text: (await held).text }).toEqual({
+      status: 404,
+      text: wrongToken.text
+    });
+    expect(daemon.config.pairings).toHaveLength(0);
+    expect(daemon.pendingPairings.has(pending.code)).toBe(true);
   });
 
   it("closes only the sockets that authenticated before the client credential rotated", async () => {
