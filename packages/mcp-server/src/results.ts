@@ -99,6 +99,11 @@ function characterStart(bytes: Buffer, offset: number): number {
   return offset;
 }
 
+function characterEnd(bytes: Buffer, offset: number): number {
+  while (!boundary(bytes, offset)) offset++;
+  return offset;
+}
+
 function cloneOperation(operation: Operation): Operation {
   return JSON.parse(JSON.stringify(operation)) as Operation;
 }
@@ -251,16 +256,25 @@ export class ResultStore {
         },
         entry.isError
       );
-    let low = offset;
-    let high = offset + Math.min(length, bytes.length - offset, this.inlineResultBytes);
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2);
-      let end = middle;
-      while (!boundary(bytes, end)) end--;
-      if (resultByteLength(make(end)) <= this.inlineResultBytes) low = middle;
-      else high = middle - 1;
+    const budget = this.inlineResultBytes;
+    const size = (end: number) => resultByteLength(make(end));
+    const limit = offset + Math.min(length, bytes.length - offset, budget);
+    const overhead = size(offset);
+    let end = characterStart(
+      bytes,
+      Math.min(limit, offset + Math.max(0, Math.floor((budget - overhead) / 2)))
+    );
+    let current = size(end);
+    while (end > offset && current > budget) {
+      const bytesPerPreviewByte = Math.max(1, (current - overhead) / (end - offset));
+      const shrink = Math.max(1, Math.ceil((current - budget) / bytesPerPreviewByte));
+      end = characterStart(bytes, Math.max(offset, end - shrink));
+      current = size(end);
     }
-    const end = characterStart(bytes, low);
+    if (end === offset && offset < bytes.length) {
+      const next = characterEnd(bytes, offset + 1);
+      if (next <= limit && size(next) <= budget) end = next;
+    }
     const result = this.checked(make(end, cloneOperation(entry.operation)));
     if (end === offset && offset < bytes.length) {
       throw new McpAdapterError(
