@@ -4,6 +4,7 @@ import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Writable } from "node:stream";
+import { runInNewContext } from "node:vm";
 
 import { ERROR_CODES, MESSAGE_TYPES, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 import pino from "pino";
@@ -16,7 +17,15 @@ import { PAIRING_ATTEMPT_LIMIT } from "../src/bridge/pairing-page.js";
 import { createCliConfigStore, createEmptyConfig } from "../src/config.js";
 import { recordSkillInstalls } from "../src/skill.js";
 import { createInMemoryConfigStore, runCommandWithBaseArgs } from "./helpers/cli-harness.js";
-import { HARNESS_CLIENT_ID, addPairing, connectCli, freePort, next, open } from "./helpers/daemon-harness.js";
+import {
+  HARNESS_CLIENT_ID,
+  addPairing,
+  closeEvent,
+  connectCli,
+  freePort,
+  next,
+  open
+} from "./helpers/daemon-harness.js";
 
 const SECOND_CLIENT_ID = "b2b2b2b2c3c3d4d4e5e5f6f6a7a7b8b8";
 const FOUNDRY_ORIGIN = "http://localhost:30000";
@@ -175,6 +184,92 @@ function page(
   );
 }
 
+type FakeElement = {
+  tag: string;
+  textContent: string;
+  className: string;
+  type: string;
+  children: FakeElement[];
+  listeners: Record<string, () => void>;
+  append(...nodes: FakeElement[]): void;
+  replaceChildren(...nodes: FakeElement[]): void;
+  addEventListener(type: string, listener: () => void): void;
+  click(): void;
+};
+
+function fakeElement(tag: string): FakeElement {
+  const element: FakeElement = {
+    tag,
+    textContent: "",
+    className: "",
+    type: "",
+    children: [],
+    listeners: {},
+    append: (...nodes) => element.children.push(...nodes),
+    replaceChildren: (...nodes) => {
+      element.children = nodes;
+    },
+    addEventListener: (type, listener) => {
+      element.listeners[type] = listener;
+    },
+    click: () => element.listeners.click?.()
+  };
+  for (const property of ["innerHTML", "outerHTML", "insertAdjacentHTML"])
+    Object.defineProperty(element, property, {
+      get: () => {
+        throw new Error(`the page used ${property}`);
+      },
+      set: () => {
+        throw new Error(`the page used ${property}`);
+      }
+    });
+  return element;
+}
+
+function runPageScript(
+  script: string,
+  answer: (path: string, init?: { method?: string }) => { status: number; body: unknown }
+) {
+  const list = fakeElement("div");
+  const status = fakeElement("p");
+  const created: string[] = [];
+  const walk = (element: FakeElement): FakeElement[] => [element, ...element.children.flatMap(walk)];
+  let polls: Array<() => Promise<unknown>> = [];
+  const run = {
+    list,
+    status,
+    created,
+    texts: () => walk(list).map((element) => element.textContent),
+    classNames: () =>
+      walk(list)
+        .slice(1)
+        .map((element) => element.className),
+    buttons: () => walk(list).filter((element) => element.tag === "button"),
+    poll: async () => {
+      await polls.at(-1)?.();
+    }
+  };
+  runInNewContext(script, {
+    location: { pathname: "/pair/page-token" },
+    document: {
+      getElementById: (id: string) => ({ requests: list, status })[id],
+      createElement: (tag: string) => {
+        created.push(tag);
+        return fakeElement(tag);
+      }
+    },
+    fetch: async (path: string, init?: { method?: string }) => {
+      const { status: code, body } = answer(path, init);
+      return { status: code, ok: code < 400, json: async () => body };
+    },
+    setTimeout: (callback: () => Promise<unknown>) => {
+      polls = [callback];
+      return 0;
+    }
+  });
+  return run;
+}
+
 describe("pairing page routes", () => {
   it("serves a self-contained page whose inline code matches its content security policy", async () => {
     const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
@@ -313,18 +408,54 @@ describe("pairing page routes", () => {
     expect(daemon.config.pairings).toHaveLength(1);
   });
 
-  it("delivers hostile world and user names only as JSON data, never as markup", async () => {
+  it("renders hostile label, world, GM, and Origin in the page only as text", async () => {
     const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
     const token = await openedToken(daemon);
-    const hostile = '<img src=x onerror="alert(1)"></script><script>alert(2)</script>';
-    await requestPairing(daemon, { worldTitle: hostile, userName: hostile });
+    const script = /<script>([\s\S]*)<\/script>/.exec((await page(daemon, `/pair/${token}`)).text)![1];
+    const hostile = (name: string) =>
+      `<img src=x onerror="alert('${name}')"></script><script>${name}</script>`;
+    const request = {
+      code: "ABCDEFGH",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      origin: `https://evil.example/${hostile("origin")}`,
+      worldId: "world-1",
+      worldTitle: hostile("world"),
+      userId: "gm-1",
+      userName: hostile("gm"),
+      clientId: HARNESS_CLIENT_ID,
+      label: hostile("label"),
+      moduleVersion: "1.0.0",
+      originPaired: false,
+      replaces: { pairingId: "pair-1", label: hostile("replaced"), createdAt: "x", lastSeenAt: "x" }
+    };
+    let decided = false;
+    const pageRun = runPageScript(script, (path) => {
+      if (path.endsWith("/api/pending")) return { status: 200, body: { pending: decided ? [] : [request] } };
+      decided = true;
+      if (path.endsWith("/api/deny"))
+        return { status: 429, body: { error: { code: "RATE_LIMITED", message: "slow down", details: {} } } };
+      return { status: 200, body: { replaced: false, pairing: {} } };
+    });
 
-    const listed = await page(daemon, `/pair/${token}/api/pending`);
-    expect(listed.headers["content-type"]).toBe("application/json; charset=utf-8");
-    expect(listed.json.pending[0]).toMatchObject({ worldTitle: hostile, userName: hostile });
-    const html = await page(daemon, `/pair/${token}`);
-    expect(html.text).not.toContain("onerror");
-    expect(html.text).not.toContain("alert(");
+    await vi.waitFor(() => expect(pageRun.list.children).toHaveLength(1));
+    const texts = pageRun.texts();
+    for (const name of ["origin", "world", "gm", "label", "replaced"])
+      expect(
+        texts.some((text) => text.includes(hostile(name))),
+        name
+      ).toBe(true);
+    expect(texts.some((text) => text.includes("never paired"))).toBe(true);
+    expect(new Set(pageRun.created)).toEqual(new Set(["section", "h2", "dl", "dt", "dd", "p", "button"]));
+    expect(new Set(pageRun.classNames())).toEqual(new Set(["", "request", "code", "warning"]));
+
+    const [approve, deny] = pageRun.buttons();
+    deny.click();
+    await vi.waitFor(() => expect(pageRun.status.textContent).toContain("Too many decisions"));
+    decided = false;
+    await pageRun.poll();
+    approve.click();
+    await vi.waitFor(() => expect(pageRun.status.textContent).toContain(`Approved ${hostile("label")}`));
+    expect(pageRun.status.className).toBe("done");
   });
 
   it("flags a request whose Origin no stored pairing uses and still opens the page for it", async () => {
@@ -588,6 +719,31 @@ describe("pairing page opening", () => {
         details: { reason: "config_error" }
       });
     }
+    expect(opener).not.toHaveBeenCalled();
+    expect(daemon.config.pairingConsoleToken).toBeUndefined();
+  });
+
+  it("refuses auth.open from an unauthenticated socket and from a pairing browser", async () => {
+    const { opener } = recordingOpener();
+    const daemon = await startDaemon({ openBrowser: opener, pairingAutoOpen: false });
+    const request = JSON.stringify({
+      protocolVersion: PROTOCOL_VERSION,
+      type: MESSAGE_TYPES.DAEMON_REQUEST,
+      id: "open-1",
+      operation: "auth.open",
+      params: {}
+    });
+
+    const stranger = await open(daemon.daemonUrl, FOUNDRY_ORIGIN);
+    sockets.push(stranger);
+    const strangerClosed = closeEvent(stranger);
+    stranger.send(request);
+    const { browser } = await requestPairing(daemon);
+    const browserClosed = closeEvent(browser);
+    browser.send(request);
+
+    for (const closed of [await strangerClosed, await browserClosed])
+      expect(closed).toEqual({ code: 1008, reason: "Unsupported message type" });
     expect(opener).not.toHaveBeenCalled();
     expect(daemon.config.pairingConsoleToken).toBeUndefined();
   });
