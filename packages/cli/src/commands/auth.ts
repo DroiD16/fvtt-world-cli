@@ -183,6 +183,12 @@ export function registerAuth({ program, dependencies }: RegistrationContext) {
     });
   }
   auth
+    .command("open")
+    .description("Open the local pairing approval page in a browser")
+    .action(function authOpen(this: Command) {
+      return runDaemonControl(this, "auth.open");
+    });
+  auth
     .command("deny")
     .argument("<code>")
     .action(function authDeny(this: Command, code: string) {

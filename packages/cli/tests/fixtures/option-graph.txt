@@ -48,6 +48,10 @@ command auth list
   aliases=[]
   summary=
 
+command auth open
+  aliases=[]
+  summary=Open the local pairing approval page in a browser
+
 command auth deny
   aliases=[]
   summary=

@@ -580,6 +580,21 @@ describe("pairing page opening", () => {
       );
     }
   );
+
+  it("opens the page through the auth open command", async () => {
+    const { opener } = recordingOpener();
+    const daemon = await startDaemon({ openBrowser: opener });
+    const result = await runCommandWithBaseArgs(
+      ["node", "fvtt-world-cli", "--daemon-url", daemon.daemonUrl, "--json", "auth", "open"],
+      undefined,
+      { configStore: createInMemoryConfigStore(daemon.config) }
+    );
+
+    expect(result.error).toBeNull();
+    expect(JSON.parse(result.stdout)).toMatchObject({ ok: true, result: { opened: true } });
+    expect(result.stdout).not.toContain(daemon.config.pairingConsoleToken);
+    expect(opener).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("pairing page token storage", () => {
