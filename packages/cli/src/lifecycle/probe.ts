@@ -6,9 +6,9 @@ import { DaemonTransportError } from "../transport-util.js";
 export const DAEMON_PROBE_TIMEOUT_MS = 3_000;
 
 export type DaemonProbe =
-  | { status: "ready"; protocolVersion: string }
+  | { status: "ready" }
   | { status: "absent"; message: string }
-  | { status: "stopping"; instanceId: string | null; stopReason: string | null }
+  | { status: "stopping"; instanceId: string | null }
   | { status: "mismatch"; code: "DAEMON_VERSION_MISMATCH"; actualVersion: string | null; message: string }
   | { status: "unauthorized"; code: "UNAUTHORIZED"; message: string }
   | { status: "occupied"; code: "DAEMON_PORT_OCCUPIED"; message: string };
@@ -56,8 +56,7 @@ function classifyHandshakeFailure(error: unknown): DaemonProbe {
   if (error.code === ERROR_CODES.DAEMON_UNAVAILABLE && details.reason === "stopping") {
     return {
       status: "stopping",
-      instanceId: readString(details.instanceId),
-      stopReason: readString(details.stopReason)
+      instanceId: readString(details.instanceId)
     };
   }
   if (
@@ -78,7 +77,7 @@ export async function probeDaemon({
   try {
     const client = await connectDaemonClient({ daemonUrl, deviceCredential, timeoutMs });
     await client.close();
-    return { status: "ready", protocolVersion: PROTOCOL_VERSION };
+    return { status: "ready" };
   } catch (error) {
     return classifyHandshakeFailure(error);
   }

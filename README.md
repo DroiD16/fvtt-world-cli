@@ -137,3 +137,11 @@ compatibility, and technical documentation. These documents also ship with the C
 offline with `fvtt-world-cli docs [document]`.
 
 Bug reports and questions go to [GitHub Issues](https://github.com/DroiD16/fvtt-world-cli/issues).
+
+## MCP clients
+
+A stdio MCP client can launch `npx -y fvtt-world-cli@latest mcp serve`. The server uses the same
+local daemon, GM bridge, and world permissions as the CLI. Add a repeatable `--allow-dir <path>`
+argument to enable local file listing and transfers beneath selected directories.
+See [MCP setup](docs/getting-started.md#connect-a-stdio-mcp-client) and the
+[shared agent workflow](docs/agent-workflow.md).

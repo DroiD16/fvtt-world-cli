@@ -1,16 +1,11 @@
-import { DEFAULT_UPLOAD_SIZE_LIMIT_BYTES, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
+import { PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 import { Command, InvalidArgumentError, Option } from "commander";
 
 import type { RegistrationContext } from "./shared.js";
-import { type BridgeDaemonOptions } from "../bridge/daemon.js";
-import { getBridgeDaemonConfig, getCommandConfig, getStoredConfig } from "../config-io.js";
-import {
-  parseUploadLimitBytes,
-  resolveEffectiveIdleGraceMs,
-  resolveEffectiveUploadLimitBytes
-} from "../config.js";
-import { createDaemonControlRunner } from "../daemon-control.js";
-import { type CliDependencies, write } from "../deps.js";
+import { runManagedDaemon } from "../bridge/serve.js";
+import { parseUploadLimitBytes } from "../config.js";
+import { createDaemonControlRunner, daemonControlOptions } from "../daemon-control.js";
+import { write } from "../deps.js";
 import type { DaemonInfo } from "../lifecycle/http-client.js";
 import { inspectDaemon } from "../lifecycle/status.js";
 import { stopDaemon, type StopDaemonResult } from "../lifecycle/stop.js";
@@ -56,16 +51,6 @@ export function renderDaemonStop(result: StopDaemonResult) {
   return `Stopped daemon ${result.instanceId} (pid ${result.pid}) after ${formatDuration(result.waitedMs)}; address released.`;
 }
 
-function controlOptions(command: Command, dependencies: CliDependencies) {
-  const clientConfig = getCommandConfig(command, dependencies);
-  const { timeoutMs } = command.optsWithGlobals() as { timeoutMs?: number };
-  return {
-    daemonUrl: clientConfig.daemonUrl,
-    deviceCredential: clientConfig.deviceCredential,
-    ...(typeof timeoutMs === "number" ? { timeoutMs } : {})
-  };
-}
-
 export function registerBridge({ program, dependencies }: RegistrationContext) {
   const runDaemonControl = createDaemonControlRunner(dependencies);
   const bridge = program.command("bridge").description("Run or manage the local bridge daemon");
@@ -77,7 +62,7 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
     .description("Show the running daemon's version, instance, clients, bridge session, and idle exit time")
     .action(async function bridgeStatus(this: Command) {
       await runDaemonControl(this, async () => {
-        const daemon = await inspectDaemon(controlOptions(this, dependencies));
+        const daemon = await inspectDaemon(daemonControlOptions(this, dependencies));
         return {
           result: { daemon, compatible: daemon.protocolVersion === PROTOCOL_VERSION },
           human: renderDaemonStatus(daemon)
@@ -89,7 +74,7 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
     .description("Stop a managed daemon through its local control route and wait until its address is free")
     .action(async function bridgeStop(this: Command) {
       await runDaemonControl(this, async () => {
-        const result = await stopDaemon({ ...controlOptions(this, dependencies), mode: "explicit" });
+        const result = await stopDaemon({ ...daemonControlOptions(this, dependencies), mode: "explicit" });
         return { result, human: renderDaemonStop(result) };
       });
     });
@@ -115,76 +100,31 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
       if (options.idleMinutes !== undefined && !options.managed) {
         throw new InvalidArgumentError("--idle-minutes applies only together with --managed");
       }
-      const bridgeConfig = getBridgeDaemonConfig(this, options, dependencies);
-      const persistedConfig = getStoredConfig(dependencies);
-
-      const flagUploadLimitBytes =
-        typeof options.uploadLimitBytes === "string"
-          ? parseUploadLimitBytes(options.uploadLimitBytes)
-          : undefined;
-      const uploadLimitBytes = resolveEffectiveUploadLimitBytes({ flagUploadLimitBytes, persistedConfig });
-      const idleGraceMs = resolveEffectiveIdleGraceMs({
-        flagIdleMinutes: options.idleMinutes,
-        persistedConfig
-      });
       const managed = Boolean(options.managed);
-      const daemonOptions: BridgeDaemonOptions = {
-        daemonUrl: bridgeConfig.daemonUrl,
-
-        ...(uploadLimitBytes !== DEFAULT_UPLOAD_SIZE_LIMIT_BYTES ? { uploadLimitBytes } : {}),
+      await runManagedDaemon({
         configStore: dependencies.configStore,
-        config: persistedConfig,
-        ...(typeof options.requestTimeoutMs === "number"
-          ? { requestTimeoutMs: options.requestTimeoutMs }
-          : {}),
-        ...(managed ? { managed: true, idleGraceMs } : {})
-      };
-      const daemon = dependencies.createBridgeDaemon(daemonOptions);
-
-      await daemon.start();
-      syncInstalledSkillCopies(dependencies);
-      const info = daemon.getConnectionInfo();
-      write(dependencies.stdout, `Listening on ${info.daemonUrl}\n`);
-      write(dependencies.stdout, `Upload limit: ${uploadLimitBytes} bytes\n`);
-      if (managed) {
-        write(
-          dependencies.stdout,
-          `Managed: exits ${formatDuration(idleGraceMs)} after the last client, request, or protected result leaves\n`
-        );
-      }
-
-      await new Promise<void>((resolve, reject) => {
-        const detach = () => {
-          process.off("SIGINT", onSignal);
-          process.off("SIGTERM", onSignal);
-        };
-
-        let forceOnNextSignal = false;
-        const onSignal = () => {
-          if (forceOnNextSignal) {
-            detach();
-            write(dependencies.stderr, "Forcing an exit without a recorded stop\n");
-            daemon.stop().then(resolve, reject);
-            return;
+        env: dependencies.env,
+        stderr: dependencies.stderr,
+        daemonUrl: (this.optsWithGlobals() as { daemonUrl?: string }).daemonUrl,
+        managed,
+        idleMinutes: options.idleMinutes,
+        requestTimeoutMs: options.requestTimeoutMs,
+        uploadLimitBytes:
+          typeof options.uploadLimitBytes === "string"
+            ? parseUploadLimitBytes(options.uploadLimitBytes)
+            : undefined,
+        createDaemon: dependencies.createBridgeDaemon,
+        onListening({ daemonUrl, uploadLimitBytes, idleGraceMs }) {
+          syncInstalledSkillCopies(dependencies);
+          write(dependencies.stdout, `Listening on ${daemonUrl}\n`);
+          write(dependencies.stdout, `Upload limit: ${uploadLimitBytes} bytes\n`);
+          if (idleGraceMs !== null) {
+            write(
+              dependencies.stdout,
+              `Managed: exits ${formatDuration(idleGraceMs)} after the last client, request, or protected result leaves\n`
+            );
           }
-          const decision = daemon.requestShutdown({ mode: "explicit" });
-          if (decision.ok) {
-            detach();
-            return;
-          }
-          forceOnNextSignal = true;
-          write(
-            dependencies.stderr,
-            `${decision.code}: ${decision.message}. The daemon keeps running because the stop could not be recorded; fix the cause and stop again, or send the signal once more to force an exit without a recorded stop\n`
-          );
-        };
-
-        process.on("SIGINT", onSignal);
-        process.on("SIGTERM", onSignal);
-        daemon.whenStopped().then(() => {
-          detach();
-          resolve();
-        }, reject);
+        }
       });
     });
 }

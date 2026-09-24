@@ -14,8 +14,8 @@ import {
 
 export const APPROVAL_AWAIT_CLIENT_TIMEOUT_FLOOR_MS = APPROVAL_AWAIT_PARK_CAP_MS + AWAIT_FLOOR_MARGIN_MS;
 export const APPROVAL_EMPTY_POLL_DELAY_MS = AWAIT_EMPTY_POLL_DELAY_MS;
-export const APPROVAL_RETRY_BASE_DELAY_MS = 500;
-export const APPROVAL_RETRY_MAX_DELAY_MS = 5_000;
+const APPROVAL_RETRY_BASE_DELAY_MS = 500;
+const APPROVAL_RETRY_MAX_DELAY_MS = 5_000;
 export const APPROVAL_RETRY_MARGIN_MS = 30_000;
 
 const TRANSIENT_TRANSPORT_CODES: ReadonlySet<string> = new Set([
@@ -55,11 +55,11 @@ export interface ApprovalWaitCoreOptions {
 export interface ApprovalPollOptions {
   deadlineAt?: number;
   signal?: AbortSignal;
+  once?: boolean;
 }
 
 export type ApprovalPollResult =
-  | { kind: "settled"; envelope: CommandResponseEnvelope }
-  | { kind: "pending"; pending: PendingApproval; reason: "deadline" | "aborted" };
+  { kind: "settled"; envelope: CommandResponseEnvelope } | { kind: "pending"; pending: PendingApproval };
 
 export interface ApprovalWait {
   pending: PendingApproval;
@@ -285,20 +285,14 @@ export function createApprovalWait({
 
   async function poll({
     deadlineAt = Infinity,
-    signal
+    signal,
+    once = false
   }: ApprovalPollOptions = {}): Promise<ApprovalPollResult> {
     let pollAbort: AbortController | null = null;
     let unlink = () => {};
 
-    const interrupted = (): ApprovalPollResult | null => {
-      if (signal?.aborted) {
-        return { kind: "pending", pending, reason: "aborted" };
-      }
-      if (now() >= deadlineAt) {
-        return { kind: "pending", pending, reason: "deadline" };
-      }
-      return null;
-    };
+    const stillPending: ApprovalPollResult = { kind: "pending", pending };
+    const interrupted = () => Boolean(signal?.aborted) || now() >= deadlineAt;
 
     const remaining = () => deadlineAt - now();
 
@@ -342,18 +336,19 @@ export function createApprovalWait({
       let retryDelayMs = APPROVAL_RETRY_BASE_DELAY_MS;
 
       for (;;) {
-        const stop = interrupted();
-        if (stop) {
-          return stop;
+        if (interrupted()) {
+          return stillPending;
         }
 
         pollAbort = new AbortController();
         unlink = linkAbort(signal, pollAbort);
         const remainingMs = remaining();
-        const waitMs = Math.min(
-          APPROVAL_AWAIT_PARK_CAP_MS,
-          Math.max(0, Math.floor(remainingMs) - AWAIT_FLOOR_MARGIN_MS)
-        );
+        const waitMs = once
+          ? 0
+          : Math.min(
+              APPROVAL_AWAIT_PARK_CAP_MS,
+              Math.max(0, Math.floor(remainingMs) - AWAIT_FLOOR_MARGIN_MS)
+            );
         const requestTimeoutMs = Number.isFinite(remainingMs)
           ? Math.min(pollTimeoutMs, Math.max(1, Math.ceil(remainingMs)))
           : pollTimeoutMs;
@@ -364,20 +359,21 @@ export function createApprovalWait({
         if (step.kind === "settled") {
           return { kind: "settled", envelope: step.envelope };
         }
+        if (once) {
+          return stillPending;
+        }
 
         if (step.kind === "pending") {
           retryDelayMs = APPROVAL_RETRY_BASE_DELAY_MS;
-          const stopBeforeSleep = interrupted();
-          if (stopBeforeSleep) {
-            return stopBeforeSleep;
+          if (interrupted()) {
+            return stillPending;
           }
           await boundedSleep(APPROVAL_EMPTY_POLL_DELAY_MS);
           continue;
         }
 
-        const stopAfterTransport = interrupted();
-        if (stopAfterTransport) {
-          return stopAfterTransport;
+        if (interrupted()) {
+          return stillPending;
         }
 
         if (now() > expiresAt + APPROVAL_RETRY_MARGIN_MS) {
@@ -387,9 +383,8 @@ export function createApprovalWait({
         await boundedSleep(retryDelayMs);
         retryDelayMs = Math.min(retryDelayMs * 2, APPROVAL_RETRY_MAX_DELAY_MS);
 
-        const stopBeforeReconnect = interrupted();
-        if (stopBeforeReconnect) {
-          return stopBeforeReconnect;
+        if (interrupted()) {
+          return stillPending;
         }
 
         if (reconnect && step.connectionLost) {
@@ -400,7 +395,7 @@ export function createApprovalWait({
             })
           );
           if (outcome === "interrupted") {
-            return interrupted() ?? { kind: "pending", pending, reason: "deadline" };
+            return stillPending;
           }
           if (failure !== null && now() > expiresAt + APPROVAL_RETRY_MARGIN_MS) {
             return { kind: "settled", envelope: toTransportErrorEnvelope(failure) };

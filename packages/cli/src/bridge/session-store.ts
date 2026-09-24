@@ -292,7 +292,18 @@ export class BridgeSessionStore {
 
     this.forgetPending(response.id);
     for (const waiter of pendingRequest.waiters) {
-      sendJson(waiter.clientSocket, { ...response, id: waiter.requestId });
+      sendJson(waiter.clientSocket, {
+        ...response,
+        id: waiter.requestId,
+        ...(response.error?.code === ERROR_CODES.APPROVAL_PENDING
+          ? {
+              error: {
+                ...response.error,
+                details: { ...response.error.details, createdForRequest: waiter.requestId === response.id }
+              }
+            }
+          : {})
+      });
     }
     return {
       matched: true,

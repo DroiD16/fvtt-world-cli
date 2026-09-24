@@ -120,3 +120,22 @@ return `UNSUPPORTED_OPERATION`. The CLI, daemon, and module must share the same 
 Mocks check contracts and edge cases. Only the [live smoke workflow](../scripts/live-smoke.mjs)
 establishes which operations were exercised against Foundry. See
 [Foundry compatibility](compatibility.md) for differences users need to act on.
+
+## MCP server
+
+`packages/mcp-server` exposes a compact tool catalog over stdio. It imports daemon configuration,
+transport, approval waiting, and lifecycle helpers from the CLI package through an internal barrel,
+`packages/cli/src/lib.ts`, and bundles them at build time; the barrel is not a published entry. The
+CLI uses those same modules directly. Each MCP connection has its own server process, while the authenticated
+local daemon is shared. World execution still passes through the GM bridge and Foundry APIs.
+
+MCP initializes independently of daemon readiness and maintains a daemon connection for its
+lifetime. Dedicated adapters handle policy snapshots, approval continuations, local file access,
+and bounded result caching. World command names and schemas come from the protocol registry.
+The workflow guide is shared with the installed CLI skill.
+
+The library entry never imports Commander. Build order is protocol, CLI library and declarations,
+MCP server, then CLI application. Build-time workspace dependencies are bundled, so the installed
+CLI does not need a separately published MCP package. Source resolution points at library source;
+installed consumers use the built package exports. stdout carries MCP messages and diagnostics
+use stderr.

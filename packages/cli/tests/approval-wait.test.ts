@@ -406,8 +406,9 @@ describe("approval wait", () => {
     while (reconnectSignal === null) await new Promise((resolve) => setImmediate(resolve));
     controller.abort();
 
-    expect(await polling).toMatchObject({ kind: "pending", reason: "aborted" });
+    expect((await polling).kind).toBe("pending");
     expect((reconnectSignal as AbortSignal).aborted).toBe(true);
+    expect(harness.calls).toHaveLength(1);
   });
 
   it("cancels the backoff sleep when the wait is interrupted during it", async () => {
@@ -428,8 +429,9 @@ describe("approval wait", () => {
     while (sleepSignals.length === 0) await new Promise((resolve) => setImmediate(resolve));
     controller.abort();
 
-    expect(await polling).toMatchObject({ kind: "pending", reason: "aborted" });
+    expect((await polling).kind).toBe("pending");
     expect(sleepSignals[0].aborted).toBe(true);
+    expect(harness.calls).toHaveLength(1);
   });
 
   it("keeps the connection a daemon-reported failure did not break", async () => {
@@ -767,8 +769,7 @@ describe("approval wait core", () => {
 
     expect(result).toEqual({
       kind: "pending",
-      pending: { approvalId: APPROVAL_ID, expiresAt: EXPIRES_AT, command: COMMAND },
-      reason: "deadline"
+      pending: { approvalId: APPROVAL_ID, expiresAt: EXPIRES_AT, command: COMMAND }
     });
     expect(harness.calls).toHaveLength(1);
     expect(harness.calls[0].params).toEqual({ approvalId: APPROVAL_ID, waitMs: 0 });
@@ -783,6 +784,25 @@ describe("approval wait core", () => {
 
     expect(harness.calls[0].params).toEqual({ approvalId: APPROVAL_ID, waitMs: APPROVAL_AWAIT_PARK_CAP_MS });
     expect(harness.calls[0].timeoutMs).toBe(APPROVAL_AWAIT_CLIENT_TIMEOUT_FLOOR_MS);
+  });
+
+  it("checks once without parking and reports a still-open decision without retrying", async () => {
+    for (const step of [awaitPending(), transportEnvelope(ERROR_CODES.BRIDGE_DISCONNECTED)]) {
+      const harness = createHarness([step]);
+      const wait = createApprovalWait({ pendingResponse: pendingEnvelope(), ...harness.options });
+
+      const result = await wait!.poll({ deadlineAt: 5_000, once: true });
+
+      expect(result.kind).toBe("pending");
+      expect(harness.calls).toHaveLength(1);
+      expect(harness.calls[0].params).toEqual({ approvalId: APPROVAL_ID, waitMs: 0 });
+      expect(harness.calls[0].timeoutMs).toBe(5_000);
+      expect(harness.sleeps).toEqual([]);
+    }
+
+    const settled = createHarness([awaitResolved("denied")]);
+    const wait = createApprovalWait({ pendingResponse: pendingEnvelope(), ...settled.options });
+    expect((await wait!.poll({ deadlineAt: 5_000, once: true })).kind).toBe("settled");
   });
 
   it("returns pending without polling once the deadline has already passed", async () => {
@@ -820,7 +840,8 @@ describe("approval wait core", () => {
     const result = await pending;
 
     expect(abortStates).toEqual([true]);
-    expect(result).toMatchObject({ kind: "pending", reason: "aborted" });
+    expect(result.kind).toBe("pending");
+    expect(harness.calls).toHaveLength(1);
   });
 
   it("cancels independently of a running poll", async () => {

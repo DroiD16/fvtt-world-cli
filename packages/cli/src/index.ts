@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Command } from "commander";
 
 import { type CliDependencies, resolveDependencies, suppressCommanderStderr } from "./deps.js";
 import { planCliErrorOutput } from "./errors.js";
@@ -32,6 +33,27 @@ function argvWantsJson(argv: readonly string[]) {
   return argv.includes("--json");
 }
 
+function argvWantsMcpStdio(argv: readonly string[], program: Command) {
+  const serve = program.commands
+    .find((command) => command.name() === "mcp")!
+    .commands.find((command) => command.name() === "serve")!;
+  const options = [...program.options, ...serve.options];
+  const operands: string[] = [];
+  for (let index = 2; index < argv.length && operands.length < 2; index++) {
+    const argument = argv[index];
+    if (argument === "--") {
+      operands.push(...argv.slice(index + 1, index + 3));
+      break;
+    }
+    const flag = argument.split("=")[0];
+    const option = options.find((candidate) => candidate.long === flag || candidate.short === flag);
+    if (option) {
+      if (option.required && !argument.includes("=")) index++;
+    } else if (!argument.startsWith("-")) operands.push(argument);
+  }
+  return operands[0] === "mcp" && operands[1] === "serve";
+}
+
 export async function executeCli(argv = process.argv, partialDependencies: Partial<CliDependencies> = {}) {
   const base = resolveDependencies(partialDependencies);
 
@@ -50,9 +72,10 @@ export async function executeCli(argv = process.argv, partialDependencies: Parti
 
   const program = createProgram(dependencies);
 
-  let resolvedJsonMode = argvWantsJson(argv);
+  const mcpStdio = argvWantsMcpStdio(argv, program);
+  let resolvedJsonMode = argvWantsJson(argv) && !mcpStdio;
   program.hook("preAction", (_thisCommand, actionCommand) => {
-    resolvedJsonMode = Boolean(actionCommand.optsWithGlobals().json);
+    resolvedJsonMode = Boolean(actionCommand.optsWithGlobals().json) && !mcpStdio;
   });
 
   if (resolvedJsonMode) {

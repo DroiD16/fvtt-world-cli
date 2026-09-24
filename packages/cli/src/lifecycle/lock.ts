@@ -39,7 +39,6 @@ export interface DaemonLockOptions {
 interface LockContent {
   pid: number;
   token: string;
-  createdAt: string;
 }
 
 export function daemonLockPath(stateDir: string) {
@@ -59,7 +58,7 @@ function readLockContent(path: string): LockContent | null {
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<LockContent>;
     if (typeof parsed.pid === "number" && typeof parsed.token === "string") {
-      return { pid: parsed.pid, token: parsed.token, createdAt: String(parsed.createdAt ?? "") };
+      return { pid: parsed.pid, token: parsed.token };
     }
   } catch {
     return null;
@@ -90,7 +89,10 @@ function tryUnlink(path: string) {
 // link(2) publishes the record atomically, so a crash never leaves an empty lock behind.
 function tryPublishLock(path: string, content: LockContent): boolean {
   const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(temporary, JSON.stringify(content), { encoding: "utf8", mode: 0o600 });
+  writeFileSync(temporary, JSON.stringify({ ...content, createdAt: new Date().toISOString() }), {
+    encoding: "utf8",
+    mode: 0o600
+  });
   try {
     linkSync(temporary, path);
     return true;
@@ -146,7 +148,7 @@ export async function acquireDaemonLock({
 
   for (;;) {
     throwIfAborted(signal, what);
-    if (tryPublishLock(path, { pid: process.pid, token, createdAt: new Date().toISOString() })) {
+    if (tryPublishLock(path, { pid: process.pid, token })) {
       return {
         path,
         release() {

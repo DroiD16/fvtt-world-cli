@@ -7,6 +7,7 @@ short alias. These guides also ship with the CLI, available through `fvtt-world-
 |---|---|---|
 | [Getting started](getting-started.md) | People | Installation, pairing, updates, and troubleshooting |
 | [Commands](commands.md) | People | Commands, workflows, access management, and local configuration |
+| [Agent workflow](agent-workflow.md) | AI agents and operators | Shared discovery, preview, retry, approval, and verification workflow for CLI and MCP |
 | [Agent skill](skill.md) | Agent operators | Installing, updating, and removing the packaged skill |
 | [Protocol](protocol.md) | Implementers and automation consumers | Integration contract for transport, sessions, delivery, approval, and errors |
 | [Architecture](architecture.md) | Contributors | Component responsibilities and request flow |

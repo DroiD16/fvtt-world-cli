@@ -9,7 +9,6 @@ import { Command } from "commander";
 import {
   type CliConfigStore,
   readOrCreateConfig,
-  resolveBridgeServeConfig,
   resolveEffectiveUploadLimitBytes,
   resolveRemoteCommandConfig
 } from "./config.js";
@@ -42,24 +41,12 @@ export function getCommandConfig(command: Command, dependencies: CliDependencies
   });
 }
 
-export function getBridgeDaemonConfig(command: Command, _options: object, dependencies: CliDependencies) {
-  const globalOptions = command.optsWithGlobals() as {
-    daemonUrl?: string;
-  };
-
-  return resolveBridgeServeConfig({
-    flagDaemonUrl: globalOptions.daemonUrl,
-
-    env: dependencies.env,
-    persistedConfig: getStoredConfig(dependencies)
-  });
-}
-
 interface DisplayConfig {
   version?: number;
   daemonUrl?: string;
   uploadLimitBytes?: number;
   pairingCount: number;
+  fileSourceDirectories?: string[];
 }
 
 export function maskConfigForOutput(config: ReturnType<CliConfigStore["readConfig"]>): DisplayConfig | null {
@@ -71,6 +58,7 @@ export function maskConfigForOutput(config: ReturnType<CliConfigStore["readConfi
     version: config.version,
     daemonUrl: config.daemonUrl,
     uploadLimitBytes: config.uploadLimitBytes,
+    fileSourceDirectories: config.fileSourceDirectories,
     pairingCount: config.pairings?.length ?? 0
   };
 }
@@ -89,6 +77,7 @@ export function renderConfigGetHumanOutput(configPath: string, displayConfig: Di
         ? `${displayConfig.uploadLimitBytes} bytes`
         : `${DEFAULT_UPLOAD_SIZE_LIMIT_BYTES} bytes (default)`
     }`,
-    `Pairings: ${displayConfig.pairingCount}`
+    `Pairings: ${displayConfig.pairingCount}`,
+    `MCP file directories: ${JSON.stringify(displayConfig.fileSourceDirectories ?? [])}`
   ].join("\n");
 }

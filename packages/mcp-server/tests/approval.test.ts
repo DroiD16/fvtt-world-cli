@@ -1,0 +1,189 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { localErrorEnvelope, localSuccessEnvelope, type CommandResponseEnvelope } from "fvtt-world-cli/lib";
+import { createApprovalManager } from "../src/approval.js";
+import type { McpConnection } from "../src/connection.js";
+
+const approvalId = "abcdefghijklmNOPQRST12";
+function pending(owned = true) {
+  return {
+    ...localErrorEnvelope("APPROVAL_PENDING", "wait", {
+      approvalId,
+      expiresAt: Date.now() + 60000,
+      command: "actor.update",
+      createdForRequest: owned
+    }),
+    id: "initial-request"
+  };
+}
+function harness(send: ReturnType<typeof vi.fn>) {
+  return {
+    start() {},
+    client: async () => ({ send }),
+    info: async () => ({ instanceId: "daemon", bridge: { worldId: "world" } }),
+    close: async () => {},
+    error: null
+  } as unknown as McpConnection;
+}
+function scope(ms = 100) {
+  return { deadlineAt: Date.now() + ms };
+}
+afterEach(() => vi.useRealTimers());
+
+describe("MCP approval continuation", () => {
+  it("returns pending at the original deadline and resumes the correlated result", async () => {
+    vi.useFakeTimers();
+    const terminal = {
+      ...localSuccessEnvelope({ complete: false, outcomes: [{ status: "updated" }] }),
+      id: "original-request"
+    };
+    const send = vi.fn(async ({ command, signal }) => {
+      if (command === "actor.update") return pending();
+      return new Promise<CommandResponseEnvelope>((resolve) => {
+        signal.addEventListener("abort", () => resolve(localSuccessEnvelope({ status: "pending" })), {
+          once: true
+        });
+        setTimeout(() => resolve(localSuccessEnvelope({ status: "pending" })), 20);
+      });
+    });
+    const manager = createApprovalManager(harness(send));
+    const first = manager.execute("actor.update", {}, scope());
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await first).operation.status).toBe("approval_pending");
+    expect(send.mock.calls.some(([request]) => request.command === "approval.cancel")).toBe(false);
+    send.mockResolvedValueOnce(
+      localSuccessEnvelope({ status: "resolved", outcome: "approved", response: terminal })
+    );
+    const result = await manager.await(approvalId, scope(), true);
+    expect(result.data).toEqual(terminal.result);
+    expect(result.operation).toMatchObject({
+      requestId: "initial-request",
+      command: "actor.update",
+      worldId: "world",
+      outcome: "partial"
+    });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it.each([
+    {
+      command: "scene.fog.reset",
+      response: localErrorEnvelope("FOG_RESET_UNCONFIRMED", "Unconfirmed fog reset", {
+        sceneId: "scene-1",
+        timeoutMs: 5000,
+        elapsedMs: 5000,
+        snapshotCount: 1,
+        queryError: "socket disconnected",
+        remaining: { count: 1, ids: ["fog-before-reset"], truncated: false, observed: false }
+      }),
+      expected: {
+        status: "failed",
+        outcome: "indeterminate",
+        error: { code: "FOG_RESET_UNCONFIRMED" }
+      }
+    },
+    {
+      command: "cards.shuffle",
+      response: localErrorEnvelope("INTERNAL_ERROR", "Unconfirmed shuffle", {
+        cardsId: "cards",
+        mutation: "partial",
+        reconciliation: "confirmed"
+      }),
+      expected: { outcome: "partial", mutation: "partial", reconciliation: "confirmed" }
+    },
+    {
+      command: "actor.update-many",
+      response: localErrorEnvelope("INTERNAL_ERROR", "Unconfirmed batch", {
+        command: "actor.update-many",
+        outcomes: [{ index: 0, id: "actor", status: "unknown" }]
+      }),
+      expected: { outcome: "indeterminate" }
+    },
+    {
+      command: "table.draw",
+      response: localSuccessEnvelope({ complete: false, mutation: "unknown", results: [] }),
+      expected: { outcome: "indeterminate", mutation: "unknown" }
+    }
+  ])(
+    "preserves $command outcome markers directly and after approval",
+    async ({ command, response, expected }) => {
+      vi.useFakeTimers();
+      const terminal = { ...response, id: "initial-request" };
+      const send = vi.fn(async () => terminal);
+      const manager = createApprovalManager(harness(send));
+      const direct = await manager.execute(command, {}, scope());
+      expect(direct.operation).toMatchObject(expected);
+      send.mockResolvedValueOnce(pending());
+      send.mockResolvedValue(localSuccessEnvelope({ status: "pending" }));
+      const first = manager.execute(command, {}, scope(1));
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await first).operation.status).toBe("approval_pending");
+      send.mockResolvedValueOnce(
+        localSuccessEnvelope({ status: "resolved", outcome: "approved", response: terminal })
+      );
+      const resumed = await manager.await(approvalId, scope(), true);
+      expect(resumed).toEqual(direct);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  );
+  it("uses one download write across concurrent awaits and rejects lost adapter contexts", async () => {
+    vi.useFakeTimers();
+    let finishWrite: (value: unknown) => void = () => {};
+    const finalize = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          finishWrite = resolve;
+        })
+    );
+    const send = vi.fn(async () => ({
+      ...localSuccessEnvelope({ content: "YWJj" }),
+      id: "read-request"
+    }));
+    const manager = createApprovalManager(harness(send));
+    const first = manager.execute("file.read", {}, scope(20), { tool: "file_download", finalize });
+    await vi.advanceTimersByTimeAsync(20);
+    const id = (await first).operation.approvalId as string;
+    expect(id).toMatch(/^mcp-download-/);
+    const a = manager.await(id, scope(100));
+    const b = manager.await(id, scope(100));
+    finishWrite({ destinationPath: "destination", size: 3 });
+    expect((await a).data).toEqual({ destinationPath: "destination", size: 3 });
+    expect(await b).toEqual(await a);
+    expect(finalize).toHaveBeenCalledTimes(1);
+    expect(await manager.await(id, scope())).toEqual(await a);
+    const restarted = createApprovalManager(harness(send));
+    await expect(restarted.await(id, scope())).rejects.toMatchObject({ code: "MCP_OPERATION_CONTEXT_LOST" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("does not cancel another client's reused approval on shutdown", async () => {
+    vi.useFakeTimers();
+    const send = vi.fn(async (_request: { command: string }) => pending(false));
+    const manager = createApprovalManager(harness(send));
+    const first = manager.execute("actor.update", {}, scope(1));
+    await vi.advanceTimersByTimeAsync(1);
+    await first;
+    await manager.close();
+    expect(send.mock.calls.every(([request]) => request.command !== "approval.cancel")).toBe(true);
+  });
+  it("checks waitMs zero once and preserves owned approval across a key retry and shutdown", async () => {
+    vi.useFakeTimers();
+    const send = vi.fn(async ({ command }) =>
+      command === "actor.update" ? pending() : localSuccessEnvelope({ status: "pending" })
+    );
+    const manager = createApprovalManager(harness(send));
+    const first = manager.execute("actor.update", { idempotencyKey: "same-key" }, scope(1));
+    await vi.advanceTimersByTimeAsync(1);
+    await first;
+    send.mockResolvedValueOnce({ ...pending(false), id: "retry-request" });
+    const retry = manager.execute("actor.update", { idempotencyKey: "same-key" }, scope(1));
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await retry).operation).toMatchObject({
+      status: "approval_pending",
+      requestId: "initial-request"
+    });
+    send.mockClear();
+    expect((await manager.await(approvalId, scope(100), true)).operation.status).toBe("approval_pending");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].params.waitMs).toBe(0);
+    await manager.close();
+    expect(send.mock.calls.at(-1)?.[0].command).toBe("approval.cancel");
+  });
+});

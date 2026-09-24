@@ -113,3 +113,25 @@ browser stays stopped until its operator chooses *Connect*.
 
 For pairing management, scripted approval, and profile removal, see
 [Authorization commands](commands.md#authorization-commands).
+
+## Connect a stdio MCP client
+
+Install Node.js 20 or later. In the client's MCP server settings, choose stdio, set the command to
+`npx`, and enter these arguments separately:
+
+```text
+-y
+fvtt-world-cli@latest
+mcp
+serve
+```
+
+The server starts or reuses the local daemon. Keep the target world open as GM with the matching
+Foundry module enabled. Ask the agent to check `bridge_status` and follow its readiness guidance.
+The human approves browser pairing. Browser-page opening depends on the daemon's pairing support;
+the existing CLI pairing workflow remains available.
+
+To enable local file listing and transfer, append `--allow-dir` and the chosen directory path as
+two arguments. Repeat for each directory. Keep a path with spaces or Unicode in one argument.
+Restart the MCP connection after changing directories or upgrading the package. With no allowed
+directories, file tools are absent. See [MCP commands](commands.md#mcp-access) for tools and results.

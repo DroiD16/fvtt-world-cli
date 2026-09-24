@@ -16,6 +16,7 @@ import { registerGame } from "./commands/game.js";
 import { registerImage } from "./commands/image.js";
 import { registerItem } from "./commands/item.js";
 import { registerJournal } from "./commands/journal.js";
+import { registerMcp } from "./commands/mcp.js";
 import { registerMacro } from "./commands/macro.js";
 import { registerPlaylist } from "./commands/playlist.js";
 import { registerScene } from "./commands/scene.js";
@@ -72,6 +73,7 @@ export function createProgram(partialDependencies: Partial<CliDependencies> = {}
   registerConfig({ program, dependencies });
   registerAuth({ program, dependencies });
   registerBridge({ program, dependencies });
+  registerMcp({ program, dependencies });
   registerDiscovery({ program, dependencies });
   registerSkill({ program, dependencies });
   registerExec({ program, dependencies });

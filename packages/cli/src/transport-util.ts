@@ -147,7 +147,7 @@ export function isCommandResponseEnvelope(
   );
 }
 
-export function protocolVersionSkewError(message: unknown): DaemonTransportError | null {
+function protocolVersionSkewError(message: unknown): DaemonTransportError | null {
   if (typeof message !== "object" || message === null) {
     return null;
   }

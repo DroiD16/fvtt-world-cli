@@ -39,8 +39,7 @@ export async function readJsonBody(
 ): Promise<{ ok: true; value: unknown } | { ok: false; error: HttpErrorShape }> {
   const chunks: Buffer[] = [];
   let received = 0;
-  for await (const chunk of request) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+  for await (const buffer of request as AsyncIterable<Buffer>) {
     received += buffer.length;
     if (received > maxBytes) {
       return {

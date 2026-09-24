@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { createServer } from "node:net";
 import { Readable } from "node:stream";
 
 import {
@@ -29,35 +28,16 @@ import { AWAIT_CLIENT_TIMEOUT_FLOOR_MS, AWAIT_EMPTY_POLL_DELAY_MS } from "../src
 import { createEmptyConfig } from "../src/config.js";
 import { createProgram, planCliErrorOutput } from "../src/index.js";
 import { DaemonTransportError } from "../src/transport-util.js";
-
-async function freePort() {
-  return await new Promise<number>((resolve) => {
-    const server = createServer();
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => resolve(typeof address === "string" || !address ? 0 : address.port));
-    });
-  });
-}
-
-async function open(url: string, origin?: string, host?: string) {
-  const socket = new WebSocket(url, {
-    ...(origin ? { origin } : {}),
-    ...(host ? { headers: { Host: host } } : {})
-  });
-  await new Promise<void>((resolve, reject) => {
-    socket.once("open", resolve);
-    socket.once("error", reject);
-  });
-  return socket;
-}
-
-function next(socket: WebSocket) {
-  return new Promise<any>((resolve, reject) => {
-    socket.once("message", (data) => resolve(JSON.parse(data.toString())));
-    socket.once("error", reject);
-  });
-}
+import {
+  DEFAULT_CLIENT_ID,
+  freePort,
+  open,
+  next,
+  session,
+  addPairing,
+  connectBridge as connectHarnessBridge,
+  connectCli as connectHarnessCli
+} from "./helpers/daemon-harness.js";
 
 function nextMessages(socket: WebSocket, count: number) {
   return new Promise<any[]>((resolve, reject) => {
@@ -74,7 +54,6 @@ function nextMessages(socket: WebSocket, count: number) {
   });
 }
 
-const DEFAULT_CLIENT_ID = "a1a1a1a1-b2b2-c3c3-d4d4-e5e5e5e5e5e5";
 const SECOND_CLIENT_ID = "b2b2b2b2c3c3d4d4e5e5f6f6a7a7b8b8";
 const THIRD_CLIENT_ID = "c3c3c3c3d4d4e5e5f6f6a7a7b8b8c9c9";
 
@@ -94,99 +73,15 @@ function pairingIdentity({
   };
 }
 
-function session(worldId = "world-1", userId = "gm-1", commands = ["system.ping"]) {
-  return {
-    moduleId: "fvtt-world-cli",
-    moduleVersion: "1.0.0",
-    world: { id: worldId, title: "World" },
-    user: { id: userId, name: "GM", isGM: true },
-    commands
-  };
-}
-
-function addPairing(
-  config: ReturnType<typeof createEmptyConfig>,
-  {
-    pairingId,
-    credential,
-    origin = "http://localhost:30000",
-    worldId = "world-1",
-    userId = "gm-1",
-    clientId = DEFAULT_CLIENT_ID,
-    label = "Zen Browser",
-    createdAt,
-    lastSeenAt
-  }: {
-    pairingId: string;
-    credential: string;
-    origin?: string;
-    worldId?: string;
-    userId?: string;
-    clientId?: string;
-    label?: string;
-    createdAt?: string;
-    lastSeenAt?: string;
-  }
+function connectBridge(
+  daemon: Parameters<typeof connectHarnessBridge>[0],
+  options: Parameters<typeof connectHarnessBridge>[1]
 ) {
-  const now = new Date().toISOString();
-  config.pairings.push({
-    pairingId,
-    clientId,
-    label,
-    origin,
-    worldId,
-    worldTitle: worldId,
-    userId,
-    userName: userId,
-    createdAt: createdAt ?? now,
-    lastSeenAt: lastSeenAt ?? now,
-    credentialDigest: createHash("sha256").update(credential).digest("hex")
-  });
+  return connectHarnessBridge(daemon, options, sockets);
 }
 
-async function connectBridge(
-  daemon: ReturnType<typeof createBridgeDaemon>,
-  {
-    pairingId,
-    credential,
-    origin = "http://localhost:30000",
-    worldId = "world-1",
-    userId = "gm-1",
-    clientId = DEFAULT_CLIENT_ID,
-    commands = ["system.ping"]
-  }: {
-    pairingId: string;
-    credential: string;
-    origin?: string;
-    worldId?: string;
-    userId?: string;
-    clientId?: string;
-    commands?: string[];
-  }
-) {
-  const socket = await open(daemon.daemonUrl, origin);
-  sockets.push(socket);
-  const ack = next(socket);
-  socket.send(
-    JSON.stringify(
-      createBridgeHello({
-        pairingId,
-        credential,
-        clientId,
-        session: session(worldId, userId, commands)
-      })
-    )
-  );
-  return { socket, ack: await ack };
-}
-
-async function connectCli(daemon: ReturnType<typeof createBridgeDaemon>, credential: string) {
-  const socket = await open(daemon.daemonUrl);
-  sockets.push(socket);
-  const ack = next(socket);
-  socket.send(JSON.stringify(createClientHello({ credential })));
-  expect(await ack).toMatchObject({ type: MESSAGE_TYPES.CLIENT_HELLO_ACK, ok: true });
-  return socket;
+function connectCli(daemon: Parameters<typeof connectHarnessCli>[0], credential: string) {
+  return connectHarnessCli(daemon, credential, sockets);
 }
 
 async function requestPairing(
@@ -1694,6 +1589,41 @@ describe("authorization daemon", () => {
     expect(persisted.daemonIdleGraceMs).toBeUndefined();
     expect(daemon.config.daemonIdleGraceMs).toBeUndefined();
     expect(persisted.pairings.map((entry) => entry.pairingId)).toEqual(["pair-1"]);
+  });
+
+  it("preserves a fileSourceDirectories edit, including its removal, when the daemon persists its config", async () => {
+    const credential = "f".repeat(43);
+    const config = createEmptyConfig();
+    addPairing(config, { pairingId: "pair-1", credential });
+    let persisted = structuredClone(config);
+    const configStore = {
+      getConfigPath: () => "/tmp/fvtt-world-cli-test-config.json",
+      readConfig: () => structuredClone(persisted),
+      writeConfig: (value: unknown) => {
+        persisted = structuredClone(value as typeof persisted);
+      }
+    };
+    const daemon = createBridgeDaemon({
+      daemonUrl: `ws://127.0.0.1:${await freePort()}`,
+      config,
+      configStore,
+      logger: pino({ level: "silent" })
+    });
+    daemons.push(daemon);
+    await daemon.start();
+
+    configStore.writeConfig({ ...persisted, fileSourceDirectories: ["/srv/maps", "/srv/tokens"] });
+    await connectBridge(daemon, { pairingId: "pair-1", credential });
+    expect(persisted.fileSourceDirectories).toEqual(["/srv/maps", "/srv/tokens"]);
+    expect(daemon.config.fileSourceDirectories).toEqual(["/srv/maps", "/srv/tokens"]);
+
+    const { fileSourceDirectories: _removed, ...withoutDirectories } = persisted;
+    configStore.writeConfig(withoutDirectories);
+    const cli = await connectCli(daemon, config.deviceCredential);
+    expect((await control(cli, "revoke-1", "auth.revoke", { pairingId: "pair-1" })).ok).toBe(true);
+    expect(persisted.fileSourceDirectories).toBeUndefined();
+    expect(daemon.config.fileSourceDirectories).toBeUndefined();
+    expect(persisted.pairings).toEqual([]);
   });
 
   it("returns an error envelope for malformed daemon requests without closing the CLI connection", async () => {

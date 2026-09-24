@@ -438,3 +438,91 @@ Retry safety is a function of whether the request reached Foundry:
 The distinction between connection-phase and response-wait failures is carried in structured error
 details. Default waits, forward timeouts, heartbeats, and backoff bounds are defined in the
 protocol and CLI constants; runtime flags can override the client and daemon request timeouts.
+
+## MCP adapter
+
+MCP is an additional local stdio interface to the same daemon protocol. Its small tool catalog is
+separate from the world-command registry. `command_read` and `command_write` accept a command name
+and a parameter object, then restrict dispatch to discoverable commands. Internal approval and
+policy operations remain available only to the server's dedicated adapters.
+`command_read` rejects a command with any effect as `COMMAND_NOT_READ_ONLY` before dispatch.
+The exact registry schema remains available through `command_describe`.
+
+Tool responses carry structured content and matching JSON text. Protocol failures preserve the
+original `code`, `message`, and `details`, and set MCP `isError`. The MCP adapter adds operation
+identity, bounded waits, local save outcomes, and cached-result metadata without changing the
+underlying mutation outcome.
+
+`status: approval_pending` includes the known `approvalId`, expiry, and continuation tool.
+An idempotency key is present only when supplied for the original operation. The status means
+no final response is available; approval may already have been granted. Waiting deadlines do
+not cancel the GM decision. File adapters retain process-local operation context and can return
+a continuation id while saving locally, even if the managed read needed no approval.
+`MCP_OPERATION_CONTEXT_LOST` reports that this context cannot be recovered after restart.
+Local path failures use `LOCAL_PATH_NOT_ALLOWED`; a permitted local directory never broadens
+Foundry's managed-file boundary.
+
+Oversized results return a compact outcome summary and, when retained, a process-local `resultId`.
+`result_fetch` accepts a JSON Pointer and byte offsets into the selected value's UTF-8 encoding.
+It returns bounded fragments. Cache expiry, capacity limits, and unavailable continuation data
+are retrieval limits, not evidence that the original command failed or can safely be replayed.
+
+Local download creation is exclusive and revalidates its parent and opened target before writing
+content. A concurrent parent replacement can leave an empty file outside the local allowlist;
+no downloaded bytes are written there and the adapter does not remove arbitrary external paths.
+
+For `APPROVAL_PENDING`, `details.createdForRequest` identifies whether this request created the
+pending operation. A cached or coalesced request reports false. MCP shutdown cancels only pending
+operations marked true for its own calls. Retrying that pending key in the same MCP process retains
+its existing ownership and original request identity; a retry in another process gains no ownership.
+A missing marker grants no cancellation ownership.
+
+The closed MCP response envelope has these top-level fields:
+
+```json
+{
+  "operation": {"tool": "command_write", "command": "actor.update", "requestId": "...", "status": "succeeded", "outcome": "complete"},
+  "data": {},
+  "delivery": {"mode": "inline"}
+}
+```
+
+`operation` retains known request, daemon and world identity and confirmation. Its status is
+`succeeded`, `failed`, or `approval_pending`; settled outcomes distinguish `complete`, `partial`,
+and `indeterminate`. An unknown action mutation or bulk element takes precedence over a partial
+outcome. `FOG_RESET_UNCONFIRMED` also produces an `indeterminate` outcome because the reset was
+dispatched without confirmation.
+Known `mutation` and `reconciliation` markers remain in `operation` alongside any
+`confirmation`. Inline `data` contains the command result, or `error` with the full protocol
+error. Cached delivery replaces `data` with `resultId`, UTF-8 `byteLength`, a text `preview`,
+`incomplete`, and `nextOffset`. Delivery mode `unavailable` with `reason: RESULT_TOO_LARGE`
+retains the operation outcome when its payload exceeds cache capacity. Cached data expires after
+15 minutes and the process retains at most 50 results and 64 MiB.
+`inlineResultBytes` bounds the serialized tool result, including its text copy, structured content,
+and server identity metadata. It excludes the outer JSON-RPC message framing.
+
+A delivery error after completion also returns `delivery.mode: unavailable`, with the delivery
+error code in `reason`. It preserves the operation's status, outcome, correlation and confirmation;
+it does not turn a saved download or completed world write into a failed operation. If the envelope
+cannot fit the configured budget, file adapter `path` and `destinationPath` may be omitted and are
+listed in `delivery.omittedOperationFields`. The original request id still identifies the operation.
+Payload or delivery failure does not authorize replaying the command.
+
+Before dispatch, MCP reserves enough room for the command's pending identity, including its
+idempotency key, request UUID, approval id, expiry, and known daemon and world identity.
+Downloads reserve their longer adapter continuation id. If the unavailable envelope cannot fit,
+`MCP_RESULT_BUDGET_TOO_SMALL` returns `details.delivery: not_sent` and the configured
+`inlineResultBytes`. Increase `--inline-result-bytes` before retrying. Admission preserves all
+pending fields and uses the same file-path omission rule as delivery. The 1,024-byte minimum
+does not guarantee that every command or key can be admitted.
+
+Download continuation ids have the reserved `mcp-download-` prefix followed by a UUID. They are
+valid only in their creating MCP process. `MCP_OPERATION_CONTEXT_LOST` carries the lost id and
+`indeterminate: true`; check the destination before another download. `MCP_OPERATION_LIMIT`
+refuses new work before sending it when continuation capacity is full.
+`MCP_LOCAL_WRITE_IN_PROGRESS` means cancellation cannot undo a local write that has started.
+`LOCAL_FILE_EXISTS` means exclusive creation refused an existing destination.
+`LOCAL_PATH_CHANGED` with `localOutcome: not-written` and `destinationMayExist: true` means
+revalidation detected a replacement after creation but before bytes were written.
+`LOCAL_FILE_WRITE_FAILED` with `localOutcome: indeterminate` means the destination may contain
+partial data. These local errors describe the entire download, not success of its managed read.

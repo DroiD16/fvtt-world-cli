@@ -58,3 +58,11 @@ destination:
 ```bash
 fvtt-world-cli skill install --to <skills-directory> --json
 ```
+
+## Shared workflow
+
+The skill contains CLI-specific setup, discovery, and output guidance. Its common editing rules
+live in [Agent workflow](agent-workflow.md), shipped in the npm package and available through
+`fvtt-world-cli docs agent-workflow`. Independently installed skills load that command rather than
+assuming a repository-relative file exists. MCP clients read the same sections with `workflow_guide`
+and do not need to install the CLI skill.

@@ -9,9 +9,14 @@ import type { CommandResponseEnvelope } from "./transport-util.js";
 
 export type DaemonControlAction = () => Promise<{ result: unknown; human: string }>;
 
-function clientTimeoutOption(command: Command) {
+export function daemonControlOptions(command: Command, dependencies: CliDependencies) {
+  const clientConfig = getCommandConfig(command, dependencies);
   const { timeoutMs } = command.optsWithGlobals() as { timeoutMs?: number };
-  return typeof timeoutMs === "number" ? { timeoutMs } : {};
+  return {
+    daemonUrl: clientConfig.daemonUrl,
+    deviceCredential: clientConfig.deviceCredential,
+    ...(typeof timeoutMs === "number" ? { timeoutMs } : {})
+  };
 }
 
 export async function requestDaemonControl(
@@ -20,14 +25,11 @@ export async function requestDaemonControl(
   operation: string,
   params: Record<string, unknown> = {}
 ) {
-  const clientConfig = getCommandConfig(command, dependencies);
   return await requestControl({
-    daemonUrl: clientConfig.daemonUrl,
-    deviceCredential: clientConfig.deviceCredential,
+    ...daemonControlOptions(command, dependencies),
     operation,
     params,
-    ...clientMaxPayloadOption(dependencies),
-    ...clientTimeoutOption(command)
+    ...clientMaxPayloadOption(dependencies)
   });
 }
 
