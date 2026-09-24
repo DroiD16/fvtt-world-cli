@@ -9,7 +9,6 @@ import { Command } from "commander";
 import {
   type CliConfigStore,
   readOrCreateConfig,
-  resolveBridgeServeConfig,
   resolveEffectiveUploadLimitBytes,
   resolveRemoteCommandConfig
 } from "./config.js";
@@ -37,19 +36,6 @@ export function getCommandConfig(command: Command, dependencies: CliDependencies
 
   return resolveRemoteCommandConfig({
     flagDaemonUrl: options.daemonUrl,
-    env: dependencies.env,
-    persistedConfig: getStoredConfig(dependencies)
-  });
-}
-
-export function getBridgeDaemonConfig(command: Command, _options: object, dependencies: CliDependencies) {
-  const globalOptions = command.optsWithGlobals() as {
-    daemonUrl?: string;
-  };
-
-  return resolveBridgeServeConfig({
-    flagDaemonUrl: globalOptions.daemonUrl,
-
     env: dependencies.env,
     persistedConfig: getStoredConfig(dependencies)
   });

@@ -3,10 +3,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
   createCliConfigStore,
   createDetachedDaemonSpawner,
-  createBridgeDaemon,
-  resolveBridgeServeConfig,
-  resolveEffectiveIdleGraceMs,
-  resolveEffectiveUploadLimitBytes,
+  runBridgeDaemon,
   type CliConfigStore
 } from "fvtt-world-cli/lib";
 import { createMcpServer } from "./server.js";
@@ -100,34 +97,14 @@ export function parseStdioArgs(argv: string[]): StdioOptions & { daemon?: boolea
 async function main() {
   const options = parseStdioArgs(process.argv.slice(2));
   if (!options.daemon) return startStdio(options);
-  const configStore = createCliConfigStore();
-  const config = configStore.readConfig();
-  const resolved = resolveBridgeServeConfig({
-    flagDaemonUrl: options.daemonUrl,
+  await runBridgeDaemon({
+    configStore: createCliConfigStore(),
     env: process.env,
-    persistedConfig: config
-  });
-  const daemon = createBridgeDaemon({
-    configStore,
-    config: config ?? undefined,
-    daemonUrl: resolved.daemonUrl,
+    stderr: process.stderr,
+    daemonUrl: options.daemonUrl,
     managed: true,
-    idleGraceMs: resolveEffectiveIdleGraceMs({
-      flagIdleMinutes: options.idleMinutes,
-      persistedConfig: config
-    }),
-    uploadLimitBytes: resolveEffectiveUploadLimitBytes({ persistedConfig: config })
+    idleMinutes: options.idleMinutes
   });
-  await daemon.start();
-  const stop = () => {
-    const decision = daemon.requestShutdown({ mode: "explicit" });
-    if (!decision.ok) process.stderr.write(`${decision.code}: ${decision.message}\n`);
-  };
-  process.on("SIGINT", stop);
-  process.on("SIGTERM", stop);
-  await daemon.whenStopped();
-  process.off("SIGINT", stop);
-  process.off("SIGTERM", stop);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
