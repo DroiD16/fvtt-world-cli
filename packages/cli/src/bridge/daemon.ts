@@ -43,7 +43,7 @@ import pino, { type Logger } from "pino";
 import { WebSocketServer } from "ws";
 import type WebSocket from "ws";
 import type { CliConfigStore, PersistedCliConfig, PersistedCliConfigV3 } from "../config.js";
-import { PersistedCliConfigSchema, createEmptyConfig, withDaemonOwnedKeys } from "../config.js";
+import { PersistedCliConfigSchema, createEmptyConfig } from "../config.js";
 import { writeDaemonShutdownFact } from "../lifecycle/shutdown-fact.js";
 import {
   DaemonTransportError,
@@ -116,6 +116,14 @@ const PAIRING_AUTO_OPEN_INTERVAL_MS = 60_000;
 
 type PairingPageOpenTrigger = "automatic" | "explicit";
 type PairingPageOpen = { at: string; trigger: PairingPageOpenTrigger } & BrowserOpenOutcome;
+
+const DAEMON_OWNED_CONFIG_KEYS = [
+  "version",
+  "daemonUrl",
+  "deviceCredential",
+  "pairings",
+  "pairingConsoleToken"
+] as const;
 
 interface ConnectionState {
   authorizedCli: boolean;
@@ -266,34 +274,6 @@ interface AwaitWaiter {
   socket: WebSocket | null;
   timer: NodeJS.Timeout;
   settle: (entry: PendingPairingEntry) => void;
-}
-
-function publicPendingPairing(
-  entry: PendingPairingEntry,
-  replaces: PersistedCliConfigV3["pairings"][number] | undefined,
-  originPaired: boolean
-) {
-  return {
-    code: entry.code,
-    expiresAt: new Date(entry.expiresAt).toISOString(),
-    origin: entry.origin,
-    worldId: entry.identity.world.id,
-    worldTitle: entry.identity.world.title,
-    userId: entry.identity.user.id,
-    userName: entry.identity.user.name,
-    clientId: entry.identity.client.id,
-    label: entry.identity.client.label,
-    moduleVersion: entry.identity.moduleVersion,
-    originPaired,
-    replaces: replaces
-      ? {
-          pairingId: replaces.pairingId,
-          label: replaces.label,
-          createdAt: replaces.createdAt,
-          lastSeenAt: replaces.lastSeenAt
-        }
-      : null
-  };
 }
 
 type DaemonOperationRespond = (result: unknown) => void;
@@ -1129,9 +1109,12 @@ export class BridgeDaemon {
 
   persistConfig() {
     if (!this.configStore) return;
-    this.config = PersistedCliConfigSchema.parse(
-      withDaemonOwnedKeys(this.configStore.readConfig() ?? this.config, this.config)
-    );
+    const merged: Record<string, unknown> = { ...(this.configStore.readConfig() ?? this.config) };
+    for (const key of DAEMON_OWNED_CONFIG_KEYS) {
+      if (this.config[key] === undefined) delete merged[key];
+      else merged[key] = this.config[key];
+    }
+    this.config = PersistedCliConfigSchema.parse(merged);
     this.configStore.writeConfig(this.config);
   }
 
@@ -1232,11 +1215,28 @@ export class BridgeDaemon {
   }
 
   describePendingPairing(entry: PendingPairingEntry) {
-    return publicPendingPairing(
-      entry,
-      this.findReplacedPairing(entry),
-      this.config.pairings.some((pairing) => pairing.origin === entry.origin)
-    );
+    const replaces = this.findReplacedPairing(entry);
+    return {
+      code: entry.code,
+      expiresAt: new Date(entry.expiresAt).toISOString(),
+      origin: entry.origin,
+      worldId: entry.identity.world.id,
+      worldTitle: entry.identity.world.title,
+      userId: entry.identity.user.id,
+      userName: entry.identity.user.name,
+      clientId: entry.identity.client.id,
+      label: entry.identity.client.label,
+      moduleVersion: entry.identity.moduleVersion,
+      originPaired: this.config.pairings.some((pairing) => pairing.origin === entry.origin),
+      replaces: replaces
+        ? {
+            pairingId: replaces.pairingId,
+            label: replaces.label,
+            createdAt: replaces.createdAt,
+            lastSeenAt: replaces.lastSeenAt
+          }
+        : null
+    };
   }
 
   pairingPageUrl() {

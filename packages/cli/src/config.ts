@@ -282,23 +282,6 @@ export function readOrCreateConfig(configStore: CliConfigStore): PersistedCliCon
   return created;
 }
 
-const DAEMON_OWNED_CONFIG_KEYS = [
-  "version",
-  "daemonUrl",
-  "deviceCredential",
-  "pairings",
-  "pairingConsoleToken"
-] as const;
-
-export function withDaemonOwnedKeys(config: PersistedCliConfig, owner: PersistedCliConfig) {
-  const merged: Record<string, unknown> = { ...config };
-  for (const key of DAEMON_OWNED_CONFIG_KEYS) {
-    if (owner[key] === undefined) delete merged[key];
-    else merged[key] = owner[key];
-  }
-  return merged;
-}
-
 export function writeCliConfigUpdate(
   configStore: CliConfigStore,
   existingConfig: PersistedCliConfig | null,
