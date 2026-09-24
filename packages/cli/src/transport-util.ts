@@ -73,6 +73,16 @@ export class DaemonTransportError extends Error {
   }
 }
 
+export function abortedError(what: string) {
+  return new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, `Stopped ${what} on request`, {
+    reason: "closed"
+  });
+}
+
+export function throwIfAborted(signal: AbortSignal | undefined, what: string) {
+  if (signal?.aborted) throw abortedError(what);
+}
+
 export interface DaemonStopNotice {
   instanceId: string;
   reason: string;

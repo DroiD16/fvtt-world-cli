@@ -8,10 +8,11 @@ import {
   createEmptyConfig,
   resolveRemoteCommandConfig
 } from "../config.js";
-import { DaemonTransportError } from "../transport-util.js";
+import { DaemonTransportError, throwIfAborted } from "../transport-util.js";
 import { abortableSleep, createDeadline, type Deadline } from "./deadline.js";
 import {
   DAEMON_HTTP_TIMEOUT_MS,
+  boundedControl,
   readDaemonInfo,
   requestDaemonShutdown,
   type DaemonControlOptions,
@@ -49,8 +50,6 @@ export interface EnsureDaemonOptions {
   httpTimeoutMs?: number;
   pollMs?: number;
   signal?: AbortSignal;
-  now?: () => number;
-  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
 export interface EnsureDaemonResult {
@@ -84,15 +83,7 @@ function mismatchError(
   );
 }
 
-function bounded(control: DaemonControlOptions, deadline: Deadline): DaemonControlOptions {
-  return { ...control, timeoutMs: deadline.clamp(control.timeoutMs ?? DAEMON_HTTP_TIMEOUT_MS) };
-}
-
-function abortedError() {
-  return new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, "Stopped ensuring the daemon on request", {
-    reason: "closed"
-  });
-}
+const ENSURE_ACTION = "ensuring the daemon";
 
 export function assessRecovery(
   reading: DaemonShutdownFactReading,
@@ -154,18 +145,14 @@ export async function ensureDaemon({
   probeTimeoutMs = DAEMON_PROBE_TIMEOUT_MS,
   httpTimeoutMs = DAEMON_HTTP_TIMEOUT_MS,
   pollMs = START_POLL_MS,
-  signal,
-  now = () => Date.now(),
-  sleep = abortableSleep
+  signal
 }: EnsureDaemonOptions): Promise<EnsureDaemonResult> {
   const configPath = configStore.getConfigPath();
   const stateDir = dirname(configPath);
   const lock = await acquireDaemonLock({
     stateDir,
     ...(lockWaitMs === undefined ? {} : { waitMs: lockWaitMs }),
-    now,
-    signal,
-    sleep: (ms) => sleep(ms, signal)
+    signal
   });
 
   try {
@@ -207,14 +194,14 @@ export async function ensureDaemon({
       const assessment = assessRecovery(readDaemonShutdownFact(stateDir), recovery);
       if (assessment.verdict !== "recover") throw assessment.error;
     }
-    if (signal?.aborted) throw abortedError();
+    throwIfAborted(signal, ENSURE_ACTION);
 
     if (current.status === "mismatch") {
       const mismatch = current;
-      const deadline = createDeadline(stopTimeoutMs, { now });
+      const deadline = createDeadline(stopTimeoutMs);
       let info: DaemonInfo;
       try {
-        info = await readDaemonInfo(bounded(control, deadline));
+        info = await readDaemonInfo(boundedControl(control, deadline));
       } catch (error) {
         const cause = error instanceof DaemonTransportError ? error : null;
         throw mismatchError(
@@ -243,7 +230,7 @@ export async function ensureDaemon({
       if (info.state !== "stopping") {
         try {
           await requestDaemonShutdown({
-            ...bounded(control, deadline),
+            ...boundedControl(control, deadline),
             instanceId: info.instanceId,
             mode: "ifIdle"
           });
@@ -279,8 +266,7 @@ export async function ensureDaemon({
         instanceId: info.instanceId,
         deadline,
         pollMs,
-        signal,
-        sleep
+        signal
       });
       if (!left.portReleased) {
         throw new DaemonTransportError(
@@ -298,9 +284,9 @@ export async function ensureDaemon({
     }
 
     if (current.status === "stopping") {
-      const deadline = createDeadline(stopTimeoutMs, { now });
+      const deadline = createDeadline(stopTimeoutMs);
       while (current.status !== "absent") {
-        if (signal?.aborted) throw abortedError();
+        throwIfAborted(signal, ENSURE_ACTION);
         if (deadline.expired()) {
           throw new DaemonTransportError(
             ERROR_CODES.DAEMON_STOP_TIMEOUT,
@@ -308,7 +294,7 @@ export async function ensureDaemon({
             { reason: "stop_timeout", instanceId: current.status === "stopping" ? current.instanceId : null }
           );
         }
-        await sleep(deadline.clamp(pollMs), signal);
+        await abortableSleep(deadline.clamp(pollMs), signal);
         current = await probe(deadline);
       }
     }
@@ -333,14 +319,14 @@ export async function ensureDaemon({
         if (assessment.verdict !== "recover") throw assessment.error;
       }
     }
-    if (signal?.aborted) throw abortedError();
+    throwIfAborted(signal, ENSURE_ACTION);
 
     const logPath = join(stateDir, DAEMON_LOG_RELATIVE_PATH);
     await spawn({ daemonUrl, configPath, stateDir, logPath });
-    const startDeadline = createDeadline(startTimeoutMs, { now });
+    const startDeadline = createDeadline(startTimeoutMs);
     for (;;) {
-      await sleep(startDeadline.clamp(pollMs), signal);
-      if (signal?.aborted) throw abortedError();
+      await abortableSleep(startDeadline.clamp(pollMs), signal);
+      throwIfAborted(signal, ENSURE_ACTION);
       const started = await probe(startDeadline);
       if (started.status === "ready") {
         return { ...base, spawned: true, replaced };

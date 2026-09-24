@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { ERROR_CODES } from "@fvtt-world-cli/protocol";
 
-import { DaemonTransportError } from "../transport-util.js";
+import { DaemonTransportError, throwIfAborted } from "../transport-util.js";
 import { abortableSleep } from "./deadline.js";
 
 export const DAEMON_LOCK_FILENAME = "daemon.lock";
@@ -33,8 +33,6 @@ export interface DaemonLockOptions {
   staleMs?: number;
   pollMs?: number;
   signal?: AbortSignal;
-  now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
   isProcessAlive?: (pid: number) => boolean;
 }
 
@@ -69,9 +67,9 @@ function readLockContent(path: string): LockContent | null {
   return null;
 }
 
-function lockAgeMs(path: string, now: number): number | null {
+function lockAgeMs(path: string): number | null {
   try {
-    return now - statSync(path).mtimeMs;
+    return Date.now() - statSync(path).mtimeMs;
   } catch {
     return null;
   }
@@ -134,32 +132,21 @@ export async function acquireDaemonLock({
   staleMs = DAEMON_LOCK_STALE_MS,
   pollMs = LOCK_POLL_MS,
   signal,
-  now = () => Date.now(),
-  sleep = (ms: number) => abortableSleep(ms, signal),
   isProcessAlive = defaultIsProcessAlive
 }: DaemonLockOptions): Promise<DaemonLockHandle> {
-  function checkAborted() {
-    if (signal?.aborted) {
-      throw new DaemonTransportError(
-        ERROR_CODES.DAEMON_UNAVAILABLE,
-        "Stopped waiting for the daemon start lock on request",
-        { reason: "closed" }
-      );
-    }
-  }
-
-  checkAborted();
+  const what = "waiting for the daemon start lock";
+  throwIfAborted(signal, what);
   mkdirSync(stateDir, { recursive: true, mode: STATE_DIRECTORY_MODE });
   const path = daemonLockPath(stateDir);
   const token = randomUUID();
-  const deadline = now() + waitMs;
+  const deadline = Date.now() + waitMs;
   let lastHolder: LockContent | null = null;
   let lastAgeMs: number | null = null;
   let lastReadable = true;
 
   for (;;) {
-    checkAborted();
-    if (tryPublishLock(path, { pid: process.pid, token, createdAt: new Date(now()).toISOString() })) {
+    throwIfAborted(signal, what);
+    if (tryPublishLock(path, { pid: process.pid, token, createdAt: new Date().toISOString() })) {
       return {
         path,
         release() {
@@ -169,7 +156,7 @@ export async function acquireDaemonLock({
       };
     }
 
-    const ageMs = lockAgeMs(path, now());
+    const ageMs = lockAgeMs(path);
     const holder = readLockContent(path);
     lastHolder = holder;
     lastAgeMs = ageMs;
@@ -184,7 +171,7 @@ export async function acquireDaemonLock({
       continue;
     }
 
-    if (now() >= deadline) {
+    if (Date.now() >= deadline) {
       const holderText = lastReadable ? `process ${lastHolder?.pid}` : "an unreadable record";
       const guardPresent = existsSync(reclaimGuardPath(path));
       throw new DaemonTransportError(
@@ -201,6 +188,6 @@ export async function acquireDaemonLock({
         }
       );
     }
-    await sleep(Math.min(pollMs, Math.max(1, deadline - now())));
+    await abortableSleep(Math.min(pollMs, Math.max(1, deadline - Date.now())), signal);
   }
 }

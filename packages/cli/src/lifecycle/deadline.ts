@@ -1,7 +1,3 @@
-export interface DeadlineOptions {
-  now?: () => number;
-}
-
 export interface Deadline {
   readonly at: number;
   remainingMs(): number;
@@ -9,13 +5,13 @@ export interface Deadline {
   clamp(ms: number): number;
 }
 
-export function createDeadline(totalMs: number, { now = () => Date.now() }: DeadlineOptions = {}): Deadline {
-  const at = now() + totalMs;
+export function createDeadline(totalMs: number): Deadline {
+  const at = Date.now() + totalMs;
   return {
     at,
-    remainingMs: () => Math.max(0, at - now()),
-    expired: () => now() >= at,
-    clamp: (ms: number) => Math.max(1, Math.min(ms, Math.max(0, at - now())))
+    remainingMs: () => Math.max(0, at - Date.now()),
+    expired: () => Date.now() >= at,
+    clamp: (ms: number) => Math.max(1, Math.min(ms, Math.max(0, at - Date.now())))
   };
 }
 

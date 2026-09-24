@@ -18,12 +18,14 @@ import WebSocket from "ws";
 import { DEFAULT_CLIENT_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS } from "../bridge/session-store.js";
 import {
   DaemonTransportError,
+  abortedError,
   daemonClosedError,
   decodeTransportFrame,
   isCommandResponseEnvelope,
   normalizeIncomingData,
   protocolVersionSkewError,
   readDaemonCloseInfo,
+  throwIfAborted,
   type CommandResponseEnvelope,
   type DaemonCloseInfo
 } from "../transport-util.js";
@@ -314,11 +316,8 @@ export async function connectDaemonClient({
   maxPayloadBytes?: number;
   signal?: AbortSignal;
 }): Promise<PersistentDaemonClient> {
-  const abortedError = () =>
-    new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, "Stopped connecting to the daemon on request", {
-      reason: "closed"
-    });
-  if (signal?.aborted) throw abortedError();
+  const connecting = "connecting to the daemon";
+  throwIfAborted(signal, connecting);
   warnIfClientTimeoutUnsafe(timeoutMs);
 
   const socket = new WebSocket(daemonUrl, { maxPayload: maxPayloadBytes });
@@ -359,7 +358,7 @@ export async function connectDaemonClient({
         reject(error);
       } else resolve();
     };
-    const onAbort = () => finish(abortedError());
+    const onAbort = () => finish(abortedError(connecting));
     const timer = setTimeout(() => {
       finish(
         new DaemonTransportError(
