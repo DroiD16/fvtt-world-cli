@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { Writable } from "node:stream";
 import { runInNewContext } from "node:vm";
 
-import { ERROR_CODES, MESSAGE_TYPES, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
+import { ERROR_CODES, MESSAGE_TYPES, PROTOCOL_VERSION, createClientHello } from "@fvtt-world-cli/protocol";
 import pino from "pino";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type WebSocket from "ws";
+import WebSocket from "ws";
 
 import type { BrowserOpenOutcome, BrowserOpener } from "../src/bridge/browser-opener.js";
 import { createBridgeDaemon } from "../src/bridge/daemon.js";
@@ -592,6 +592,42 @@ describe("pairing page routes", () => {
     expect(rotated).not.toBe(token);
     expect(urls.at(-1)).toBe(`http://${new URL(daemon.daemonUrl).host}/pair/${rotated}`);
     expect((await page(daemon, `/pair/${rotated}/api/pending`)).status).toBe(200);
+  });
+
+  it("closes only the sockets that authenticated before the client credential rotated", async () => {
+    const daemon = await startDaemon();
+    const oldCredential = daemon.config.deviceCredential;
+    const rotatedSocket = await cli(daemon);
+    const rotatedClosed = closeEvent(rotatedSocket);
+    const deferredCloses: Array<() => void> = [];
+    const timers = vi.spyOn(globalThis, "setTimeout").mockImplementationOnce(((callback: () => void) => {
+      deferredCloses.push(callback);
+      return 0;
+    }) as unknown as typeof setTimeout);
+    daemon.daemonOperations["auth.rotate-client"](
+      {},
+      () => {},
+      () => {},
+      null
+    );
+    timers.mockRestore();
+
+    const freshSocket = await cli(daemon);
+    const freshClosed = closeEvent(freshSocket);
+    const lateSocket = await open(daemon.daemonUrl);
+    sockets.push(lateSocket);
+    const lateAck = next(lateSocket);
+    const lateClosed = closeEvent(lateSocket);
+    lateSocket.send(JSON.stringify(createClientHello({ credential: oldCredential })));
+    expect(await lateAck).toMatchObject({ ok: false, error: { code: ERROR_CODES.UNAUTHORIZED } });
+    expect(await lateClosed).toEqual({ code: 1008, reason: "Unauthorized client" });
+    expect(rotatedSocket.readyState).toBe(WebSocket.OPEN);
+
+    deferredCloses[0]!();
+    expect(await rotatedClosed).toEqual({ code: 1008, reason: "Client credential rotated" });
+    expect(await Promise.race([freshClosed, control(freshSocket, "auth.status")])).toMatchObject({
+      ok: true
+    });
   });
 
   it("never writes the page token into the daemon log", async () => {
