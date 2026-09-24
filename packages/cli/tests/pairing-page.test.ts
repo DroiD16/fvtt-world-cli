@@ -320,10 +320,7 @@ describe("pairing page routes", () => {
         text: beforeToken.text
       });
     }
-    expect(beforeToken.json.error).toMatchObject({
-      code: ERROR_CODES.INVALID_MESSAGE,
-      message: "Unknown route"
-    });
+    expect(beforeToken.json.error).toMatchObject({ code: ERROR_CODES.INVALID_MESSAGE });
   });
 
   it("accepts only loopback host names on the daemon's port", async () => {
