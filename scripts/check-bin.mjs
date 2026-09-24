@@ -69,6 +69,14 @@ try {
       status.status === 3 && envelope?.ok === false && envelope?.error?.code === "DAEMON_UNAVAILABLE",
       "expected exit 3 with a DAEMON_UNAVAILABLE envelope"
     );
+
+    const mcp = run(
+      `bin mcp serve in ${mode} mode exits cleanly when stdin closes`,
+      process.execPath,
+      [binPath, "--daemon-url", unusedDaemonUrl, "mcp", "serve"],
+      { env: environment, input: "", timeout: 30_000 }
+    );
+    expect(mcp, mcp.status === 0 && mcp.output === "", "expected exit 0 with no output");
   }
 } finally {
   rmSync(configHome, { recursive: true, force: true });
