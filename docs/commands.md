@@ -328,7 +328,8 @@ If set, `XDG_CONFIG_HOME` places configuration under `$XDG_CONFIG_HOME/fvtt-worl
 The same directory holds the daemon's lifecycle files: `daemon.lock` while a start is in progress
 (with a short-lived `daemon.lock.reclaim` directory while a stale lock is being reclaimed),
 `daemon-shutdown.json` with the instance id and reason of the last stop, and `logs/daemon.log` for
-a daemon started by another program. None of them contains a credential.
+a daemon started by another program. `config.json.lock` exists only while a process saves the
+config. None of them contains a credential.
 
 ## MCP access
 

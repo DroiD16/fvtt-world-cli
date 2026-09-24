@@ -27,7 +27,8 @@ describe("MCP connection ownership", () => {
       configStore: {
         getConfigPath: () => "config.json",
         readConfig: () => createEmptyConfig(),
-        writeConfig: () => {}
+        writeConfig: () => {},
+        update: () => createEmptyConfig()
       },
       clientFactory
     });
@@ -51,7 +52,8 @@ describe("MCP connection ownership", () => {
       configStore: {
         getConfigPath: () => "config.json",
         readConfig: () => createEmptyConfig(),
-        writeConfig: () => {}
+        writeConfig: () => {},
+        update: () => createEmptyConfig()
       },
       clientFactory
     });

@@ -355,7 +355,7 @@ export class BridgeDaemon {
     this.configStore = configStore;
     const initialConfig = config ?? configStore?.readConfig() ?? null;
     this.config = PersistedCliConfigSchema.parse(initialConfig ?? createEmptyConfig());
-    if (!initialConfig && configStore) configStore.writeConfig(this.config);
+    if (!initialConfig && configStore) this.config = configStore.update((current) => current ?? this.config);
     this.pendingPairings = new Map();
     this.awaitWaiters = new Set();
     this.activePairingId = null;
@@ -1109,13 +1109,14 @@ export class BridgeDaemon {
 
   persistConfig() {
     if (!this.configStore) return;
-    const merged: Record<string, unknown> = { ...(this.configStore.readConfig() ?? this.config) };
-    for (const key of DAEMON_OWNED_CONFIG_KEYS) {
-      if (this.config[key] === undefined) delete merged[key];
-      else merged[key] = this.config[key];
-    }
-    this.config = PersistedCliConfigSchema.parse(merged);
-    this.configStore.writeConfig(this.config);
+    this.config = this.configStore.update((current) => {
+      const merged: Record<string, unknown> = { ...(current ?? this.config) };
+      for (const key of DAEMON_OWNED_CONFIG_KEYS) {
+        if (this.config[key] === undefined) delete merged[key];
+        else merged[key] = this.config[key];
+      }
+      return merged;
+    });
   }
 
   handlePairingRequest(socket: WebSocket, state: ConnectionState, message: Record<string, unknown>) {

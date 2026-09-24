@@ -208,6 +208,13 @@ lock that another start published in the meantime survives. A lock without a rea
 a reclaim guard left behind by an interrupted reclaim, are never removed automatically; the waiting
 start fails with `DAEMON_START_FAILED` and names what it found. A holder removes only its own lock.
 
+Every writer of the configuration file, the daemon included, reads it, applies its change, and
+saves it while holding `config.json.lock` beside it. A credential rotation in the daemon and a
+`config set-upload-limit` or skill install in another process therefore cannot overwrite each
+other, and a stale copy cannot bring back a rotated credential or page token. A writer waits up to
+five seconds for the lock and then fails with a message naming it. A lock older than two seconds
+counts as left behind by a crashed writer and is removed.
+
 The shutdown record `daemon-shutdown.json` names the stopped instance and the reason so that a
 client which missed the close frame does not restart a daemon the user stopped on purpose. A record
 that names another instance, or one that cannot be parsed, gives such a client a diagnostic instead

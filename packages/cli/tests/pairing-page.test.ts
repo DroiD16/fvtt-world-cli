@@ -922,13 +922,12 @@ describe("pairing page token storage", () => {
     let pending = true;
     return {
       ...inner,
-      readConfig() {
-        const config = inner.readConfig();
+      update(mutate: Parameters<typeof inner.update>[0]) {
         if (pending) {
           pending = false;
           interleave();
         }
-        return config;
+        return inner.update(mutate);
       }
     };
   }

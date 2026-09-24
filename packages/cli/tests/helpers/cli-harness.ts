@@ -2,7 +2,7 @@ import { DEFAULT_DAEMON_URL, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 import { vi } from "vitest";
 
 import { createProgram } from "../../src/index.js";
-import { createEmptyConfig } from "../../src/config.js";
+import { PersistedCliConfigSchema, createEmptyConfig } from "../../src/config.js";
 import type { CliConfigStore, PersistedCliConfig } from "../../src/config.js";
 import type { sendCommand as sendCommandType } from "../../src/client/send-command.js";
 
@@ -46,6 +46,11 @@ export function createInMemoryConfigStore(
     },
     writeConfig(nextConfig) {
       config = nextConfig;
+    },
+    update(mutate) {
+      const updated = PersistedCliConfigSchema.parse(mutate(config));
+      config = updated;
+      return updated;
     }
   };
 }

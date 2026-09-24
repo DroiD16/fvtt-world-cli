@@ -13,7 +13,12 @@ function dependencies(directories: string[] = []) {
   return {
     stdout,
     stderr,
-    configStore: { readConfig: () => config, writeConfig: vi.fn(), getConfigPath: () => "config.json" }
+    configStore: {
+      readConfig: () => config,
+      writeConfig: vi.fn(),
+      update: () => config,
+      getConfigPath: () => "config.json"
+    }
   };
 }
 

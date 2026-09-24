@@ -1,5 +1,14 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from "node:fs";
 import { homedir, platform } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 
@@ -199,6 +208,7 @@ export interface CliConfigStore {
   getConfigPath(): string;
   readConfig(): PersistedCliConfig | null;
   writeConfig(config: any): void;
+  update(mutate: (current: PersistedCliConfig | null) => PersistedCliConfig): PersistedCliConfigV3;
 }
 
 export function createEmptyConfig(): PersistedCliConfigV3 {
@@ -233,8 +243,49 @@ function formatConfigError(configPath: string, error: unknown) {
   return `Invalid CLI config at ${configPath}: ${message}`;
 }
 
+const CONFIG_LOCK_WAIT_MS = 5_000;
+const CONFIG_LOCK_STALE_MS = 2_000;
+const CONFIG_LOCK_POLL_MS = 5;
+
+function pauseSync(ms: number) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function lockAgeMs(lockPath: string) {
+  try {
+    return Date.now() - statSync(lockPath).mtimeMs;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function acquireConfigLock(lockPath: string) {
+  const deadline = Date.now() + CONFIG_LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      writeFileSync(lockPath, String(process.pid), { flag: "wx", mode: STATE_FILE_MODE });
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    const ageMs = lockAgeMs(lockPath);
+    if (ageMs === null) continue;
+    if (ageMs > CONFIG_LOCK_STALE_MS) {
+      rmSync(lockPath, { force: true });
+      continue;
+    }
+    if (Date.now() >= deadline) {
+      throw new CliConfigError(
+        `The CLI config lock ${lockPath} stayed held for longer than ${CONFIG_LOCK_WAIT_MS}ms. Another fvtt-world-cli process is writing the config; retry, or remove the lock file by hand if no fvtt-world-cli process is running.`
+      );
+    }
+    pauseSync(CONFIG_LOCK_POLL_MS);
+  }
+}
+
 export function createCliConfigStore(configPath = getDefaultCliConfigPath()): CliConfigStore {
-  return {
+  const store: CliConfigStore = {
     getConfigPath() {
       return configPath;
     },
@@ -260,39 +311,43 @@ export function createCliConfigStore(configPath = getDefaultCliConfigPath()): Cl
       }
     },
     writeConfig(config) {
-      const validatedConfig = PersistedCliConfigSchema.parse(config);
+      store.update(() => config);
+    },
+    update(mutate) {
       const configDirectory = dirname(configPath);
+      const lockPath = `${configPath}.lock`;
 
       mkdirSync(configDirectory, {
         recursive: true,
         mode: STATE_DIRECTORY_MODE
       });
       chmodSync(configDirectory, STATE_DIRECTORY_MODE);
-      writeFileAtomically(configPath, `${JSON.stringify(validatedConfig, null, 2)}\n`);
-      chmodSync(configPath, STATE_FILE_MODE);
+      acquireConfigLock(lockPath);
+      try {
+        const validatedConfig = PersistedCliConfigSchema.parse(mutate(store.readConfig()));
+        writeFileAtomically(configPath, `${JSON.stringify(validatedConfig, null, 2)}\n`);
+        chmodSync(configPath, STATE_FILE_MODE);
+        return validatedConfig;
+      } finally {
+        rmSync(lockPath, { force: true });
+      }
     }
   };
+  return store;
 }
 
 export function readOrCreateConfig(configStore: CliConfigStore): PersistedCliConfig {
-  const existing = configStore.readConfig();
-  if (existing) return existing;
-  const created = createEmptyConfig();
-  configStore.writeConfig(created);
-  return created;
+  return configStore.readConfig() ?? configStore.update((current) => current ?? createEmptyConfig());
 }
 
 export function writeCliConfigUpdate(
   configStore: CliConfigStore,
-  existingConfig: PersistedCliConfig | null,
-  updates: PersistedCliConfig
+  deriveUpdates: (current: PersistedCliConfig) => PersistedCliConfig
 ) {
-  configStore.writeConfig(
-    PersistedCliConfigSchema.parse({
-      ...(configStore.readConfig() ?? existingConfig ?? createEmptyConfig()),
-      ...updates
-    })
-  );
+  configStore.update((current) => {
+    const base = current ?? createEmptyConfig();
+    return { ...base, ...deriveUpdates(base) };
+  });
 }
 
 export function resolveRemoteCommandConfig({

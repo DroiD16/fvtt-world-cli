@@ -25,7 +25,7 @@ import WebSocket, { WebSocketServer } from "ws";
 import { createBridgeDaemon } from "../src/bridge/daemon.js";
 import { DEFAULT_CLIENT_TIMEOUT_MS } from "../src/bridge/session-store.js";
 import { AWAIT_CLIENT_TIMEOUT_FLOOR_MS, AWAIT_EMPTY_POLL_DELAY_MS } from "../src/commands/auth.js";
-import { createEmptyConfig } from "../src/config.js";
+import { type CliConfigStore, PersistedCliConfigSchema, createEmptyConfig } from "../src/config.js";
 import { createProgram, planCliErrorOutput } from "../src/index.js";
 import { DaemonTransportError } from "../src/transport-util.js";
 import {
@@ -171,7 +171,8 @@ async function runAuthCli(
     configStore: {
       getConfigPath: () => "/tmp/fvtt-world-cli-daemon-test-config.json",
       readConfig: () => daemon.config,
-      writeConfig: () => {}
+      writeConfig: () => {},
+      update: () => daemon.config
     }
   });
   program.exitOverride();
@@ -339,7 +340,12 @@ async function startPrunableDaemon(config: ReturnType<typeof createEmptyConfig>)
     configStore: {
       getConfigPath: () => "/tmp/fvtt-world-cli-prune-test-config.json",
       readConfig: () => null,
-      writeConfig: (written) => void writes.push(structuredClone(written))
+      writeConfig: (written) => void writes.push(structuredClone(written)),
+      update: (mutate) => {
+        const written = PersistedCliConfigSchema.parse(mutate(null));
+        writes.push(structuredClone(written));
+        return written;
+      }
     },
     logger: pino({ level: "silent" })
   });
@@ -1513,8 +1519,12 @@ describe("authorization daemon", () => {
       readConfig: () => structuredClone(persisted),
       writeConfig: (value: unknown) => {
         persisted = structuredClone(value as typeof persisted);
+      },
+      update: (mutate) => {
+        persisted = PersistedCliConfigSchema.parse(mutate(structuredClone(persisted))) as typeof persisted;
+        return structuredClone(persisted);
       }
-    };
+    } satisfies CliConfigStore;
     const daemon = createBridgeDaemon({
       daemonUrl: config.daemonUrl,
       config,
@@ -1542,8 +1552,12 @@ describe("authorization daemon", () => {
       readConfig: () => structuredClone(persisted),
       writeConfig: (value: unknown) => {
         persisted = structuredClone(value as typeof persisted);
+      },
+      update: (mutate) => {
+        persisted = PersistedCliConfigSchema.parse(mutate(structuredClone(persisted))) as typeof persisted;
+        return structuredClone(persisted);
       }
-    };
+    } satisfies CliConfigStore;
     const daemon = createBridgeDaemon({
       daemonUrl: `ws://127.0.0.1:${await freePort()}`,
       config,
@@ -1570,8 +1584,12 @@ describe("authorization daemon", () => {
       readConfig: () => structuredClone(persisted),
       writeConfig: (value: unknown) => {
         persisted = structuredClone(value as typeof persisted);
+      },
+      update: (mutate) => {
+        persisted = PersistedCliConfigSchema.parse(mutate(structuredClone(persisted))) as typeof persisted;
+        return structuredClone(persisted);
       }
-    };
+    } satisfies CliConfigStore;
     const daemon = createBridgeDaemon({
       daemonUrl: `ws://127.0.0.1:${await freePort()}`,
       config,
@@ -1604,8 +1622,12 @@ describe("authorization daemon", () => {
       readConfig: () => structuredClone(persisted),
       writeConfig: (value: unknown) => {
         persisted = structuredClone(value as typeof persisted);
+      },
+      update: (mutate) => {
+        persisted = PersistedCliConfigSchema.parse(mutate(structuredClone(persisted))) as typeof persisted;
+        return structuredClone(persisted);
       }
-    };
+    } satisfies CliConfigStore;
     const daemon = createBridgeDaemon({
       daemonUrl: `ws://127.0.0.1:${await freePort()}`,
       config,

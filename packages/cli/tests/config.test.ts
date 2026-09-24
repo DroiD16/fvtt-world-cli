@@ -1,8 +1,21 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { afterEach, describe, expect, it } from "vitest";
+import pino from "pino";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   CLIENT_LABEL_SCHEMA,
@@ -19,6 +32,10 @@ import {
   parseUploadLimitBytes,
   resolveEffectiveUploadLimitBytes
 } from "../src/config.js";
+import { createBridgeDaemon } from "../src/bridge/daemon.js";
+import { freePort } from "./helpers/daemon-harness.js";
+
+const UPDATE_CHILD = fileURLToPath(new URL("./fixtures/config-update-child.mjs", import.meta.url));
 
 const tempDirectories: string[] = [];
 
@@ -328,5 +345,76 @@ describe("resolveEffectiveUploadLimitBytes", () => {
     expect(resolveEffectiveUploadLimitBytes({ persistedConfig: { uploadLimitBytes: 9 } })).toBe(9);
     expect(resolveEffectiveUploadLimitBytes({ persistedConfig: null })).toBe(DEFAULT_UPLOAD_SIZE_LIMIT_BYTES);
     expect(resolveEffectiveUploadLimitBytes({ persistedConfig: {} })).toBe(DEFAULT_UPLOAD_SIZE_LIMIT_BYTES);
+  });
+});
+
+describe("CLI config updates", () => {
+  it("makes a daemon write wait for a CLI update that already read the config and keeps both changes", async () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.writeConfig({ ...createEmptyConfig(), pairingConsoleToken: "t".repeat(43) });
+    const daemon = createBridgeDaemon({
+      daemonUrl: `ws://127.0.0.1:${await freePort()}`,
+      configStore: store,
+      logger: pino({ level: "silent" })
+    });
+    await daemon.start();
+    const oldCredential = daemon.config.deviceCredential;
+    const readyPath = join(dirname(configPath), "child-read");
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx/esm", UPDATE_CHILD, configPath, readyPath, "400"],
+      {
+        stdio: "ignore"
+      }
+    );
+    const exited = new Promise<number | null>((resolve) => child.on("exit", resolve));
+
+    try {
+      await vi.waitFor(() => expect(existsSync(readyPath)).toBe(true), { timeout: 10_000 });
+      daemon.daemonOperations["auth.rotate-client"](
+        {},
+        () => {},
+        () => {},
+        null
+      );
+      expect(await exited).toBe(0);
+    } finally {
+      await daemon.stop();
+    }
+
+    const onDisk = store.readConfig();
+    expect(onDisk?.uploadLimitBytes).toBe(1234);
+    expect(onDisk?.deviceCredential).toBe(daemon.config.deviceCredential);
+    expect(onDisk?.deviceCredential).not.toBe(oldCredential);
+    expect(onDisk?.pairingConsoleToken).toBeUndefined();
+    expect(existsSync(`${configPath}.lock`)).toBe(false);
+  });
+
+  it("takes over a lock left behind by a crashed writer once it is stale", () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.writeConfig(createEmptyConfig());
+    const lockPath = `${configPath}.lock`;
+    writeFileSync(lockPath, "12345");
+    const past = new Date(Date.now() - 60_000);
+    utimesSync(lockPath, past, past);
+
+    expect(store.update((current) => ({ ...current, uploadLimitBytes: 4321 })).uploadLimitBytes).toBe(4321);
+    expect(existsSync(lockPath)).toBe(false);
+  });
+
+  it("releases the lock when the update fails", () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.writeConfig(createEmptyConfig());
+
+    expect(() =>
+      store.update(() => {
+        throw new CliConfigError("refused");
+      })
+    ).toThrow("refused");
+    expect(existsSync(`${configPath}.lock`)).toBe(false);
+    expect(store.update((current) => ({ ...current, uploadLimitBytes: 99 })).uploadLimitBytes).toBe(99);
   });
 });

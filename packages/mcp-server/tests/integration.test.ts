@@ -120,7 +120,8 @@ async function fixture({
     configStore: {
       getConfigPath: () => join(scratch, "config.json"),
       readConfig: () => config,
-      writeConfig: () => {}
+      writeConfig: () => {},
+      update: () => config
     },
     env: {},
     spawn
@@ -265,7 +266,8 @@ describe("MCP through the authenticated daemon", () => {
       configStore: {
         getConfigPath: () => join(scratch, "config.json"),
         readConfig: () => config,
-        writeConfig: () => {}
+        writeConfig: () => {},
+        update: () => config
       },
       env: {},
       spawn
