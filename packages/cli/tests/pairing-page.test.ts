@@ -14,6 +14,7 @@ import type { BrowserOpenOutcome, BrowserOpener } from "../src/bridge/browser-op
 import { createBridgeDaemon } from "../src/bridge/daemon.js";
 import { PAIRING_ATTEMPT_LIMIT } from "../src/bridge/pairing-page.js";
 import { createCliConfigStore, createEmptyConfig } from "../src/config.js";
+import { recordSkillInstalls } from "../src/skill.js";
 import { createInMemoryConfigStore, runCommandWithBaseArgs } from "./helpers/cli-harness.js";
 import { HARNESS_CLIENT_ID, addPairing, connectCli, freePort, next, open } from "./helpers/daemon-harness.js";
 
@@ -604,7 +605,71 @@ describe("pairing page token storage", () => {
     return { directory, store: createCliConfigStore(join(directory, "config.json")) };
   }
 
-  it("creates the token on first use without losing a concurrent config change", async () => {
+  function storeThatInterleaves(path: string, interleave: () => void) {
+    const inner = createCliConfigStore(path);
+    let pending = true;
+    return {
+      ...inner,
+      readConfig() {
+        const config = inner.readConfig();
+        if (pending) {
+          pending = false;
+          interleave();
+        }
+        return config;
+      }
+    };
+  }
+
+  it("keeps a page token the daemon creates while config set-upload-limit is writing", async () => {
+    const { store } = fileStore();
+    store.writeConfig(createEmptyConfig());
+    const daemon = await startDaemon({ configStore: store, openBrowser: recordingOpener().opener });
+    const configStore = storeThatInterleaves(store.getConfigPath(), () => {
+      void daemon.openPairingPage("explicit");
+    });
+
+    const result = await runCommandWithBaseArgs(
+      ["node", "fvtt-world-cli", "config", "set-upload-limit", "1234"],
+      undefined,
+      { configStore }
+    );
+
+    expect(result.error).toBeNull();
+    expect(daemon.config.pairingConsoleToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(store.readConfig()).toMatchObject({
+      pairingConsoleToken: daemon.config.pairingConsoleToken,
+      uploadLimitBytes: 1234
+    });
+  });
+
+  it("keeps a rotated token and credential rotated when a skill install record overlaps", async () => {
+    const { store } = fileStore();
+    store.writeConfig(createEmptyConfig());
+    const daemon = await startDaemon({ configStore: store, openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const oldCredential = daemon.config.deviceCredential;
+    const configStore = storeThatInterleaves(store.getConfigPath(), () => {
+      void daemon.daemonOperations["auth.rotate-client"](
+        {},
+        () => {},
+        () => {},
+        null
+      );
+    });
+    const stderr = new Writable({ write: (_chunk, _encoding, callback) => callback() });
+
+    recordSkillInstalls({ stderr, configStore } as never, ["/skills/b"]);
+
+    const onDisk = store.readConfig();
+    expect(onDisk?.skillInstalls).toEqual(["/skills/b"]);
+    expect(onDisk?.pairingConsoleToken).toBeUndefined();
+    expect(onDisk?.deviceCredential).toBe(daemon.config.deviceCredential);
+    expect(onDisk?.deviceCredential).not.toBe(oldCredential);
+    expect(JSON.stringify(onDisk)).not.toContain(token);
+  });
+
+  it("creates the token on first use and keeps config changes written before it", async () => {
     const { directory, store } = fileStore();
     const config = createEmptyConfig();
     addPairing(config, { pairingId: "pair-1", credential: "p".repeat(43) });

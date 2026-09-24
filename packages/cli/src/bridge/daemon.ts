@@ -43,7 +43,7 @@ import pino, { type Logger } from "pino";
 import { WebSocketServer } from "ws";
 import type WebSocket from "ws";
 import type { CliConfigStore, PersistedCliConfig, PersistedCliConfigV3 } from "../config.js";
-import { PersistedCliConfigSchema, createEmptyConfig } from "../config.js";
+import { PersistedCliConfigSchema, createEmptyConfig, withDaemonOwnedKeys } from "../config.js";
 import { writeDaemonShutdownFact } from "../lifecycle/shutdown-fact.js";
 import {
   DaemonTransportError,
@@ -113,13 +113,6 @@ interface TrackedApproval {
 
 const IDLE_SHUTDOWN_RETRY_MS = 30_000;
 const PAIRING_AUTO_OPEN_INTERVAL_MS = 60_000;
-const DAEMON_OWNED_CONFIG_KEYS = [
-  "version",
-  "daemonUrl",
-  "deviceCredential",
-  "pairings",
-  "pairingConsoleToken"
-] as const;
 
 type PairingPageOpenTrigger = "automatic" | "explicit";
 type PairingPageOpen = { at: string; trigger: PairingPageOpenTrigger } & BrowserOpenOutcome;
@@ -1133,12 +1126,9 @@ export class BridgeDaemon {
 
   persistConfig() {
     if (!this.configStore) return;
-    const merged: Record<string, unknown> = { ...(this.configStore.readConfig() ?? this.config) };
-    for (const key of DAEMON_OWNED_CONFIG_KEYS) {
-      if (this.config[key] === undefined) delete merged[key];
-      else merged[key] = this.config[key];
-    }
-    this.config = PersistedCliConfigSchema.parse(merged);
+    this.config = PersistedCliConfigSchema.parse(
+      withDaemonOwnedKeys(this.configStore.readConfig() ?? this.config, this.config)
+    );
     this.configStore.writeConfig(this.config);
   }
 

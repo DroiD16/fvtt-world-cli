@@ -282,14 +282,31 @@ export function readOrCreateConfig(configStore: CliConfigStore): PersistedCliCon
   return created;
 }
 
-export function mergePersistedCliConfig(
+export const DAEMON_OWNED_CONFIG_KEYS = [
+  "version",
+  "daemonUrl",
+  "deviceCredential",
+  "pairings",
+  "pairingConsoleToken"
+] as const;
+
+export function withDaemonOwnedKeys(config: PersistedCliConfig, owner: PersistedCliConfig) {
+  const merged: Record<string, unknown> = { ...config };
+  for (const key of DAEMON_OWNED_CONFIG_KEYS) {
+    if (owner[key] === undefined) delete merged[key];
+    else merged[key] = owner[key];
+  }
+  return merged;
+}
+
+export function writeCliConfigUpdate(
+  configStore: CliConfigStore,
   existingConfig: PersistedCliConfig | null,
   updates: PersistedCliConfig
 ) {
-  return PersistedCliConfigSchema.parse({
-    ...(existingConfig ?? createEmptyConfig()),
-    ...updates
-  });
+  const next = { ...(existingConfig ?? createEmptyConfig()), ...updates };
+  const onDisk = configStore.readConfig();
+  configStore.writeConfig(PersistedCliConfigSchema.parse(onDisk ? withDaemonOwnedKeys(next, onDisk) : next));
 }
 
 export function resolveRemoteCommandConfig({
