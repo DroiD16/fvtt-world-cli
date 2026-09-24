@@ -666,7 +666,7 @@ describe("pairing page routes", () => {
     const directory = mkdtempSync(join(tmpdir(), "fvtt-world-cli-pairing-"));
     directories.push(directory);
     const store = createCliConfigStore(join(directory, "config.json"));
-    store.writeConfig(createEmptyConfig());
+    store.update(() => createEmptyConfig());
     const daemon = await startDaemon({ configStore: store, openBrowser: recordingOpener().opener });
     const token = await openedToken(daemon);
     const script = /<script>([\s\S]*)<\/script>/.exec((await page(daemon, `/pair/${token}`)).text)![1];
@@ -1021,7 +1021,7 @@ describe("pairing page opening", () => {
     const directory = mkdtempSync(join(tmpdir(), "fvtt-world-cli-pairing-"));
     directories.push(directory);
     const store = createCliConfigStore(join(directory, "config.json"));
-    store.writeConfig(createEmptyConfig());
+    store.update(() => createEmptyConfig());
     const { opener } = recordingOpener();
     const daemon = await startDaemon({ configStore: store, openBrowser: opener });
     const socket = await cli(daemon);
@@ -1154,7 +1154,7 @@ describe("pairing page token storage", () => {
 
   it("keeps a page token the daemon creates while config set-upload-limit is writing", async () => {
     const { store } = fileStore();
-    store.writeConfig(createEmptyConfig());
+    store.update(() => createEmptyConfig());
     const daemon = await startDaemon({ configStore: store, openBrowser: recordingOpener().opener });
     const configStore = storeThatInterleaves(store.getConfigPath(), () => {
       void daemon.openPairingPage("explicit");
@@ -1176,7 +1176,7 @@ describe("pairing page token storage", () => {
 
   it("keeps a rotated token and credential rotated when a skill install record overlaps", async () => {
     const { store } = fileStore();
-    store.writeConfig(createEmptyConfig());
+    store.update(() => createEmptyConfig());
     const daemon = await startDaemon({ configStore: store, openBrowser: recordingOpener().opener });
     const token = await openedToken(daemon);
     const oldCredential = daemon.config.deviceCredential;
@@ -1204,7 +1204,7 @@ describe("pairing page token storage", () => {
     const { directory, store } = fileStore();
     const config = createEmptyConfig();
     addPairing(config, { pairingId: "pair-1", credential: "p".repeat(43) });
-    store.writeConfig(config);
+    store.update(() => config);
     const daemon = await startDaemon({ configStore: store, openBrowser: recordingOpener().opener });
     expect(store.readConfig()?.pairingConsoleToken).toBeUndefined();
 

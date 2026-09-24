@@ -171,7 +171,6 @@ async function runAuthCli(
     configStore: {
       getConfigPath: () => "/tmp/fvtt-world-cli-daemon-test-config.json",
       readConfig: () => daemon.config,
-      writeConfig: () => {},
       update: () => daemon.config
     }
   });
@@ -340,7 +339,6 @@ async function startPrunableDaemon(config: ReturnType<typeof createEmptyConfig>)
     configStore: {
       getConfigPath: () => "/tmp/fvtt-world-cli-prune-test-config.json",
       readConfig: () => null,
-      writeConfig: (written) => void writes.push(structuredClone(written)),
       update: (mutate) => {
         const written = PersistedCliConfigSchema.parse(mutate(null));
         writes.push(structuredClone(written));
@@ -1517,9 +1515,6 @@ describe("authorization daemon", () => {
     const configStore = {
       getConfigPath: () => "/tmp/fvtt-world-cli-test-config.json",
       readConfig: () => structuredClone(persisted),
-      writeConfig: (value: unknown) => {
-        persisted = structuredClone(value as typeof persisted);
-      },
       update: (mutate) => {
         persisted = PersistedCliConfigSchema.parse(mutate(structuredClone(persisted))) as typeof persisted;
         return structuredClone(persisted);
@@ -1550,9 +1545,6 @@ describe("authorization daemon", () => {
     const configStore = {
       getConfigPath: () => "/tmp/fvtt-world-cli-test-config.json",
       readConfig: () => structuredClone(persisted),
-      writeConfig: (value: unknown) => {
-        persisted = structuredClone(value as typeof persisted);
-      },
       update: (mutate) => {
         persisted = PersistedCliConfigSchema.parse(mutate(structuredClone(persisted))) as typeof persisted;
         return structuredClone(persisted);
@@ -1567,7 +1559,7 @@ describe("authorization daemon", () => {
     daemons.push(daemon);
     await daemon.start();
 
-    configStore.writeConfig({ ...persisted, uploadLimitBytes: 200 * 1024 * 1024 });
+    configStore.update(() => ({ ...persisted, uploadLimitBytes: 200 * 1024 * 1024 }));
     await connectBridge(daemon, { pairingId: "pair-1", credential });
 
     expect(persisted.uploadLimitBytes).toBe(200 * 1024 * 1024);
@@ -1582,9 +1574,6 @@ describe("authorization daemon", () => {
     const configStore = {
       getConfigPath: () => "/tmp/fvtt-world-cli-test-config.json",
       readConfig: () => structuredClone(persisted),
-      writeConfig: (value: unknown) => {
-        persisted = structuredClone(value as typeof persisted);
-      },
       update: (mutate) => {
         persisted = PersistedCliConfigSchema.parse(mutate(structuredClone(persisted))) as typeof persisted;
         return structuredClone(persisted);
@@ -1599,13 +1588,13 @@ describe("authorization daemon", () => {
     daemons.push(daemon);
     await daemon.start();
 
-    configStore.writeConfig({ ...persisted, daemonIdleGraceMs: 4_242 });
+    configStore.update(() => ({ ...persisted, daemonIdleGraceMs: 4_242 }));
     await connectBridge(daemon, { pairingId: "pair-1", credential });
     expect(persisted.daemonIdleGraceMs).toBe(4_242);
     expect(daemon.config.daemonIdleGraceMs).toBe(4_242);
 
     const { daemonIdleGraceMs: _removed, ...withoutGrace } = persisted;
-    configStore.writeConfig(withoutGrace);
+    configStore.update(() => withoutGrace);
     await connectBridge(daemon, { pairingId: "pair-1", credential });
     expect(persisted.daemonIdleGraceMs).toBeUndefined();
     expect(daemon.config.daemonIdleGraceMs).toBeUndefined();
@@ -1620,9 +1609,6 @@ describe("authorization daemon", () => {
     const configStore = {
       getConfigPath: () => "/tmp/fvtt-world-cli-test-config.json",
       readConfig: () => structuredClone(persisted),
-      writeConfig: (value: unknown) => {
-        persisted = structuredClone(value as typeof persisted);
-      },
       update: (mutate) => {
         persisted = PersistedCliConfigSchema.parse(mutate(structuredClone(persisted))) as typeof persisted;
         return structuredClone(persisted);
@@ -1637,13 +1623,13 @@ describe("authorization daemon", () => {
     daemons.push(daemon);
     await daemon.start();
 
-    configStore.writeConfig({ ...persisted, fileSourceDirectories: ["/srv/maps", "/srv/tokens"] });
+    configStore.update(() => ({ ...persisted, fileSourceDirectories: ["/srv/maps", "/srv/tokens"] }));
     await connectBridge(daemon, { pairingId: "pair-1", credential });
     expect(persisted.fileSourceDirectories).toEqual(["/srv/maps", "/srv/tokens"]);
     expect(daemon.config.fileSourceDirectories).toEqual(["/srv/maps", "/srv/tokens"]);
 
     const { fileSourceDirectories: _removed, ...withoutDirectories } = persisted;
-    configStore.writeConfig(withoutDirectories);
+    configStore.update(() => withoutDirectories);
     const cli = await connectCli(daemon, config.deviceCredential);
     expect((await control(cli, "revoke-1", "auth.revoke", { pairingId: "pair-1" })).ok).toBe(true);
     expect(persisted.fileSourceDirectories).toBeUndefined();

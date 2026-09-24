@@ -67,7 +67,7 @@ describe("CLI config store", () => {
       ...createEmptyConfig(),
       daemonUrl: "ws://127.0.0.1:49001"
     };
-    configStore.writeConfig(config);
+    configStore.update(() => config);
 
     expect(configStore.readConfig()).toEqual(config);
     expect(statSync(configPath).mode & 0o777).toBe(0o600);
@@ -91,7 +91,7 @@ describe("CLI config store", () => {
     const configStore = createCliConfigStore(configPath);
 
     const config = { ...createEmptyConfig(), uploadLimitBytes: 200 * 1024 * 1024 };
-    configStore.writeConfig(config);
+    configStore.update(() => config);
 
     expect(configStore.readConfig()).toEqual(config);
   });
@@ -187,7 +187,7 @@ describe("CLI config store", () => {
       ]
     };
 
-    configStore.writeConfig(config);
+    configStore.update(() => config);
 
     expect(configStore.readConfig()).toEqual(config);
   });
@@ -210,7 +210,7 @@ describe("CLI config store", () => {
 
     for (const clientId of ["abcdef0", "a".repeat(65), "client id", "zzzzzzzz", ""]) {
       expect(() =>
-        configStore.writeConfig({ ...createEmptyConfig(), pairings: [{ ...pairing, clientId }] })
+        configStore.update(() => ({ ...createEmptyConfig(), pairings: [{ ...pairing, clientId }] }))
       ).toThrowError();
     }
   });
@@ -239,7 +239,7 @@ describe("CLI config store", () => {
       String.fromCodePoint(0x00a0)
     ]) {
       expect(() =>
-        configStore.writeConfig({ ...createEmptyConfig(), pairings: [{ ...pairing, label }] })
+        configStore.update(() => ({ ...createEmptyConfig(), pairings: [{ ...pairing, label }] }))
       ).toThrowError();
     }
   });
@@ -268,7 +268,7 @@ describe("CLI config store", () => {
     };
 
     expect(validateSchema(CLIENT_LABEL_SCHEMA, label, "$.label")).toEqual([]);
-    configStore.writeConfig(config);
+    configStore.update(() => config);
 
     expect(configStore.readConfig()).toEqual(config);
   });
@@ -353,7 +353,7 @@ describe("CLI config updates", () => {
   it("makes a daemon write wait for a CLI update that already read the config and keeps both changes", async () => {
     const configPath = createTempConfigPath();
     const store = createCliConfigStore(configPath);
-    store.writeConfig({ ...createEmptyConfig(), pairingConsoleToken: "t".repeat(43) });
+    store.update(() => ({ ...createEmptyConfig(), pairingConsoleToken: "t".repeat(43) }));
     const daemon = createBridgeDaemon({
       daemonUrl: `ws://127.0.0.1:${await freePort()}`,
       configStore: store,
@@ -514,7 +514,7 @@ describe("CLI config updates", () => {
   it("releases the lock when the update fails", () => {
     const configPath = createTempConfigPath();
     const store = createCliConfigStore(configPath);
-    store.writeConfig(createEmptyConfig());
+    store.update(() => createEmptyConfig());
 
     expect(() =>
       store.update(() => {

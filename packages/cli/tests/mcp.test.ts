@@ -15,7 +15,6 @@ function dependencies(directories: string[] = []) {
     stderr,
     configStore: {
       readConfig: () => config,
-      writeConfig: vi.fn(),
       update: () => config,
       getConfigPath: () => "config.json"
     }

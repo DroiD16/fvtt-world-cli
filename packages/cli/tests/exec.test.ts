@@ -23,7 +23,6 @@ function createTestConfigStore(daemonUrl?: string) {
   return {
     getConfigPath: () => "/tmp/test-config.json",
     readConfig: () => config,
-    writeConfig: () => {},
     update: () => config
   };
 }

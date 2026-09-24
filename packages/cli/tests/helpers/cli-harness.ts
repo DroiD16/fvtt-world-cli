@@ -44,9 +44,6 @@ export function createInMemoryConfigStore(
     readConfig() {
       return config;
     },
-    writeConfig(nextConfig) {
-      config = nextConfig;
-    },
     update(mutate) {
       const updated = PersistedCliConfigSchema.parse(mutate(config));
       config = updated;

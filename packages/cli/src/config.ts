@@ -217,7 +217,6 @@ export type ResolvedBridgeServeConfig = z.infer<typeof ResolvedBridgeServeConfig
 export interface CliConfigStore {
   getConfigPath(): string;
   readConfig(): PersistedCliConfig | null;
-  writeConfig(config: any): void;
   update(mutate: (current: PersistedCliConfig | null) => PersistedCliConfig): PersistedCliConfigV3;
 }
 
@@ -324,9 +323,6 @@ export function createCliConfigStore(configPath = getDefaultCliConfigPath()): Cl
       } catch (error) {
         throw new CliConfigError(formatConfigError(configPath, error));
       }
-    },
-    writeConfig(config) {
-      store.update(() => config);
     },
     update(mutate) {
       const configDirectory = dirname(configPath);

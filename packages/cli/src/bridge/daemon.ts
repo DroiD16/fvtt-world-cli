@@ -1255,12 +1255,14 @@ export class BridgeDaemon {
 
   openPairingPage(trigger: PairingPageOpenTrigger) {
     if (this.pairingPageOpening) return this.pairingPageOpening;
-    const opening: Promise<PairingPageOpen> = this.attemptPairingPageOpen(
-      trigger,
-      () => this.pairingPageOpening === opening
-    ).finally(() => {
-      if (this.pairingPageOpening === opening) this.pairingPageOpening = null;
-    });
+    const opening: Promise<PairingPageOpen> = this.attemptPairingPageOpen(trigger)
+      .then((attempt) => {
+        if (this.pairingPageOpening === opening) this.lastPairingPageOpen = attempt;
+        return attempt;
+      })
+      .finally(() => {
+        if (this.pairingPageOpening === opening) this.pairingPageOpening = null;
+      });
     this.pairingPageOpening = opening;
     return opening;
   }
@@ -1282,10 +1284,7 @@ export class BridgeDaemon {
     }
   }
 
-  async attemptPairingPageOpen(
-    trigger: PairingPageOpenTrigger,
-    isCurrent: () => boolean
-  ): Promise<PairingPageOpen> {
+  async attemptPairingPageOpen(trigger: PairingPageOpenTrigger): Promise<PairingPageOpen> {
     const at = new Date().toISOString();
     const record = (outcome: BrowserOpenOutcome): PairingPageOpen => {
       if (!outcome.opened) this.logger.warn({ trigger, ...outcome }, "The pairing page could not be opened");
@@ -1297,7 +1296,6 @@ export class BridgeDaemon {
         if (attempt && this.lastPairingPageOpen === attempt) this.lastPairingPageOpen = record(late);
       })
     );
-    if (isCurrent()) this.lastPairingPageOpen = attempt;
     return attempt;
   }
 
@@ -1316,10 +1314,8 @@ export class BridgeDaemon {
       try {
         this.daemonOperations[operation](params, (result) => resolve({ ok: true, result }), reject, null);
       } catch (error) {
-        this.logger.warn(
-          { operation, code: (error as { code?: string })?.code ?? null },
-          "A pairing page decision could not be completed"
-        );
+        const { name, code } = (error ?? {}) as { name?: string; code?: string };
+        this.logger.warn({ operation, name, code }, "A pairing page decision could not be completed");
         reject(
           ERROR_CODES.INTERNAL_ERROR,
           "The local helper could not read or save its config file, so the request is still pending",
