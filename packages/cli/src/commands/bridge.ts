@@ -3,10 +3,9 @@ import { Command, InvalidArgumentError, Option } from "commander";
 
 import type { RegistrationContext } from "./shared.js";
 import { runManagedDaemon } from "../bridge/serve.js";
-import { getCommandConfig } from "../config-io.js";
 import { parseUploadLimitBytes } from "../config.js";
-import { createDaemonControlRunner } from "../daemon-control.js";
-import { type CliDependencies, write } from "../deps.js";
+import { createDaemonControlRunner, daemonControlOptions } from "../daemon-control.js";
+import { write } from "../deps.js";
 import type { DaemonInfo } from "../lifecycle/http-client.js";
 import { inspectDaemon } from "../lifecycle/status.js";
 import { stopDaemon, type StopDaemonResult } from "../lifecycle/stop.js";
@@ -52,16 +51,6 @@ export function renderDaemonStop(result: StopDaemonResult) {
   return `Stopped daemon ${result.instanceId} (pid ${result.pid}) after ${formatDuration(result.waitedMs)}; address released.`;
 }
 
-function controlOptions(command: Command, dependencies: CliDependencies) {
-  const clientConfig = getCommandConfig(command, dependencies);
-  const { timeoutMs } = command.optsWithGlobals() as { timeoutMs?: number };
-  return {
-    daemonUrl: clientConfig.daemonUrl,
-    deviceCredential: clientConfig.deviceCredential,
-    ...(typeof timeoutMs === "number" ? { timeoutMs } : {})
-  };
-}
-
 export function registerBridge({ program, dependencies }: RegistrationContext) {
   const runDaemonControl = createDaemonControlRunner(dependencies);
   const bridge = program.command("bridge").description("Run or manage the local bridge daemon");
@@ -73,7 +62,7 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
     .description("Show the running daemon's version, instance, clients, bridge session, and idle exit time")
     .action(async function bridgeStatus(this: Command) {
       await runDaemonControl(this, async () => {
-        const daemon = await inspectDaemon(controlOptions(this, dependencies));
+        const daemon = await inspectDaemon(daemonControlOptions(this, dependencies));
         return {
           result: { daemon, compatible: daemon.protocolVersion === PROTOCOL_VERSION },
           human: renderDaemonStatus(daemon)
@@ -85,7 +74,7 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
     .description("Stop a managed daemon through its local control route and wait until its address is free")
     .action(async function bridgeStop(this: Command) {
       await runDaemonControl(this, async () => {
-        const result = await stopDaemon({ ...controlOptions(this, dependencies), mode: "explicit" });
+        const result = await stopDaemon({ ...daemonControlOptions(this, dependencies), mode: "explicit" });
         return { result, human: renderDaemonStop(result) };
       });
     });
