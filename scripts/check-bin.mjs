@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,6 +36,9 @@ expect(
 );
 
 const configHome = mkdtempSync(join(tmpdir(), "fvtt-bin-check-"));
+const outsideDirectory = join(configHome, "outside");
+mkdirSync(outsideDirectory);
+symlinkSync(join(repositoryRoot, "node_modules"), join(outsideDirectory, "node_modules"), "dir");
 try {
   for (const [mode, env] of [
     ["dist", {}],
@@ -71,10 +74,10 @@ try {
     );
 
     const mcp = run(
-      `bin mcp serve in ${mode} mode exits cleanly when stdin closes`,
+      `bin mcp serve in ${mode} mode outside the repository exits cleanly when stdin closes`,
       process.execPath,
       [binPath, "--daemon-url", unusedDaemonUrl, "mcp", "serve"],
-      { env: environment, input: "", timeout: 30_000 }
+      { cwd: outsideDirectory, env: environment, input: "", timeout: 30_000 }
     );
     expect(mcp, mcp.status === 0 && mcp.output === "", "expected exit 0 with no output");
   }
