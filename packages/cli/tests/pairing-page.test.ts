@@ -841,6 +841,60 @@ describe("pairing page opening", () => {
     expect(opener).toHaveBeenCalledTimes(1);
   });
 
+  it("starts a fresh open with the new token after a rotation, whichever attempt finishes first", async () => {
+    for (const staleFinishesFirst of [false, true]) {
+      const releases: Array<(outcome: BrowserOpenOutcome) => void> = [];
+      const urls: string[] = [];
+      const opener = vi.fn<BrowserOpener>(
+        (url) =>
+          new Promise((resolve) => {
+            urls.push(url);
+            releases.push(resolve);
+          })
+      );
+      const daemon = await startDaemon({ openBrowser: opener });
+      await requestPairing(daemon);
+      await vi.waitFor(() => expect(opener).toHaveBeenCalledTimes(1));
+      const staleToken = daemon.config.pairingConsoleToken;
+      daemon.daemonOperations["auth.rotate-client"](
+        {},
+        () => {},
+        () => {},
+        null
+      );
+
+      const socket = await cli(daemon);
+      const reopened = control(socket, "auth.open");
+      await vi.waitFor(() => expect(opener).toHaveBeenCalledTimes(2));
+      const freshToken = daemon.config.pairingConsoleToken;
+      expect(freshToken).not.toBe(staleToken);
+      expect(urls[1]).toBe(`http://${new URL(daemon.daemonUrl).host}/pair/${freshToken}`);
+
+      if (staleFinishesFirst) {
+        releases[0]({ opened: false, reason: "opener_failed" });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        const joined = control(socket, "auth.open");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(opener).toHaveBeenCalledTimes(2);
+        releases[1]({ opened: true });
+        expect(await reopened).toMatchObject({ ok: true, result: { opened: true } });
+        expect(await joined).toMatchObject({ ok: true, result: { opened: true } });
+      } else {
+        releases[1]({ opened: true });
+        expect(await reopened).toMatchObject({ ok: true, result: { opened: true } });
+        releases[0]({ opened: false, reason: "opener_failed" });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(
+        (await control(socket, "auth.pending")).result.lastPageOpen,
+        String(staleFinishesFirst)
+      ).toMatchObject({
+        trigger: "explicit",
+        opened: true
+      });
+    }
+  });
+
   it("reports an opener failure with a safe reason and without the page address", async () => {
     const failing = await startDaemon({
       openBrowser: async () => ({ opened: false, reason: "opener_unavailable", cause: "ENOENT" })

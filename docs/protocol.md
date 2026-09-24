@@ -111,7 +111,10 @@ carries the error code or exit status when known. Concurrent calls share one ope
 explicit call is not subject to the automatic once-per-minute limit. The MCP `pairing_open` tool is a
 thin adapter over this operation.
 
-`auth.rotate-client` replaces the device credential and also discards the pairing page token.
+`auth.rotate-client` replaces the device credential and also discards the pairing page token. An
+opener attempt still running at that moment no longer counts: the next `auth.open` starts a new
+attempt with the new token, and the old attempt's result does not replace the new one in
+`lastPageOpen`.
 
 The active authenticated bridge may use only one control operation: revoking its own pairing.
 It deletes its local credential only after a correlated successful revocation response. A failed

@@ -1254,10 +1254,15 @@ export class BridgeDaemon {
   }
 
   openPairingPage(trigger: PairingPageOpenTrigger) {
-    this.pairingPageOpening ??= this.attemptPairingPageOpen(trigger).finally(() => {
-      this.pairingPageOpening = null;
+    if (this.pairingPageOpening) return this.pairingPageOpening;
+    const opening: Promise<PairingPageOpen> = this.attemptPairingPageOpen(
+      trigger,
+      () => this.pairingPageOpening === opening
+    ).finally(() => {
+      if (this.pairingPageOpening === opening) this.pairingPageOpening = null;
     });
-    return this.pairingPageOpening;
+    this.pairingPageOpening = opening;
+    return opening;
   }
 
   async resolvePairingPageOpen(
@@ -1277,7 +1282,10 @@ export class BridgeDaemon {
     }
   }
 
-  async attemptPairingPageOpen(trigger: PairingPageOpenTrigger): Promise<PairingPageOpen> {
+  async attemptPairingPageOpen(
+    trigger: PairingPageOpenTrigger,
+    isCurrent: () => boolean
+  ): Promise<PairingPageOpen> {
     const at = new Date().toISOString();
     const record = (outcome: BrowserOpenOutcome): PairingPageOpen => {
       if (!outcome.opened) this.logger.warn({ trigger, ...outcome }, "The pairing page could not be opened");
@@ -1289,7 +1297,7 @@ export class BridgeDaemon {
         if (attempt && this.lastPairingPageOpen === attempt) this.lastPairingPageOpen = record(late);
       })
     );
-    this.lastPairingPageOpen = attempt;
+    if (isCurrent()) this.lastPairingPageOpen = attempt;
     return attempt;
   }
 
@@ -1486,6 +1494,7 @@ export class BridgeDaemon {
       this.config.deviceCredential = randomBytes(32).toString("base64url");
       delete this.config.pairingConsoleToken;
       this.persistConfig();
+      this.pairingPageOpening = null;
       const rotatedSockets = this.authorizedClientSockets();
       respond({ rotated: true });
       setTimeout(() => {
