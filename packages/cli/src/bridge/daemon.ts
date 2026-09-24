@@ -1485,12 +1485,10 @@ export class BridgeDaemon {
       this.config.deviceCredential = randomBytes(32).toString("base64url");
       delete this.config.pairingConsoleToken;
       this.persistConfig();
+      const rotatedSockets = this.authorizedClientSockets();
       respond({ rotated: true });
       setTimeout(() => {
-        for (const client of this.server?.clients ?? []) {
-          const clientState = this.connectionStates.get(client);
-          if (clientState?.role === "cli") client.close(1008, "Client credential rotated");
-        }
+        for (const client of rotatedSockets) client.close(1008, "Client credential rotated");
       }, 0);
     };
 

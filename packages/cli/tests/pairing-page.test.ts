@@ -584,7 +584,10 @@ describe("pairing page routes", () => {
     expect((await page(daemon, `/pair/${token}/api/pending`)).status).toBe(200);
 
     const socket = await cli(daemon);
+    const oldSocketsClosed = Promise.all(sockets.map(closeEvent));
     expect(await control(socket, "auth.rotate-client")).toMatchObject({ ok: true });
+    for (const closed of await oldSocketsClosed)
+      expect(closed).toEqual({ code: 1008, reason: "Client credential rotated" });
 
     expect((await page(daemon, `/pair/${token}`)).status).toBe(404);
     expect((await page(daemon, `/pair/${token}/api/pending`)).status).toBe(404);
