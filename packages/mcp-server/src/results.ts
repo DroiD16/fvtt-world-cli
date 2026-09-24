@@ -94,6 +94,15 @@ function boundary(bytes: Buffer, offset: number): boolean {
   return offset === bytes.length || (bytes[offset] & 0xc0) !== 0x80;
 }
 
+function characterStart(bytes: Buffer, offset: number): number {
+  while (!boundary(bytes, offset)) offset--;
+  return offset;
+}
+
+function cloneOperation(operation: Operation): Operation {
+  return JSON.parse(JSON.stringify(operation)) as Operation;
+}
+
 export class ResultStore {
   readonly inlineResultBytes: number;
   private readonly maxEntries: number;
@@ -127,7 +136,7 @@ export class ResultStore {
   }
 
   deliver(operation: Operation, data: unknown, isError = false): McpToolResult {
-    const source = JSON.parse(JSON.stringify(operation)) as Operation;
+    const source = cloneOperation(operation);
     const json = JSON.stringify(data ?? null);
     const inline = wrap({ operation: source, data: JSON.parse(json), delivery: { mode: "inline" } }, isError);
     if (resultByteLength(inline) <= this.inlineResultBytes) return inline;
@@ -224,10 +233,10 @@ export class ResultStore {
     offset: number,
     length: number
   ): McpToolResult {
-    const make = (end: number) =>
+    const make = (end: number, operation = entry.operation) =>
       wrap(
         {
-          operation: JSON.parse(JSON.stringify(entry.operation)) as Operation,
+          operation,
           delivery: {
             mode: "cached",
             resultId,
@@ -251,9 +260,9 @@ export class ResultStore {
       if (resultByteLength(make(end)) <= this.inlineResultBytes) low = middle;
       else high = middle - 1;
     }
-    while (!boundary(bytes, low)) low--;
-    const result = this.checked(make(low));
-    if (low === offset && offset < bytes.length) {
+    const end = characterStart(bytes, low);
+    const result = this.checked(make(end, cloneOperation(entry.operation)));
+    if (end === offset && offset < bytes.length) {
       throw new McpAdapterError(
         "RESULT_INVALID_RANGE",
         "The requested range or response budget cannot fit the next UTF-8 character."
