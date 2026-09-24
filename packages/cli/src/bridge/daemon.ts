@@ -1310,14 +1310,23 @@ export class BridgeDaemon {
   }
 
   runDaemonOperation(operation: PairingOperation, params: Record<string, unknown>) {
-    return new Promise<PairingOperationOutcome>((resolve) =>
-      this.daemonOperations[operation](
-        params,
-        (result) => resolve({ ok: true, result }),
-        (code, message, details = {}) => resolve({ ok: false, error: { code, message, details } }),
-        null
-      )
-    );
+    return new Promise<PairingOperationOutcome>((resolve) => {
+      const reject = (code: string, message: string, details: Record<string, unknown> = {}) =>
+        resolve({ ok: false, error: { code, message, details } });
+      try {
+        this.daemonOperations[operation](params, (result) => resolve({ ok: true, result }), reject, null);
+      } catch (error) {
+        this.logger.warn(
+          { operation, code: (error as { code?: string })?.code ?? null },
+          "A pairing page decision could not be completed"
+        );
+        reject(
+          ERROR_CODES.INTERNAL_ERROR,
+          "The local helper could not read or save its config file, so the request is still pending",
+          { reason: "config_error" }
+        );
+      }
+    });
   }
 
   livePendingPairings() {
@@ -1416,11 +1425,17 @@ export class BridgeDaemon {
         lastSeenAt: now,
         credentialDigest: digestCredential(credential)
       };
+      const previousPairings = this.config.pairings;
       this.config.pairings = [
         ...this.config.pairings.filter((entry) => entry.pairingId !== pairingId),
         record
       ];
-      this.persistConfig();
+      try {
+        this.persistConfig();
+      } catch (error) {
+        this.config.pairings = previousPairings;
+        throw error;
+      }
       this.pendingPairings.delete(code);
       sendJson(pending.socket, {
         protocolVersion: PROTOCOL_VERSION,

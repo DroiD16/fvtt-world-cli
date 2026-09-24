@@ -662,6 +662,48 @@ describe("pairing page routes", () => {
     expect(daemon.config.pairings).toHaveLength(0);
   });
 
+  it("keeps a request pending and points at the config file when an approval cannot be saved", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "fvtt-world-cli-pairing-"));
+    directories.push(directory);
+    const store = createCliConfigStore(join(directory, "config.json"));
+    store.writeConfig(createEmptyConfig());
+    const daemon = await startDaemon({ configStore: store, openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const script = /<script>([\s\S]*)<\/script>/.exec((await page(daemon, `/pair/${token}`)).text)![1];
+    const { pending } = await requestPairing(daemon);
+    const saved = readFileSync(store.getConfigPath(), "utf8");
+    writeFileSync(store.getConfigPath(), "{");
+
+    const failed = await page(daemon, `/pair/${token}/api/approve`, {
+      method: "POST",
+      body: { code: pending.code }
+    });
+    expect(failed.status).toBe(500);
+    expect(failed.json.error).toMatchObject({
+      code: ERROR_CODES.INTERNAL_ERROR,
+      details: { reason: "config_error" }
+    });
+    expect(daemon.config.pairings).toHaveLength(0);
+    expect(daemon.pendingPairings.has(pending.code)).toBe(true);
+
+    const pageRun = runPageScript(script, (path) =>
+      path.endsWith("/api/pending")
+        ? { status: 200, body: { pending: [pendingEntry({ code: pending.code })] } }
+        : { status: failed.status, body: failed.json }
+    );
+    await vi.waitFor(() => expect(pageRun.list.children).toHaveLength(1));
+    pageRun.buttons()[0].click();
+    await vi.waitFor(() => expect(pageRun.status.textContent).toContain("config get"));
+
+    writeFileSync(store.getConfigPath(), saved);
+    const approved = await page(daemon, `/pair/${token}/api/approve`, {
+      method: "POST",
+      body: { code: pending.code }
+    });
+    expect(approved.status).toBe(200);
+    expect(store.readConfig()?.pairings).toHaveLength(1);
+  });
+
   it("limits decision attempts under the valid token without changing wrong-token answers", async () => {
     const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
     const token = await openedToken(daemon);

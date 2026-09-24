@@ -202,7 +202,9 @@ approve a sole pending request. A POST with an `Origin` other than the page's ow
 `Sec-Fetch-Site: cross-site` gets HTTP 403 and `UNAUTHORIZED`. Ten decisions per minute are
 allowed per token; more get HTTP 429 with `RATE_LIMITED`, whose `details` carry `limit` and
 `windowMs`.
-Operation failures return HTTP 409, or 400 for `INVALID_PARAMS`, in the `{ error }` shape. Every
+Operation failures return HTTP 409, or 400 for `INVALID_PARAMS`, in the `{ error }` shape. A
+decision the daemon cannot save to its config file returns HTTP 500 with `INTERNAL_ERROR` and
+`details.reason: "config_error"`; the request stays pending. Every
 response carries `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`,
 and `X-Content-Type-Options: nosniff`; the page adds a content security policy that allows only its
 own inline script and style by hash and connections to its own origin. The token gives no access to

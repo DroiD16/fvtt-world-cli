@@ -72,6 +72,8 @@ const api = (path, init) =>
   });
 const failure = (action, error) => {
   if (error.code === "RATE_LIMITED") return "Too many decisions in a short time. Wait a minute, then try again.";
+  if (error.details && error.details.reason === "config_error")
+    return "The local helper could not read or save its config file, so the request is still waiting. When the file cannot be read, fvtt-world-cli config get shows the parse error. Fix the file, then try again.";
   if (error.code === "PAIRING_EXPIRED") return "This request expired and was not approved. Click Pair in Foundry to send a new one.";
   if (error.code === "PAIRING_NOT_FOUND")
     return "This request is no longer pending. It may already have been handled in another tab, expired, been closed by Foundry, or been replaced by a newer request from the same browser. Foundry shows whether it is paired.";
@@ -226,7 +228,12 @@ function sendOutcome(response: ServerResponse, outcome: PairingOperationOutcome)
     return;
   }
   sendHttpError(response, {
-    status: outcome.error.code === ERROR_CODES.INVALID_PARAMS ? 400 : 409,
+    status:
+      outcome.error.code === ERROR_CODES.INVALID_PARAMS
+        ? 400
+        : outcome.error.code === ERROR_CODES.INTERNAL_ERROR
+          ? 500
+          : 409,
     ...outcome.error
   });
 }
