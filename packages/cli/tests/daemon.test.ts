@@ -1061,6 +1061,7 @@ describe("authorization daemon", () => {
         clientId: DEFAULT_CLIENT_ID,
         label: "Zen Browser",
         moduleVersion: "1.0.0",
+        originPaired: false,
         replaces: null
       }
     ]);

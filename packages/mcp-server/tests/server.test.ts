@@ -181,6 +181,7 @@ describe("MCP tools", () => {
       clientId: "a1a1a1a1b2b2c3c3d4d4e5e5f6f6a7a7",
       label: "Zen Browser",
       moduleVersion: "1.1.2",
+      originPaired: false,
       replaces: null
     };
     const failedOpen = {

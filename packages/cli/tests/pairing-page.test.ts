@@ -327,6 +327,19 @@ describe("pairing page routes", () => {
     expect(html.text).not.toContain("alert(");
   });
 
+  it("flags a request whose Origin no stored pairing uses and still opens the page for it", async () => {
+    const { opener } = recordingOpener();
+    const daemon = await startDaemon({ openBrowser: opener });
+    const token = await openedToken(daemon);
+    await requestPairing(daemon);
+
+    expect((await page(daemon, `/pair/${token}/api/pending`)).json.pending[0]).toMatchObject({
+      origin: FOUNDRY_ORIGIN,
+      originPaired: false
+    });
+    await vi.waitFor(() => expect(opener).toHaveBeenCalledTimes(2));
+  });
+
   it("keeps two browsers of one GM apart and marks a request that would replace a pairing", async () => {
     const config = createEmptyConfig();
     addPairing(config, { pairingId: "pair-zen", credential: "z".repeat(43), label: "Old Zen" });
@@ -339,6 +352,7 @@ describe("pairing page routes", () => {
     expect(listed.map((entry: any) => entry.clientId)).toEqual([HARNESS_CLIENT_ID, SECOND_CLIENT_ID]);
     expect(listed[0].replaces).toMatchObject({ pairingId: "pair-zen", label: "Old Zen" });
     expect(listed[1].replaces).toBeNull();
+    expect(listed.map((entry: any) => entry.originPaired)).toEqual([true, true]);
 
     const approved = await page(daemon, `/pair/${token}/api/approve`, {
       method: "POST",

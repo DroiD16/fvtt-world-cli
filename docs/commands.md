@@ -232,8 +232,11 @@ until its operator chooses *Connect*.
 The daemon also serves a pairing approval page on its own loopback address. The page lists each
 pending request with its code, world, GM, browser label, client id, Foundry address, and expiry,
 and has *Approve* and *Deny* buttons. A request from a browser that is already paired says that
-approving it replaces that pairing. An expired request, or one that the same browser replaced with
-a newer request, fails on the page with its error code instead of reporting success.
+approving it replaces that pairing. A request from a Foundry address that no stored pairing uses
+carries a warning. Any web page can send a pairing request and see its code, so on a first pairing
+the address, not the code alone, tells the GM's Foundry apart from another page. An expired
+request, or one that the same browser replaced with a newer request, fails on the page with its
+error code instead of reporting success.
 
 When Foundry sends a pairing request, the daemon opens the page in the default browser through
 `xdg-open`, `open`, or `cmd /c start`. It does this at most once per minute, so a burst of requests

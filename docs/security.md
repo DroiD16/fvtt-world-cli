@@ -241,9 +241,13 @@ expensive operations. The tool assumes cooperative local automation.
 - The daemon accepts a pairing request from any HTTP(S) Origin, and browsers apply no CORS check
   to WebSocket connections. Any web page open in a browser on this machine can therefore send
   pairing requests, and each one can make the daemon open the approval page, at most once a minute.
-  Such a request appears on the page with the foreign Origin and without a code shown in Foundry.
-- The pairing page shows the same forgeable request fields as the terminal. The code shown by
-  Foundry is what ties a page entry to the GM's own request.
+  The requesting page receives the pairing code too, so a page that imitates Foundry can show the
+  same code the approval page lists. If the GM approves such a request, that page becomes the
+  bridge and receives agent commands and uploaded file content.
+- A web page cannot choose the Origin its browser sends, so the Foundry address on the approval
+  page tells the GM's Foundry apart from another page; the code alone does not. The page marks a
+  request whose Origin no stored pairing uses, which covers every request before the first
+  pairing. A local process can forge the Origin as well, but it can already read the config file.
 - World titles and GM names arrive in unauthenticated pairing requests without terminal-escape
   restrictions. The CLI prints them as raw text in prompts and profile listings, including
   `auth prune`. A forged value can redraw identity lines, and a stored value can do so again later.

@@ -73,8 +73,9 @@ Responses repeat the correlation id and operation. The protocol package defines 
 registry; the [command guide](commands.md#authorization-commands) covers operator use.
 
 `auth.pending` returns `{ pending, lastPageOpen }`. Each pending entry carries `code`, `expiresAt`,
-`origin`, `worldId`, `worldTitle`, `userId`, `userName`, `clientId`, `label`, `moduleVersion`, and
-`replaces`. `replaces` is `null`, or `{ pairingId, label, createdAt, lastSeenAt }` of the stored
+`origin`, `worldId`, `worldTitle`, `userId`, `userName`, `clientId`, `label`, `moduleVersion`,
+`originPaired`, and `replaces`. `originPaired` is false when no stored pairing uses the request's
+Origin. `replaces` is `null`, or `{ pairingId, label, createdAt, lastSeenAt }` of the stored
 pairing that approving this request would re-pair. `lastPageOpen` is `null` until the daemon first
 tries to open the pairing page, then `{ at, trigger, opened }` with `trigger` `automatic` or
 `explicit`, plus `reason` and an optional `cause` when `opened` is false. `auth.approve` returns

@@ -73,8 +73,8 @@ agent works with the world.
 4. Pair the browser: choose *Pair* in the module's Authorization window, reachable from the
    *World CLI* group in the scene controls or from the module's settings. The daemon opens a
    pairing approval page in your default browser; check that its code matches the one Foundry
-   shows and approve it there. The terminal works too. This command shows the requesting origin,
-   world, GM, and browser, and asks for a yes or no:
+   shows and that its Foundry address is yours, then approve it there. The terminal works too.
+   This command shows the requesting origin, world, GM, and browser, and asks for a yes or no:
 
    ```bash
    fvtt-world-cli auth

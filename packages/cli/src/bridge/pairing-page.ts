@@ -98,7 +98,9 @@ const render = (pending) => {
     card.append(fields);
     if (request.replaces)
       card.append(node("p", "Approving replaces the existing pairing of this browser (" + request.replaces.label + ", last seen " + new Date(request.replaces.lastSeenAt).toLocaleString() + "). Its old credential stops working.", "warning"));
-    card.append(node("p", "Approve only if this code matches the one Foundry shows."));
+    if (!request.originPaired)
+      card.append(node("p", "This Foundry address was never paired on this computer. Another web page can send a request and see its code, so check that this is the address you open Foundry at.", "warning"));
+    card.append(node("p", "Approve only if the Foundry address is the one you use and the code matches the one Foundry shows."));
     const approve = node("button", "Approve");
     approve.type = "button";
     approve.addEventListener("click", () => decide("approve", request));

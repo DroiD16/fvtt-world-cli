@@ -46,10 +46,11 @@ pairing code, and the daemon opens its pairing approval page in your default bro
 
 ![The Authorization window before pairing](images/authorization-window.png)
 
-The page lists the request with its code, world, GM, browser label, and client id. Check that the
-code matches the one Foundry shows and that the rest describes the browser you just paired, then
-choose *Approve*. If the tab did not appear or you closed it, `fvtt-world-cli auth open` opens it
-again. The page works only while the daemon runs, and its address is private to this computer.
+The page lists the request with its code, world, GM, browser label, client id, and Foundry address.
+Check that the code matches the one Foundry shows, that the Foundry address is the one you open
+Foundry at, and that the rest describes the browser you just paired, then choose *Approve*. If the
+tab did not appear or you closed it, `fvtt-world-cli auth open` opens it again. The page works only
+while the daemon runs, and its address is private to this computer.
 
 You can answer in the terminal instead. In your second terminal, run:
 
@@ -138,8 +139,8 @@ The server starts or reuses the local daemon. Keep the target world open as GM w
 Foundry module enabled. Ask the agent to check `bridge_status` and follow its readiness guidance.
 Pairing works without a terminal. When you choose *Pair* in Foundry's Authorization window, the
 daemon opens the pairing approval page in your default browser; approve the request there after
-checking that its code matches the one Foundry shows. If the page did not open or you closed it,
-ask the agent to open it again; the agent calls `pairing_open` but cannot approve anything itself.
+checking that its code matches the one Foundry shows and that its Foundry address is yours. If the
+page did not open or you closed it, ask the agent to open it again; the agent calls `pairing_open` but cannot approve anything itself.
 If the world was open before the MCP server started the daemon, choose *Connect* in the World CLI
 scene controls or in Authorization once the agent reports that the daemon is running.
 

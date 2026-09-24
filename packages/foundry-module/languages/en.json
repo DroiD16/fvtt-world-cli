@@ -69,7 +69,7 @@
       "ClientLabelEditable": "Names this browser in the pairing approval and in the daemon's pairing list. Edit it before pairing.",
       "ClientLabelFixed": "The label is fixed once this browser is paired. Unpair and pair again to change it.",
       "ClientLabelGMOnly": "Names this browser in the pairing approval and in the daemon's pairing list. Only a GM can edit it.",
-      "PairingPending": "Pairing request {code} is waiting for pairing approval on the local approval page in your browser. Approve it there after checking that the page shows the same code. If that page is not open, ask your agent to open the pairing page again.",
+      "PairingPending": "Pairing request {code} is waiting for pairing approval on the local approval page in your browser. Approve it there after checking that the page shows the same code and this Foundry address. If that page is not open, ask your agent to open the pairing page again.",
       "DaemonStartedLater": "The local helper was not reachable when this world loaded. Once it is running, click Connect."
     },
     "Notifications": {

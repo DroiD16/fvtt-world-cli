@@ -270,7 +270,8 @@ interface AwaitWaiter {
 
 function publicPendingPairing(
   entry: PendingPairingEntry,
-  replaces: PersistedCliConfigV3["pairings"][number] | undefined
+  replaces: PersistedCliConfigV3["pairings"][number] | undefined,
+  originPaired: boolean
 ) {
   return {
     code: entry.code,
@@ -283,6 +284,7 @@ function publicPendingPairing(
     clientId: entry.identity.client.id,
     label: entry.identity.client.label,
     moduleVersion: entry.identity.moduleVersion,
+    originPaired,
     replaces: replaces
       ? {
           pairingId: replaces.pairingId,
@@ -1229,7 +1231,11 @@ export class BridgeDaemon {
   }
 
   describePendingPairing(entry: PendingPairingEntry) {
-    return publicPendingPairing(entry, this.findReplacedPairing(entry));
+    return publicPendingPairing(
+      entry,
+      this.findReplacedPairing(entry),
+      this.config.pairings.some((pairing) => pairing.origin === entry.origin)
+    );
   }
 
   pairingPageUrl() {
