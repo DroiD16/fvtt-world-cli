@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { request as httpRequest } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Writable } from "node:stream";
@@ -13,7 +13,11 @@ import WebSocket from "ws";
 
 import type { BrowserOpenOutcome, BrowserOpener } from "../src/bridge/browser-opener.js";
 import { createBridgeDaemon } from "../src/bridge/daemon.js";
-import { PAIRING_ATTEMPT_LIMIT, PAIRING_VERSION_HEADER } from "../src/bridge/pairing-page.js";
+import {
+  PAIRING_ATTEMPT_LIMIT,
+  PAIRING_VERSION_HEADER,
+  createPairingPage
+} from "../src/bridge/pairing-page.js";
 import { createCliConfigStore, createEmptyConfig } from "../src/config.js";
 import { recordSkillInstalls } from "../src/skill.js";
 import { createInMemoryConfigStore, runCommandWithBaseArgs } from "./helpers/cli-harness.js";
@@ -401,6 +405,54 @@ describe("pairing page routes", () => {
       const response = await page(daemon, `/pair/${token}/api/pending`, { headers: { host } });
       expect(response.status, host).toBe(400);
       expect(response.json.error.code).toBe(ERROR_CODES.INVALID_MESSAGE);
+    }
+  });
+
+  it("accepts loopback hosts without a port when the daemon listens on the default HTTP port", async () => {
+    const token = "t".repeat(43);
+    const pairingPage = createPairingPage({
+      port: 80,
+      token: () => token,
+      runOperation: async () => ({ ok: true, result: { pending: [] } })
+    });
+    const server = createServer((request, response) => void pairingPage.handle(request, response));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const send = (host: string, { method = "GET", route = "/api/pending", origin = "" } = {}) =>
+      new Promise<number>((resolve, reject) => {
+        const request = httpRequest(
+          {
+            host: "127.0.0.1",
+            port,
+            path: `/pair/${token}${route}`,
+            method,
+            headers: {
+              host,
+              [PAIRING_VERSION_HEADER]: PROTOCOL_VERSION,
+              ...(origin ? { origin } : {}),
+              ...(method === "POST" ? { "content-type": "application/json" } : {})
+            }
+          },
+          (response) => {
+            response.resume();
+            response.on("end", () => resolve(response.statusCode ?? 0));
+          }
+        );
+        request.on("error", reject);
+        request.end(method === "POST" ? JSON.stringify({ code: "ABCDEFGH" }) : undefined);
+      });
+
+    try {
+      for (const host of ["127.0.0.1", "localhost", "[::1]", "127.0.0.1:80"])
+        expect(await send(host), host).toBe(200);
+      for (const host of ["127.0.0.1:81", "evil.example", "localhost:8080"])
+        expect(await send(host), host).toBe(400);
+      expect(
+        await send("127.0.0.1", { method: "POST", route: "/api/deny", origin: "http://127.0.0.1" })
+      ).toBe(200);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 

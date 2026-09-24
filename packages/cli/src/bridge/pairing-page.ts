@@ -241,7 +241,12 @@ function sendOutcome(response: ServerResponse, outcome: PairingOperationOutcome)
 export function createPairingPage(backend: PairingPageBackend) {
   let attempts = { token: "", windowStartedAt: 0, count: 0 };
 
-  const allowedHosts = LOOPBACK_HOST_NAMES.map((name) => `${name}:${backend.port}`);
+  const allowedHosts = new Set(
+    LOOPBACK_HOST_NAMES.flatMap((name) => {
+      const authority = `${name}:${backend.port}`;
+      return [authority, new URL(`http://${authority}`).host];
+    })
+  );
 
   const withinAttemptLimit = (token: string) => {
     const now = Date.now();
@@ -267,7 +272,7 @@ export function createPairingPage(backend: PairingPageBackend) {
       response.setHeader("referrer-policy", "no-referrer");
       response.setHeader("x-content-type-options", "nosniff");
       response.setHeader("x-frame-options", "DENY");
-      if (!allowedHosts.includes(request.headers.host ?? "")) {
+      if (!allowedHosts.has(request.headers.host ?? "")) {
         sendHttpError(response, { status: 400, code: ERROR_CODES.INVALID_MESSAGE, message: "Invalid Host" });
         return;
       }
