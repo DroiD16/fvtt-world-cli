@@ -46,10 +46,11 @@ players.
   approve requests on the daemon of the next. Every page API call carries the protocol version of
   the daemon that served the page, and the daemon refuses any other version with
   `UNSUPPORTED_PROTOCOL_VERSION` until the page is reloaded.
-- The page accepts only `127.0.0.1`, `localhost`, or `[::1]` with the daemon's port as `Host`, which
-  blocks DNS rebinding. A decision request must come from the page's own origin or carry no
-  `Origin`, and `Sec-Fetch-Site: cross-site` is refused, so another web page cannot approve a
-  request even if it guesses a pending code. Decisions are limited to ten per minute per token.
+- The page accepts only `127.0.0.1`, `localhost`, or `[::1]` with the daemon's port as `Host`, or
+  without a port when the daemon listens on port 80. This blocks DNS rebinding. A decision request
+  must come from the page's own origin or carry no `Origin`, and `Sec-Fetch-Site: cross-site` is
+  refused, so another web page cannot approve a request even if it guesses a pending code.
+  Decisions are limited to ten per minute per token.
 - The page loads no external resource. Its content security policy allows only its own inline
   script and style by hash and requests to its own origin, forbids framing, and the responses
   send `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. World titles, GM names,
