@@ -184,6 +184,24 @@ function page(
   );
 }
 
+function pendingEntry(overrides: Record<string, unknown> = {}) {
+  return {
+    code: "ABCDEFGH",
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    origin: FOUNDRY_ORIGIN,
+    worldId: "world-1",
+    worldTitle: "World",
+    userId: "gm-1",
+    userName: "GM",
+    clientId: HARNESS_CLIENT_ID,
+    label: "Zen Browser",
+    moduleVersion: "1.0.0",
+    originPaired: true,
+    replaces: null,
+    ...overrides
+  };
+}
+
 type FakeElement = {
   tag: string;
   textContent: string;
@@ -411,20 +429,14 @@ describe("pairing page routes", () => {
     const script = /<script>([\s\S]*)<\/script>/.exec((await page(daemon, `/pair/${token}`)).text)![1];
     const hostile = (name: string) =>
       `<img src=x onerror="alert('${name}')"></script><script>${name}</script>`;
-    const request = {
-      code: "ABCDEFGH",
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    const request = pendingEntry({
       origin: `https://evil.example/${hostile("origin")}`,
-      worldId: "world-1",
       worldTitle: hostile("world"),
-      userId: "gm-1",
       userName: hostile("gm"),
-      clientId: HARNESS_CLIENT_ID,
       label: hostile("label"),
-      moduleVersion: "1.0.0",
       originPaired: false,
       replaces: { pairingId: "pair-1", label: hostile("replaced"), createdAt: "x", lastSeenAt: "x" }
-    };
+    });
     let decided = false;
     const pageRun = runPageScript(script, (path) => {
       if (path.endsWith("/api/pending")) return { status: 200, body: { pending: decided ? [] : [request] } };
@@ -459,20 +471,7 @@ describe("pairing page routes", () => {
     const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
     const token = await openedToken(daemon);
     const script = /<script>([\s\S]*)<\/script>/.exec((await page(daemon, `/pair/${token}`)).text)![1];
-    const request = {
-      code: "ABCDEFGH",
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
-      origin: FOUNDRY_ORIGIN,
-      worldId: "world-1",
-      worldTitle: "World",
-      userId: "gm-1",
-      userName: "GM",
-      clientId: HARNESS_CLIENT_ID,
-      label: "Zen Browser",
-      moduleVersion: "1.0.0",
-      originPaired: true,
-      replaces: null
-    };
+    const request = pendingEntry();
     let approvals = 0;
     const pageRun = runPageScript(script, (path) => {
       if (path.endsWith("/api/pending"))
@@ -500,20 +499,7 @@ describe("pairing page routes", () => {
     const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
     const token = await openedToken(daemon);
     const script = /<script>([\s\S]*)<\/script>/.exec((await page(daemon, `/pair/${token}`)).text)![1];
-    const request = {
-      code: "ABCDEFGH",
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
-      origin: FOUNDRY_ORIGIN,
-      worldId: "world-1",
-      worldTitle: "World",
-      userId: "gm-1",
-      userName: "GM",
-      clientId: HARNESS_CLIENT_ID,
-      label: "Zen Browser",
-      moduleVersion: "1.0.0",
-      originPaired: true,
-      replaces: null
-    };
+    const request = pendingEntry();
     let polls = 0;
     const pageRun = runPageScript(script, () => {
       polls += 1;
