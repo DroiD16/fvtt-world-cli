@@ -1,5 +1,3 @@
-import { DEFAULT_UPLOAD_SIZE_LIMIT_BYTES } from "@fvtt-world-cli/protocol";
-
 import {
   type CliConfigStore,
   readOrCreateConfig,
@@ -81,7 +79,7 @@ export async function runManagedDaemon({
   const idleGraceMs = resolveEffectiveIdleGraceMs({ flagIdleMinutes: idleMinutes, persistedConfig });
   const daemon = createDaemon({
     daemonUrl: resolved.daemonUrl,
-    ...(uploadLimitBytes !== DEFAULT_UPLOAD_SIZE_LIMIT_BYTES ? { uploadLimitBytes } : {}),
+    uploadLimitBytes,
     configStore,
     config: persistedConfig,
     ...(typeof requestTimeoutMs === "number" ? { requestTimeoutMs } : {}),

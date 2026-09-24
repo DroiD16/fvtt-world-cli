@@ -581,7 +581,7 @@ export class BridgeDaemon {
     this.shutdownCancels.clear();
 
     const server = this.server;
-    const httpServer = this.httpServer;
+    const httpServer = this.httpServer!;
     this.server = null;
     this.httpServer = null;
 
@@ -600,18 +600,16 @@ export class BridgeDaemon {
       });
     });
 
-    if (httpServer) {
-      await new Promise<void>((resolve, reject) => {
-        httpServer.close((error) => {
-          if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") {
-            reject(error);
-            return;
-          }
-          resolve();
-        });
-        httpServer.closeAllConnections();
+    await new Promise<void>((resolve, reject) => {
+      httpServer.close((error) => {
+        if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") {
+          reject(error);
+          return;
+        }
+        resolve();
       });
-    }
+      httpServer.closeAllConnections();
+    });
 
     this.stopped = true;
     for (const resolve of this.stoppedResolvers.splice(0)) resolve();

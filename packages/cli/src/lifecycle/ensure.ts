@@ -124,7 +124,6 @@ export async function ensureDaemon({
     const config = readOrCreateConfig(configStore);
     const { daemonUrl, deviceCredential } = resolveRemoteCommandConfig({ env, persistedConfig: config });
     const control = { daemonUrl, deviceCredential };
-    const base = { daemonUrl, deviceCredential };
     const probe = (deadline?: Deadline) =>
       probeDaemon({
         daemonUrl,
@@ -136,7 +135,7 @@ export async function ensureDaemon({
     let replaced: EnsureDaemonResult["replaced"] = null;
 
     if (current.status === "ready") {
-      return { ...base, spawned: false, replaced: null };
+      return { ...control, spawned: false, replaced: null };
     }
     if (current.status === "unauthorized") {
       throw new DaemonTransportError(
@@ -290,7 +289,7 @@ export async function ensureDaemon({
       throwIfAborted(signal, ENSURE_ACTION);
       const started = await probe(startDeadline);
       if (started.status === "ready") {
-        return { ...base, spawned: true, replaced };
+        return { ...control, spawned: true, replaced };
       }
       if (
         started.status === "unauthorized" ||
