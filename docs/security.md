@@ -51,8 +51,8 @@ players.
   labels, and Origins reach the page as JSON and are inserted as text, never as markup.
 - The daemon hands the page address to the system opener (`xdg-open`, `open`, or `cmd /c start`)
   as a process argument with its output discarded. Neither command results, MCP tool results,
-  error details, nor daemon logs contain the address or token, and no copy of the page or the
-  address is written to disk.
+  error details, nor daemon logs contain the address or token. The daemon writes no file with the
+  address and no copy of the page; the token itself lives only in the config file.
 
 Unpair deletes the browser's credential only after the daemon confirms revocation. *Forget local*
 removes that local credential without revoking the daemon record. Local commands can revoke a
@@ -235,6 +235,13 @@ expensive operations. The tool assumes cooperative local automation.
 - The system opener passes the page address to the browser on its command line, where other
   processes of the same OS user can read it while the browser starts. Such a process can already
   read the config file that holds the token.
+- The browser keeps the page address in its history and session state, and a browser sync service
+  may copy it elsewhere. The address works only against this machine's loopback daemon, and
+  `auth rotate-client` invalidates it.
+- The daemon accepts a pairing request from any HTTP(S) Origin, and browsers apply no CORS check
+  to WebSocket connections. Any web page open in a browser on this machine can therefore send
+  pairing requests, and each one can make the daemon open the approval page, at most once a minute.
+  Such a request appears on the page with the foreign Origin and without a code shown in Foundry.
 - The pairing page shows the same forgeable request fields as the terminal. The code shown by
   Foundry is what ties a page entry to the GM's own request.
 - World titles and GM names arrive in unauthenticated pairing requests without terminal-escape

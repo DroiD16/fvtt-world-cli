@@ -108,7 +108,7 @@ Open *Bridge status* first. It shows the daemon URL, connection state, and the r
 |---|---|
 | The daemon was unavailable when the world loaded | Start the daemon, then choose *Connect* or reload the GM client. |
 | The pairing approval page did not open | Run `fvtt-world-cli auth open`. If it reports `PAIRING_OPEN_FAILED`, the system has no working browser opener; approve with `fvtt-world-cli auth` in the terminal instead. |
-| The pairing page says its link is no longer valid | The CLI credential was rotated or the daemon restarted with a new token. Run `fvtt-world-cli auth open` for a fresh page. |
+| The pairing page says its link is no longer valid | `auth rotate-client` replaced the page token. Run `fvtt-world-cli auth open` for a fresh page. A page that keeps waiting for the local helper means the daemon is not running. |
 | `BRIDGE_BUSY` | Another paired browser holds the connection. Choose *Disconnect* there, then *Connect* in the browser you want to use. Keep the existing pairing. |
 | A protocol-version mismatch | Follow [Updating](#updating). The status window identifies the component that needs an update when it can compare the versions. |
 | The daemon URL does not match | Set the module's *Daemon URL* to the address printed by `bridge serve`. The defaults already match. |
