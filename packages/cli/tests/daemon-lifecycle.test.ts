@@ -111,10 +111,7 @@ describe("daemon probe", () => {
     const daemon = await startDaemon();
     expect(
       await probeDaemon({ daemonUrl: daemon.daemonUrl, deviceCredential: daemon.config.deviceCredential })
-    ).toEqual({
-      status: "ready",
-      protocolVersion: PROTOCOL_VERSION
-    });
+    ).toEqual({ status: "ready" });
     expect(
       await probeDaemon({ daemonUrl: daemon.daemonUrl, deviceCredential: "y".repeat(43) })
     ).toMatchObject({
