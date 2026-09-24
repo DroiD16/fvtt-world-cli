@@ -99,7 +99,7 @@ export {
   type DaemonSpawner,
   type DetachedDaemonSpawnerOptions
 } from "./lifecycle/spawn.js";
-export { inspectDaemon, type DaemonInspection } from "./lifecycle/status.js";
+export { inspectDaemon } from "./lifecycle/status.js";
 export {
   DAEMON_STOP_TIMEOUT_MS,
   isDaemonAbsent,

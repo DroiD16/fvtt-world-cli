@@ -1,4 +1,4 @@
-import { DEFAULT_UPLOAD_SIZE_LIMIT_BYTES } from "@fvtt-world-cli/protocol";
+import { DEFAULT_UPLOAD_SIZE_LIMIT_BYTES, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
 
 import type { RegistrationContext } from "./shared.js";
@@ -14,7 +14,7 @@ import { type CliDependencies, write } from "../deps.js";
 import { localSuccessEnvelope, toTransportErrorEnvelope } from "../envelopes.js";
 import { exitCodeForErrorCode, renderProtocolError } from "../errors.js";
 import type { DaemonInfo } from "../lifecycle/http-client.js";
-import { inspectDaemon, type DaemonInspection } from "../lifecycle/status.js";
+import { inspectDaemon } from "../lifecycle/status.js";
 import { stopDaemon, type StopDaemonResult } from "../lifecycle/stop.js";
 import { parsePositiveInt } from "../parse.js";
 import { syncInstalledSkillCopies } from "../skill.js";
@@ -33,7 +33,7 @@ function formatDuration(ms: number) {
   return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
 
-export function renderDaemonStatus({ daemon, compatible, clientProtocolVersion }: DaemonInspection) {
+export function renderDaemonStatus(daemon: DaemonInfo) {
   const bridge = daemon.bridge.connected
     ? `connected to ${daemon.bridge.worldTitle ?? "?"} (${daemon.bridge.worldId ?? "?"})`
     : "not connected";
@@ -46,7 +46,7 @@ export function renderDaemonStatus({ daemon, compatible, clientProtocolVersion }
   return [
     `Daemon: ${daemon.state}${daemon.stopReason ? ` (${daemon.stopReason})` : ""}, ${daemon.managed ? "managed" : "not managed"}, pid ${daemon.pid}, up ${formatDuration(daemon.uptimeMs)}`,
     `URL: ${daemon.daemonUrl}`,
-    `Version: ${daemon.productVersion} (protocol ${daemon.protocolVersion})${compatible ? "" : ` - this CLI speaks ${clientProtocolVersion}; world commands are refused until both come from the same release`}`,
+    `Version: ${daemon.productVersion} (protocol ${daemon.protocolVersion})${daemon.protocolVersion === PROTOCOL_VERSION ? "" : ` - this CLI speaks ${PROTOCOL_VERSION}; world commands are refused until both come from the same release`}`,
     `Instance: ${daemon.instanceId}`,
     `Bridge: ${bridge}`,
     `Clients: ${daemon.clients.authorized} authorized; pending requests: ${daemon.requests.pending}; pending GM decisions: ${daemon.approvals.pending}; protected results: ${daemon.protectedResults.count}`,
@@ -102,10 +102,10 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
     .description("Show the running daemon's version, instance, clients, bridge session, and idle exit time")
     .action(async function bridgeStatus(this: Command) {
       await runControlAction(this, dependencies, async () => {
-        const inspection = await inspectDaemon(controlOptions(this, dependencies));
+        const daemon = await inspectDaemon(controlOptions(this, dependencies));
         return {
-          result: { daemon: inspection.daemon as DaemonInfo, compatible: inspection.compatible },
-          human: renderDaemonStatus(inspection)
+          result: { daemon, compatible: daemon.protocolVersion === PROTOCOL_VERSION },
+          human: renderDaemonStatus(daemon)
         };
       });
     });

@@ -4,20 +4,9 @@ import { DaemonTransportError } from "../transport-util.js";
 import { readDaemonInfo, type DaemonControlOptions, type DaemonInfo } from "./http-client.js";
 import { DAEMON_PROBE_TIMEOUT_MS, probeDaemon } from "./probe.js";
 
-export interface DaemonInspection {
-  daemon: DaemonInfo;
-  compatible: boolean;
-  clientProtocolVersion: string;
-}
-
-export async function inspectDaemon(options: DaemonControlOptions): Promise<DaemonInspection> {
+export async function inspectDaemon(options: DaemonControlOptions): Promise<DaemonInfo> {
   try {
-    const daemon = await readDaemonInfo(options);
-    return {
-      daemon,
-      compatible: daemon.protocolVersion === PROTOCOL_VERSION,
-      clientProtocolVersion: PROTOCOL_VERSION
-    };
+    return await readDaemonInfo(options);
   } catch (error) {
     if (
       !(error instanceof DaemonTransportError) ||
