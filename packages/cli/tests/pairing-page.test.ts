@@ -756,16 +756,22 @@ describe("pairing page token storage", () => {
     expect(readdirSync(directory)).toEqual(["config.json"]);
   });
 
-  it("keeps the token out of config get", async () => {
+  it("shows pairingAutoOpen and keeps the token out of config get", async () => {
     const config = { ...createEmptyConfig(), pairingConsoleToken: "t".repeat(43), pairingAutoOpen: false };
-    for (const json of [true, false]) {
-      const result = await runCommandWithBaseArgs(
+    const run = (json: boolean) =>
+      runCommandWithBaseArgs(
         ["node", "fvtt-world-cli", ...(json ? ["--json"] : []), "config", "get"],
         undefined,
-        { configStore: createInMemoryConfigStore(config) }
+        {
+          configStore: createInMemoryConfigStore(config)
+        }
       );
+    const [asJson, human] = [await run(true), await run(false)];
+    for (const result of [asJson, human]) {
       expect(result.error).toBeNull();
       expect(result.stdout).not.toContain("t".repeat(43));
     }
+    expect(JSON.parse(asJson.stdout).config.pairingAutoOpen).toBe(false);
+    expect(human.stdout).toContain("Pairing page auto-open: off");
   });
 });

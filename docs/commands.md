@@ -312,6 +312,8 @@ Ctrl+C forces an exit that leaves no record and sends no stop notice.
 changes the raw upload-byte limit; restart the daemon for it to take effect. `daemonIdleGraceMs`,
 `fileSourceDirectories`, and `pairingAutoOpen` have no dedicated commands and are edited in the
 config file. `pairingAutoOpen: false` stops the daemon from opening the pairing page on its own.
+The daemon reads `pairingAutoOpen` only when it starts, so a running daemon, including one that
+`mcp serve` started, keeps its old setting until it restarts. `config get` shows the stored value.
 The daemon adds `pairingConsoleToken`, the secret of the pairing page address, the first time it
 opens that page; `config get` does not show it.
 `fileSourceDirectories` is an array of directory path strings used by `mcp serve` when no
