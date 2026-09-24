@@ -374,6 +374,7 @@ describe("pairing page routes", () => {
           code: ERROR_CODES.UNSUPPORTED_PROTOCOL_VERSION,
           details: { expectedVersion: PROTOCOL_VERSION, actualVersion: version }
         });
+        expect(response.json.error.message).toContain(version ?? "no version");
       }
       const missingToken = await page(daemon, "/pair/not-the-token/api/pending", { version });
       expect({ status: missingToken.status, text: missingToken.text }).toEqual({

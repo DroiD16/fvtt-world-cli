@@ -309,7 +309,7 @@ export function createPairingPage(backend: PairingPageBackend) {
         sendHttpError(response, {
           status: 409,
           code: ERROR_CODES.UNSUPPORTED_PROTOCOL_VERSION,
-          message: `This pairing page belongs to another fvtt-world-cli release (${String(pageVersion)}, the daemon runs ${PROTOCOL_VERSION}); reload the page`,
+          message: `This pairing page belongs to another fvtt-world-cli release (${String(pageVersion ?? "no version")}, the daemon runs ${PROTOCOL_VERSION}); reload the page`,
           details: {
             expectedVersion: PROTOCOL_VERSION,
             actualVersion: pageVersion ?? null,
