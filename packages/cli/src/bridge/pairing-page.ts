@@ -7,7 +7,7 @@ import { equalSecret, readJsonBody, sendHttpError, sendJsonResponse } from "./da
 
 export const PAIRING_PATH_PREFIX = "/pair/";
 export const PAIRING_ATTEMPT_LIMIT = 10;
-export const PAIRING_ATTEMPT_WINDOW_MS = 60_000;
+const PAIRING_ATTEMPT_WINDOW_MS = 60_000;
 
 const LOOPBACK_HOST_NAMES = ["127.0.0.1", "localhost", "[::1]"];
 
@@ -186,7 +186,7 @@ export type PairingOperationOutcome =
   | { ok: true; result: unknown }
   | { ok: false; error: { code: string; message: string; details: Record<string, unknown> } };
 
-export interface PairingPageBackend {
+interface PairingPageBackend {
   port: number;
   token(): string | undefined;
   runOperation(

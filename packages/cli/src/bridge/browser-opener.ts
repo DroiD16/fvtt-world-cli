@@ -1,6 +1,6 @@
 import { spawn as spawnProcess, type SpawnOptions } from "node:child_process";
 
-export const OPENER_ACCEPT_GRACE_MS = 1_500;
+const OPENER_ACCEPT_GRACE_MS = 1_500;
 export const OPENER_LATE_FAILURE_WINDOW_MS = 15_000;
 
 export type BrowserOpenFailure = {
