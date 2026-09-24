@@ -88,23 +88,14 @@ export function createApprovalManager(
       if (context.expiresAt < Date.now() && !context.writing) contexts.delete(id);
   }
   function pendingResult(context: Context): OperationResult {
-    return {
-      operation: {
-        ...context.identity,
-        status: "approval_pending",
-        approvalId: context.adapterId ?? context.pending?.approvalId,
-        ...(context.pending ? { expiresAt: context.pending.expiresAt } : {}),
-        next: "approval_await",
-        ...(context.idempotencyKey === undefined ? {} : { idempotencyKey: context.idempotencyKey })
-      },
-      data: {
-        status: "approval_pending",
-        approvalId: context.adapterId ?? context.pending?.approvalId,
-        ...(context.pending ? { expiresAt: context.pending.expiresAt } : {}),
-        next: "approval_await",
-        ...(context.idempotencyKey === undefined ? {} : { idempotencyKey: context.idempotencyKey })
-      }
+    const pending = {
+      status: "approval_pending",
+      approvalId: context.adapterId ?? context.pending?.approvalId,
+      ...(context.pending ? { expiresAt: context.pending.expiresAt } : {}),
+      next: "approval_await",
+      ...(context.idempotencyKey === undefined ? {} : { idempotencyKey: context.idempotencyKey })
     };
+    return { operation: { ...context.identity, ...pending }, data: pending };
   }
   function settle(
     context: Context,
