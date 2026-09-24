@@ -6,6 +6,7 @@ import {
   type CommandResponseEnvelope,
   type ApprovalWait
 } from "fvtt-world-cli/lib";
+import { untilAborted } from "./abort.js";
 import { McpAdapterError, serializeMcpError } from "./errors.js";
 import type { McpConnection } from "./connection.js";
 import type { Operation, ResultStore } from "./results.js";
@@ -59,15 +60,6 @@ async function withCall<T>(scope: CallScope, work: (call: Call) => Promise<T>): 
     clearTimeout(timer);
     scope.signal?.removeEventListener("abort", abort);
   }
-}
-
-function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
-  if (signal.aborted) return Promise.resolve(undefined);
-  return new Promise<T | undefined>((resolve, reject) => {
-    const abort = () => resolve(undefined);
-    signal.addEventListener("abort", abort, { once: true });
-    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-  });
 }
 
 export function createApprovalManager(

@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { createEmptyConfig, DaemonTransportError, type PersistentDaemonClient } from "fvtt-world-cli/lib";
+import {
+  createEmptyConfig,
+  DaemonTransportError,
+  ensureDaemon,
+  type PersistentDaemonClient
+} from "fvtt-world-cli/lib";
 import { createMcpConnection } from "../src/connection.js";
 
 vi.mock("fvtt-world-cli/lib", async (original) => ({
@@ -32,5 +37,34 @@ describe("MCP connection ownership", () => {
     expect(close).toHaveBeenCalledOnce();
     await connection.close();
     expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a call cancelled while the daemon connection is still being established", async () => {
+    let finish!: () => void;
+    vi.mocked(ensureDaemon).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = () => resolve(undefined as never)))
+    );
+    const clientFactory = vi.fn();
+    const connection = createMcpConnection({
+      spawn: vi.fn(),
+      env: {},
+      configStore: {
+        getConfigPath: () => "config.json",
+        readConfig: () => createEmptyConfig(),
+        writeConfig: () => {}
+      },
+      clientFactory
+    });
+    connection.start();
+    const controller = new AbortController();
+    const call = connection.client(controller.signal);
+    controller.abort();
+    await expect(call).rejects.toMatchObject({
+      code: "DAEMON_UNAVAILABLE",
+      details: { delivery: "not_sent" }
+    });
+    expect(clientFactory).not.toHaveBeenCalled();
+    finish();
+    await connection.close();
   });
 });

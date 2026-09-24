@@ -16,6 +16,7 @@ import {
   type DaemonCloseInfo,
   type StopDaemonResult
 } from "fvtt-world-cli/lib";
+import { untilAborted } from "./abort.js";
 
 export interface McpConnection {
   start(): void;
@@ -132,23 +133,17 @@ export function createMcpConnection({
       schedule();
     },
     async client(signal) {
-      if (signal?.aborted)
-        throw new DaemonTransportError("DAEMON_UNAVAILABLE", "MCP call cancelled before dispatch", {
+      const cancelled = () =>
+        new DaemonTransportError("DAEMON_UNAVAILABLE", "MCP call cancelled before dispatch", {
           delivery: "not_sent"
         });
+      if (signal?.aborted) throw cancelled();
       if (connecting) {
         if (!signal) await connecting;
-        else
-          await new Promise<void>((resolve, reject) => {
-            const abort = () =>
-              reject(
-                new DaemonTransportError("DAEMON_UNAVAILABLE", "MCP call cancelled before dispatch", {
-                  delivery: "not_sent"
-                })
-              );
-            signal.addEventListener("abort", abort, { once: true });
-            connecting!.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-          });
+        else {
+          await untilAborted(connecting, signal);
+          if (signal.aborted) throw cancelled();
+        }
       }
       if (!client)
         throw (
