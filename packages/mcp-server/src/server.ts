@@ -45,14 +45,13 @@ export interface ToolRegistry {
   approvals: ReturnType<typeof createApprovalManager>;
   results: ResultStore;
   allowedDirectories: string[];
-  inlineResultBytes: number;
   approvalInlineWaitMs: number;
 }
 
 export async function createMcpServer(options: McpServerOptions) {
   const connection = options.connection ?? createMcpConnection(options.connectionOptions!);
-  const files = await createLocalFiles(options.allowedDirectories ?? []);
   const inlineResultBytes = options.inlineResultBytes ?? DEFAULT_INLINE_RESULT_BYTES;
+  const files = await createLocalFiles(options.allowedDirectories ?? [], { inlineResultBytes });
   const approvalInlineWaitMs = options.approvalInlineWaitMs ?? DEFAULT_APPROVAL_INLINE_WAIT_MS;
   const results = new ResultStore({ inlineResultBytes });
   const approvals = createApprovalManager(connection, { results });
@@ -74,7 +73,6 @@ export async function createMcpServer(options: McpServerOptions) {
     approvals,
     results,
     allowedDirectories: files.allowedDirectories,
-    inlineResultBytes,
     approvalInlineWaitMs,
     value(tool, data) {
       return { operation: { tool, status: "succeeded", outcome: "complete" }, data };

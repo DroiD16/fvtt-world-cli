@@ -68,7 +68,8 @@ describe("local file discovery", () => {
     const last = await files.list({ directory: allowed, cursor: second.nextCursor, limit: 2 });
     expect(last.entries.map((entry) => entry.name)).toEqual(["file-4"]);
     expect(last.nextCursor).toBeUndefined();
-    const budgeted = await files.list({ directory: allowed }, 512);
+    const budgetedFiles = await createLocalFiles([allowed], { inlineResultBytes: 3336 });
+    const budgeted = await budgetedFiles.list({ directory: allowed });
     expect(Buffer.byteLength(JSON.stringify(budgeted))).toBeLessThanOrEqual(512);
     expect(budgeted.nextCursor).toBeDefined();
     expect(budgeted.entries.length).toBeGreaterThan(0);
@@ -81,12 +82,15 @@ describe("local file discovery", () => {
     await expect(files.list({ directory: allowed, cursor: "broken" })).rejects.toMatchObject({
       code: "LOCAL_LIST_CURSOR_INVALID"
     });
-    await expect(files.list({ directory: allowed }, 30)).rejects.toMatchObject({
-      code: "LOCAL_LIST_ENTRY_TOO_LARGE"
-    });
     await expect(files.list({ directory: allowed, limit: 201 })).rejects.toMatchObject({
       code: "LOCAL_LIST_INVALID_RANGE"
     });
+    const wide = join(allowed, "wide");
+    await fs.mkdir(wide);
+    await fs.writeFile(join(wide, "w".repeat(200)), "x");
+    await expect(
+      (await createLocalFiles([allowed], { inlineResultBytes: 1024 })).list({ directory: wide })
+    ).rejects.toMatchObject({ code: "LOCAL_LIST_ENTRY_TOO_LARGE" });
   });
 
   it("omits external symlink or junction targets without disclosing them", async () => {

@@ -38,7 +38,7 @@ export interface LocalDownload {
 
 export interface LocalFiles {
   allowedDirectories: string[];
-  list(options?: LocalListOptions, maxBytes?: number): Promise<LocalListing>;
+  list(options?: LocalListOptions): Promise<LocalListing>;
   prepareUpload(sourcePath: string, maxBytes: number): Promise<LocalUpload>;
   validateDestination(destinationPath: string): Promise<string>;
   writeDownload(destinationPath: string, contentBase64: string): Promise<LocalDownload>;
@@ -69,7 +69,11 @@ function fileError(error: unknown): never {
   });
 }
 
-export async function createLocalFiles(directories: readonly string[]): Promise<LocalFiles> {
+export async function createLocalFiles(
+  directories: readonly string[],
+  { inlineResultBytes = DEFAULT_INLINE_RESULT_BYTES }: { inlineResultBytes?: number } = {}
+): Promise<LocalFiles> {
+  const maxBytes = Math.max(256, Math.floor(inlineResultBytes / 3) - 600);
   const roots: Array<{ path: string; identity: Stats }> = [];
   try {
     for (const directory of directories) {
@@ -156,10 +160,7 @@ export async function createLocalFiles(directories: readonly string[]): Promise<
   return {
     allowedDirectories: roots.map((root) => root.path),
     validateDestination,
-    async list(
-      { directory, cursor, limit = 100 } = {},
-      maxBytes = Math.floor(DEFAULT_INLINE_RESULT_BYTES / 3) - 512
-    ) {
+    async list({ directory, cursor, limit = 100 } = {}) {
       try {
         if (
           !Number.isInteger(limit) ||

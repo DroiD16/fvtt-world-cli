@@ -18,11 +18,7 @@ export function registerFileTools(
       })
       .strict(),
     { readOnly: true },
-    async (args) =>
-      registry.value(
-        "local_file_list",
-        await files.list(args, Math.max(256, Math.floor(registry.inlineResultBytes / 3) - 600))
-      )
+    async (args) => registry.value("local_file_list", await files.list(args))
   );
   registry.register(
     "file_upload",
