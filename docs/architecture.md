@@ -85,8 +85,9 @@ and failure handling, plus the module's [local status hook](protocol.md#client-s
 ## Daemon lifecycle
 
 One daemon serves every local client on the machine, whoever started it. `bridge serve` runs it
-for a terminal session. A program that needs the daemon without a terminal starts it with
-`--managed` through the library entry `fvtt-world-cli/lib`: `ensureDaemon` takes a start lock in
+for a terminal session. A client that needs the daemon without a terminal starts it with
+`--managed` through the CLI package's lifecycle code, which is internal to this repository and not a
+published library. `ensureDaemon` takes a start lock in
 the configuration directory, creates the configuration if needed, probes the address with the
 client handshake, and either reuses a compatible daemon, replaces an idle managed daemon of another
 release, or spawns a detached one that logs to `logs/daemon.log`. Two programs starting at once

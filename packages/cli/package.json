@@ -37,10 +37,6 @@
   },
   "exports": {
     ".": "./dist/index.js",
-    "./lib": {
-      "types": "./dist/types/packages/cli/src/lib.d.ts",
-      "default": "./dist/lib.js"
-    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -51,13 +47,11 @@
   ],
   "scripts": {
     "test": "vitest run packages/cli/tests",
-    "build": "npm run build:app && npm run build:lib && npm run build:types",
+    "build": "npm run build:app",
     "typecheck": "tsc --project ../../tsconfig.json",
     "prepack": "npm run build && node ./bin/prepare-package-assets.mjs",
     "postpack": "node ./bin/prepare-package-assets.mjs --clean",
-    "build:app": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node20 --external:commander --external:pino --external:tsx --external:ws --external:zod --outfile=dist/index.js",
-    "build:lib": "esbuild src/lib.ts --bundle --platform=node --format=esm --target=node20 --external:pino --external:ws --external:zod --metafile=dist/lib.meta.json --outfile=dist/lib.js",
-    "build:types": "node ./bin/build-lib-types.mjs"
+    "build:app": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node20 --external:commander --external:pino --external:tsx --external:ws --external:zod --outfile=dist/index.js"
   },
   "dependencies": {
     "@types/ws": "^8.18.1",

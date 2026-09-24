@@ -76,18 +76,6 @@ fvtt-world-cli skill install
 [Agent skill](skill.md) explains installation options and updates. For manual use, start with the
 [common workflows](commands.md#common-workflows).
 
-## Using the daemon from a program
-
-`fvtt-world-cli/lib` is the library entry behind the bundled MCP server. It exposes the daemon
-lifecycle (`ensureDaemon`, `probeDaemon`, `readDaemonInfo`, `stopDaemon`), the world-command client
-(`connectDaemonClient`, `sendCommand`, `requestControl`), the approval poll core
-(`createApprovalWait`), and the configuration helpers, with type declarations. A program that
-imports it shares the configuration directory, credential, and daemon with the CLI, and
-`ensureDaemon` starts a `--managed` daemon when none is running, so no terminal has to keep
-`bridge serve` open. The daemon it starts logs to `logs/daemon.log` next to the configuration and
-exits on its own after the idle grace. The library and the daemon have to come from the same
-release; the surface follows the MCP server's needs and carries no separate compatibility promise.
-
 ## Updating
 
 Update the CLI and Foundry module to the same release. Components from different releases refuse
