@@ -737,13 +737,13 @@ describe("daemon control robustness", () => {
     expect(stopOutcome().unconfirmedApprovals).toEqual([approvalId]);
   });
 
-  it("refuses a confirmed stop when it has nowhere to record it, including operator signals", async () => {
+  it("refuses a confirmed stop when it has nowhere to record it", async () => {
     const { daemon } = await startDaemon({ managed: true, stateDir: null });
-    expect(daemon.requestShutdown({ mode: "signal" })).toMatchObject({
+    expect(daemon.requestShutdown({ mode: "explicit" })).toMatchObject({
       ok: false,
       details: { reason: "no_state_dir" }
     });
-    expect(daemon.requestShutdown({ mode: "explicit" })).toMatchObject({ ok: false });
+    expect(daemon.requestShutdown({ mode: "idle" })).toMatchObject({ ok: false });
     expect(daemon.state).toBe("running");
   });
 

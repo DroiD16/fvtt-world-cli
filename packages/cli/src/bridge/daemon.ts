@@ -82,7 +82,7 @@ const DEFAULT_SHUTDOWN_DRAIN_MS = 5_000;
 const ACCEPTED_BRIDGE_RESPONSE_TYPES: readonly string[] = Object.freeze([MESSAGE_TYPES.COMMAND_RESPONSE]);
 
 export type DaemonStopReason = "explicit" | "replacement" | "idle";
-export type DaemonShutdownMode = "ifIdle" | "explicit" | "signal" | "idle";
+export type DaemonShutdownMode = "ifIdle" | "explicit" | "idle";
 
 export type DaemonShutdownDecision =
   | { ok: true; instanceId: string; reason: DaemonStopReason }
