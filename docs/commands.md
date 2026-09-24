@@ -244,7 +244,8 @@ opens one tab. `bridge serve --no-auto-open-pairing` or `"pairingAutoOpen": fals
 turns this off. `auth open` opens the page on request at any time, including while no request is
 pending; it ignores the once-per-minute limit, and concurrent calls share one opener attempt.
 Success means the system opener accepted the address. It does not prove that a tab is visible.
-When the opener is missing or fails, the command reports `PAIRING_OPEN_FAILED` with a `reason`.
+When the opener is missing or fails, or the daemon cannot save the page token to the config file,
+the command reports `PAIRING_OPEN_FAILED` with a `reason`.
 
 The page address contains a secret token from the local config file. Neither command output nor
 logs include it. `auth rotate-client` discards the token, which cuts off any page that is still

@@ -180,7 +180,7 @@ export type PairingOperationOutcome =
   | { ok: false; error: { code: string; message: string; details: Record<string, unknown> } };
 
 export interface PairingPageBackend {
-  listenAuthority(): string;
+  port: number;
   token(): string | undefined;
   runOperation(
     operation: PairingOperation,
@@ -206,10 +206,7 @@ function sendOutcome(response: ServerResponse, outcome: PairingOperationOutcome)
 export function createPairingPage(backend: PairingPageBackend) {
   let attempts = { token: "", windowStartedAt: 0, count: 0 };
 
-  const allowedHosts = () => {
-    const port = new URL(`http://${backend.listenAuthority()}`).port;
-    return LOOPBACK_HOST_NAMES.map((name) => (port ? `${name}:${port}` : name));
-  };
+  const allowedHosts = LOOPBACK_HOST_NAMES.map((name) => `${name}:${backend.port}`);
 
   const withinAttemptLimit = (token: string) => {
     const now = Date.now();
@@ -230,7 +227,7 @@ export function createPairingPage(backend: PairingPageBackend) {
       response.setHeader("referrer-policy", "no-referrer");
       response.setHeader("x-content-type-options", "nosniff");
       response.setHeader("x-frame-options", "DENY");
-      if (!allowedHosts().includes(request.headers.host ?? "")) {
+      if (!allowedHosts.includes(request.headers.host ?? "")) {
         sendHttpError(response, { status: 400, code: ERROR_CODES.INVALID_MESSAGE, message: "Invalid Host" });
         return;
       }

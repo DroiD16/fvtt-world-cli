@@ -78,7 +78,9 @@ registry; the [command guide](commands.md#authorization-commands) covers operato
 Origin. `replaces` is `null`, or `{ pairingId, label, createdAt, lastSeenAt }` of the stored
 pairing that approving this request would re-pair. `lastPageOpen` is `null` until the daemon first
 tries to open the pairing page, then `{ at, trigger, opened }` with `trigger` `automatic` or
-`explicit`, plus `reason` and an optional `cause` when `opened` is false. `auth.approve` returns
+`explicit`, plus `reason` and an optional `cause` when `opened` is false. An opener that was still
+running when the daemon accepted it and later exits with an error turns that entry into
+`opened: false` with `reason: "opener_failed"`. `auth.approve` returns
 `{ pairing, replaced }`, where `replaced` tells whether an existing profile was re-paired.
 
 `auth.await` returns the earliest live pending request in the public `auth.pending` entry shape, without
@@ -99,7 +101,8 @@ omit a record that later crosses the cutoff.
 browser. It needs no bridge session. The daemon builds the page address itself, creating the page
 token on first use, and never returns the address or token. Success is `{ opened: true }` and means
 only that the system opener accepted the address. A failure is `PAIRING_OPEN_FAILED` with
-`details.reason`: `no_opener` when the daemon was started without one, `opener_unavailable` when
+`details.reason`: `no_opener` when the daemon was started without one, `config_error` when the
+daemon could not read the config file or save a new page token to it, `opener_unavailable` when
 the opener program could not start, or `opener_failed` when it exited with an error. `details.cause`
 carries the error code or exit status when known. Concurrent calls share one opener attempt; an
 explicit call is not subject to the automatic once-per-minute limit. The MCP `pairing_open` tool is a

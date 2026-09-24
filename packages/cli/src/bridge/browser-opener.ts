@@ -2,11 +2,18 @@ import { spawn as spawnProcess, type SpawnOptions } from "node:child_process";
 
 export const OPENER_ACCEPT_GRACE_MS = 1_500;
 
-export type BrowserOpenOutcome =
-  | { opened: true }
-  | { opened: false; reason: "no_opener" | "opener_unavailable" | "opener_failed"; cause?: string | number };
+export type BrowserOpenFailure = {
+  opened: false;
+  reason: "no_opener" | "config_error" | "opener_unavailable" | "opener_failed";
+  cause?: string | number;
+};
 
-export type BrowserOpener = (url: string) => Promise<BrowserOpenOutcome>;
+export type BrowserOpenOutcome = { opened: true } | BrowserOpenFailure;
+
+export type BrowserOpener = (
+  url: string,
+  onLateFailure: (outcome: BrowserOpenFailure) => void
+) => Promise<BrowserOpenOutcome>;
 
 function openerCommand(platform: NodeJS.Platform, url: string) {
   if (platform === "darwin") return { command: "open", args: [url], verbatim: false };
@@ -23,7 +30,7 @@ export function createSystemBrowserOpener({
   spawn?: (command: string, args: string[], options: SpawnOptions) => ReturnType<typeof spawnProcess>;
   acceptGraceMs?: number;
 } = {}): BrowserOpener {
-  return (url) =>
+  return (url, onLateFailure) =>
     new Promise((resolve) => {
       const { command, args, verbatim } = openerCommand(platform, url);
       const child = spawn(command, args, {
@@ -32,6 +39,10 @@ export function createSystemBrowserOpener({
         windowsHide: true,
         windowsVerbatimArguments: verbatim
       });
+      const exitOutcome = (code: number | null, signal: NodeJS.Signals | null): BrowserOpenOutcome =>
+        code === 0
+          ? { opened: true }
+          : { opened: false, reason: "opener_failed", cause: code ?? signal ?? "unknown" };
       const settle = (outcome: BrowserOpenOutcome) => {
         clearTimeout(grace);
         child.removeAllListeners();
@@ -39,16 +50,16 @@ export function createSystemBrowserOpener({
         child.unref();
         resolve(outcome);
       };
-      const grace = setTimeout(() => settle({ opened: true }), acceptGraceMs);
+      const grace = setTimeout(() => {
+        settle({ opened: true });
+        child.once("exit", (code, signal) => {
+          const outcome = exitOutcome(code, signal);
+          if (!outcome.opened) onLateFailure(outcome);
+        });
+      }, acceptGraceMs);
       child.once("error", (error: NodeJS.ErrnoException) =>
         settle({ opened: false, reason: "opener_unavailable", cause: error.code ?? "spawn_error" })
       );
-      child.once("exit", (code, signal) =>
-        settle(
-          code === 0
-            ? { opened: true }
-            : { opened: false, reason: "opener_failed", cause: code ?? signal ?? "unknown" }
-        )
-      );
+      child.once("exit", (code, signal) => settle(exitOutcome(code, signal)));
     });
 }

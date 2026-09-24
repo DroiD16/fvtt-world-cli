@@ -60,7 +60,7 @@ import {
   readApprovalSettlement,
   type ApprovalLinkOptions
 } from "./approval-link.js";
-import type { BrowserOpenOutcome, BrowserOpener } from "./browser-opener.js";
+import type { BrowserOpenFailure, BrowserOpenOutcome, BrowserOpener } from "./browser-opener.js";
 import {
   equalSecret,
   readBearerCredential,
@@ -347,7 +347,7 @@ export class BridgeDaemon {
   lastAutoOpenAt: number;
   pairingPageOpening: Promise<PairingPageOpen> | null;
   lastPairingPageOpen: PairingPageOpen | null;
-  readonly pairingPage: ReturnType<typeof createPairingPage>;
+  pairingPage: ReturnType<typeof createPairingPage> | null;
   private stoppedResolvers: Array<() => void>;
   private stopped: boolean;
 
@@ -424,11 +424,7 @@ export class BridgeDaemon {
     this.lastAutoOpenAt = -Infinity;
     this.pairingPageOpening = null;
     this.lastPairingPageOpen = null;
-    this.pairingPage = createPairingPage({
-      listenAuthority: () => this.listenAuthority,
-      token: () => this.config.pairingConsoleToken,
-      runOperation: (operation, params) => this.runDaemonOperation(operation, params)
-    });
+    this.pairingPage = null;
     this.stoppedResolvers = [];
     this.stopped = false;
   }
@@ -548,6 +544,11 @@ export class BridgeDaemon {
       this.listenAuthority = listenUrl.host;
       const runtimeHost = address.address.includes(":") ? `[${address.address}]` : address.address;
       this.daemonUrl = `ws://${runtimeHost}:${address.port}${pathname}`;
+      this.pairingPage = createPairingPage({
+        port: address.port,
+        token: () => this.config.pairingConsoleToken,
+        runOperation: (operation, params) => this.runDaemonOperation(operation, params)
+      });
     }
 
     this.config = PersistedCliConfigSchema.parse({
@@ -882,7 +883,7 @@ export class BridgeDaemon {
   }
 
   async handleHttpRequest(request: IncomingMessage, response: ServerResponse) {
-    if (request.url?.startsWith(PAIRING_PATH_PREFIX)) {
+    if (this.pairingPage && request.url?.startsWith(PAIRING_PATH_PREFIX)) {
       await this.pairingPage.handle(request, response);
       return;
     }
@@ -1241,7 +1242,12 @@ export class BridgeDaemon {
   pairingPageUrl() {
     if (!this.config.pairingConsoleToken) {
       this.config.pairingConsoleToken = randomBytes(32).toString("base64url");
-      this.persistConfig();
+      try {
+        this.persistConfig();
+      } catch (error) {
+        delete this.config.pairingConsoleToken;
+        throw error;
+      }
     }
     return `http://${new URL(this.daemonUrl).host}${PAIRING_PATH_PREFIX}${this.config.pairingConsoleToken}`;
   }
@@ -1253,20 +1259,37 @@ export class BridgeDaemon {
     return this.pairingPageOpening;
   }
 
+  async resolvePairingPageOpen(
+    onLateFailure: (outcome: BrowserOpenFailure) => void
+  ): Promise<BrowserOpenOutcome> {
+    if (!this.openBrowser) return { opened: false, reason: "no_opener" };
+    let url: string;
+    try {
+      url = this.pairingPageUrl();
+    } catch {
+      return { opened: false, reason: "config_error" };
+    }
+    try {
+      return await this.openBrowser(url, onLateFailure);
+    } catch {
+      return { opened: false, reason: "opener_failed" };
+    }
+  }
+
   async attemptPairingPageOpen(trigger: PairingPageOpenTrigger): Promise<PairingPageOpen> {
     const at = new Date().toISOString();
-    let outcome: BrowserOpenOutcome;
-    if (!this.openBrowser) outcome = { opened: false, reason: "no_opener" };
-    else {
-      try {
-        outcome = await this.openBrowser(this.pairingPageUrl());
-      } catch {
-        outcome = { opened: false, reason: "opener_failed" };
-      }
-    }
-    this.lastPairingPageOpen = { at, trigger, ...outcome };
-    if (!outcome.opened) this.logger.warn({ trigger, ...outcome }, "The pairing page could not be opened");
-    return this.lastPairingPageOpen;
+    const record = (outcome: BrowserOpenOutcome): PairingPageOpen => {
+      if (!outcome.opened) this.logger.warn({ trigger, ...outcome }, "The pairing page could not be opened");
+      return { at, trigger, ...outcome };
+    };
+    let attempt: PairingPageOpen | undefined;
+    attempt = record(
+      await this.resolvePairingPageOpen((late) => {
+        if (attempt && this.lastPairingPageOpen === attempt) this.lastPairingPageOpen = record(late);
+      })
+    );
+    this.lastPairingPageOpen = attempt;
+    return attempt;
   }
 
   autoOpenPairingPage() {

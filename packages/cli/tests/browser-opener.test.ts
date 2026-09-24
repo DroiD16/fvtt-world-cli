@@ -29,7 +29,7 @@ describe("system browser opener", () => {
       const { spawn, calls } = fakeSpawn((child) => child.emit("exit", 0, null));
       const open = createSystemBrowserOpener({ platform, spawn });
 
-      expect(await open(URL_UNDER_TEST)).toEqual({ opened: true });
+      expect(await open(URL_UNDER_TEST, () => {})).toEqual({ opened: true });
       expect(calls).toEqual([
         {
           command,
@@ -52,7 +52,7 @@ describe("system browser opener", () => {
       ).spawn
     });
 
-    const outcomes = [await exited(URL_UNDER_TEST), await missing(URL_UNDER_TEST)];
+    const outcomes = [await exited(URL_UNDER_TEST, () => {}), await missing(URL_UNDER_TEST, () => {})];
     expect(outcomes).toEqual([
       { opened: false, reason: "opener_failed", cause: 3 },
       { opened: false, reason: "opener_unavailable", cause: "ENOENT" }
@@ -60,13 +60,24 @@ describe("system browser opener", () => {
     expect(JSON.stringify(outcomes)).not.toContain("secret-token");
   });
 
-  it("accepts an opener that keeps running the browser past the grace period", async () => {
+  it("accepts an opener still running after the grace period and reports its later failure", async () => {
+    const children: EventEmitter[] = [];
     const open = createSystemBrowserOpener({
       platform: "linux",
       acceptGraceMs: 10,
-      spawn: fakeSpawn(() => {}).spawn
+      spawn: fakeSpawn((child) => children.push(child)).spawn
     });
+    const onLateFailure = vi.fn();
 
-    expect(await open(URL_UNDER_TEST)).toEqual({ opened: true });
+    expect(await open(URL_UNDER_TEST, onLateFailure)).toEqual({ opened: true });
+    expect(await open(URL_UNDER_TEST, onLateFailure)).toEqual({ opened: true });
+    children[0].emit("exit", 0, null);
+    expect(onLateFailure).not.toHaveBeenCalled();
+    children[1].emit("exit", 3, null);
+    expect(onLateFailure).toHaveBeenCalledExactlyOnceWith({
+      opened: false,
+      reason: "opener_failed",
+      cause: 3
+    });
   });
 });

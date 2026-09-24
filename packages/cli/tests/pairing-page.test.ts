@@ -546,6 +546,52 @@ describe("pairing page opening", () => {
     });
   });
 
+  it("records an opener failure that arrives after the open was accepted, for the latest attempt only", async () => {
+    const lateFailures: Array<(outcome: { opened: false; reason: "opener_failed"; cause: number }) => void> =
+      [];
+    const daemon = await startDaemon({
+      openBrowser: async (_url, onLateFailure) => {
+        lateFailures.push(onLateFailure);
+        return { opened: true };
+      }
+    });
+    const socket = await cli(daemon);
+    expect(await control(socket, "auth.open")).toMatchObject({ ok: true });
+    expect(await control(socket, "auth.open")).toMatchObject({ ok: true });
+
+    lateFailures[0]({ opened: false, reason: "opener_failed", cause: 3 });
+    expect((await control(socket, "auth.pending")).result.lastPageOpen).toMatchObject({ opened: true });
+    lateFailures[1]({ opened: false, reason: "opener_failed", cause: 3 });
+    expect((await control(socket, "auth.pending")).result.lastPageOpen).toMatchObject({
+      trigger: "explicit",
+      opened: false,
+      reason: "opener_failed",
+      cause: 3
+    });
+  });
+
+  it("reports a config failure apart from the opener and never opens an unsaved token", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "fvtt-world-cli-pairing-"));
+    directories.push(directory);
+    const store = createCliConfigStore(join(directory, "config.json"));
+    store.writeConfig(createEmptyConfig());
+    const { opener } = recordingOpener();
+    const daemon = await startDaemon({ configStore: store, openBrowser: opener });
+    const socket = await cli(daemon);
+    const onDisk = JSON.parse(readFileSync(store.getConfigPath(), "utf8"));
+    writeFileSync(store.getConfigPath(), JSON.stringify({ ...onDisk, pairingAutoOpen: "no" }));
+
+    for (const attempt of [1, 2]) {
+      const failure = await control(socket, "auth.open");
+      expect(failure.error, `attempt ${attempt}`).toMatchObject({
+        code: ERROR_CODES.PAIRING_OPEN_FAILED,
+        details: { reason: "config_error" }
+      });
+    }
+    expect(opener).not.toHaveBeenCalled();
+    expect(daemon.config.pairingConsoleToken).toBeUndefined();
+  });
+
   it("refuses auth.open params and a foreign release through the ordinary control checks", async () => {
     const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
     const socket = await cli(daemon);
