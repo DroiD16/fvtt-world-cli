@@ -74,7 +74,7 @@ const failure = (action, error) => {
   if (error.code === "RATE_LIMITED") return "Too many decisions in a short time. Wait a minute, then try again.";
   if (error.code === "PAIRING_EXPIRED") return "This request expired and was not approved. Click Pair in Foundry to send a new one.";
   if (error.code === "PAIRING_NOT_FOUND")
-    return "This request is no longer waiting: it expired, Foundry closed it, or the same browser sent a newer one. Nothing was " + (action === "approve" ? "approved." : "denied.");
+    return "This request is no longer pending. It may already have been handled in another tab, expired, been closed by Foundry, or been replaced by a newer request from the same browser. Foundry shows whether it is paired.";
   return (action === "approve" ? "Approval failed: " : "Denial failed: ") + error.message + " (" + error.code + ")";
 };
 const decide = async (action, request) => {

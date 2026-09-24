@@ -567,6 +567,23 @@ describe("pairing page routes", () => {
     expect(new Set(versions)).toEqual(new Set([PROTOCOL_VERSION]));
   });
 
+  it("does not guess the outcome when another tab already handled the request", async () => {
+    const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const script = /<script>([\s\S]*)<\/script>/.exec((await page(daemon, `/pair/${token}`)).text)![1];
+    const pageRun = runPageScript(script, (path) => {
+      if (path.endsWith("/api/pending")) return { status: 200, body: { pending: [pendingEntry()] } };
+      return { status: 409, body: { error: { code: "PAIRING_NOT_FOUND", message: "gone", details: {} } } };
+    });
+
+    await vi.waitFor(() => expect(pageRun.list.children).toHaveLength(1));
+    pageRun.buttons()[0].click();
+    await vi.waitFor(() => expect(pageRun.status.textContent).toContain("no longer pending"));
+    expect(pageRun.status.textContent).toContain("another tab");
+    expect(pageRun.status.textContent).not.toMatch(/nothing was|not approved/i);
+    expect(pageRun.status.className).toBe("error");
+  });
+
   it("clears the waiting status once a poll after a failed one succeeds", async () => {
     const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
     const token = await openedToken(daemon);
