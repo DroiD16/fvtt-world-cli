@@ -78,10 +78,11 @@ registry; the [command guide](commands.md#authorization-commands) covers operato
 Origin. `replaces` is `null`, or `{ pairingId, label, createdAt, lastSeenAt }` of the stored
 pairing that approving this request would re-pair. `lastPageOpen` is `null` until the daemon first
 tries to open the pairing page, then `{ at, trigger, opened }` with `trigger` `automatic` or
-`explicit`, plus `reason` and an optional `cause` when `opened` is false. An opener that was still
-running when the daemon accepted it and exits with a non-zero status within the next 15 seconds
-turns that entry into `opened: false` with `reason: "opener_failed"`. An exit by signal or after
-those 15 seconds leaves the entry unchanged, because a generic opener may run the browser itself. `auth.approve` returns
+`explicit`, plus `reason` and an optional `cause` when `opened` is false. The daemon accepts an opener
+that is still running after a short grace period. If that opener exits with a non-zero status within
+the next 15 seconds, the entry becomes `opened: false` with `reason: "opener_failed"`. An exit by
+signal or after those 15 seconds leaves the entry as it was. A generic opener may run the browser in
+the foreground, so a later exit says nothing about the page. `auth.approve` returns
 `{ pairing, replaced }`, where `replaced` tells whether an existing profile was re-paired.
 
 `auth.await` returns the earliest live pending request in the public `auth.pending` entry shape, without
