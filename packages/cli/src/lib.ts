@@ -59,8 +59,7 @@ export {
   ensureDaemon,
   type DaemonRecoveryContext,
   type EnsureDaemonOptions,
-  type EnsureDaemonResult,
-  type LifecycleLogger
+  type EnsureDaemonResult
 } from "./lifecycle/ensure.js";
 export {
   DAEMON_HTTP_TIMEOUT_MS,

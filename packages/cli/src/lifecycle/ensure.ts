@@ -10,14 +10,7 @@ import {
 } from "../config.js";
 import { DaemonTransportError, throwIfAborted } from "../transport-util.js";
 import { abortableSleep, createDeadline, type Deadline } from "./deadline.js";
-import {
-  DAEMON_HTTP_TIMEOUT_MS,
-  boundedControl,
-  readDaemonInfo,
-  requestDaemonShutdown,
-  type DaemonControlOptions,
-  type DaemonInfo
-} from "./http-client.js";
+import { boundedControl, readDaemonInfo, requestDaemonShutdown, type DaemonInfo } from "./http-client.js";
 import { acquireDaemonLock } from "./lock.js";
 import { DAEMON_PROBE_TIMEOUT_MS, probeDaemon, type DaemonProbe } from "./probe.js";
 import { readDaemonShutdownFact, type DaemonShutdownFactReading } from "./shutdown-fact.js";
@@ -28,11 +21,6 @@ export const DAEMON_START_TIMEOUT_MS = 10_000;
 export const DAEMON_LOG_RELATIVE_PATH = join("logs", "daemon.log");
 const START_POLL_MS = 100;
 
-export interface LifecycleLogger {
-  info(payload: Record<string, unknown>, message: string): void;
-  warn(payload: Record<string, unknown>, message: string): void;
-}
-
 export interface DaemonRecoveryContext {
   lastKnownInstanceId: string;
 }
@@ -41,13 +29,10 @@ export interface EnsureDaemonOptions {
   configStore: CliConfigStore;
   spawn: DaemonSpawner;
   env?: NodeJS.ProcessEnv;
-  logger?: LifecycleLogger;
   recovery?: DaemonRecoveryContext;
   lockWaitMs?: number;
   startTimeoutMs?: number;
   stopTimeoutMs?: number;
-  probeTimeoutMs?: number;
-  httpTimeoutMs?: number;
   pollMs?: number;
   signal?: AbortSignal;
 }
@@ -55,13 +40,9 @@ export interface EnsureDaemonOptions {
 export interface EnsureDaemonResult {
   daemonUrl: string;
   deviceCredential: string;
-  configPath: string;
-  stateDir: string;
   spawned: boolean;
   replaced: { instanceId: string; productVersion: string; protocolVersion: string } | null;
 }
-
-const silentLogger: LifecycleLogger = { info() {}, warn() {} };
 
 function readOrCreateConfig(configStore: CliConfigStore): PersistedCliConfigV3 {
   const existing = configStore.readConfig();
@@ -137,13 +118,10 @@ export async function ensureDaemon({
   configStore,
   spawn,
   env = process.env,
-  logger = silentLogger,
   recovery,
   lockWaitMs,
   startTimeoutMs = DAEMON_START_TIMEOUT_MS,
   stopTimeoutMs = DAEMON_STOP_TIMEOUT_MS,
-  probeTimeoutMs = DAEMON_PROBE_TIMEOUT_MS,
-  httpTimeoutMs = DAEMON_HTTP_TIMEOUT_MS,
   pollMs = START_POLL_MS,
   signal
 }: EnsureDaemonOptions): Promise<EnsureDaemonResult> {
@@ -158,13 +136,13 @@ export async function ensureDaemon({
   try {
     const config = readOrCreateConfig(configStore);
     const { daemonUrl, deviceCredential } = resolveRemoteCommandConfig({ env, persistedConfig: config });
-    const control = { daemonUrl, deviceCredential, timeoutMs: httpTimeoutMs };
-    const base = { daemonUrl, deviceCredential, configPath, stateDir };
+    const control = { daemonUrl, deviceCredential };
+    const base = { daemonUrl, deviceCredential };
     const probe = (deadline?: Deadline) =>
       probeDaemon({
         daemonUrl,
         deviceCredential,
-        timeoutMs: deadline ? deadline.clamp(probeTimeoutMs) : probeTimeoutMs
+        timeoutMs: deadline ? deadline.clamp(DAEMON_PROBE_TIMEOUT_MS) : DAEMON_PROBE_TIMEOUT_MS
       });
 
     let current = await probe();
@@ -257,10 +235,6 @@ export async function ensureDaemon({
           });
         }
       }
-      logger.info(
-        { instanceId: info.instanceId, productVersion: info.productVersion },
-        "Replacing an idle managed daemon of another release"
-      );
       const left = await waitForDaemonToLeave({
         ...control,
         instanceId: info.instanceId,

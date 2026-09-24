@@ -708,7 +708,7 @@ describe("ensureDaemon", () => {
       spawn: inProcessSpawner(started),
       pollMs: 20
     });
-    expect(result).toMatchObject({ spawned: true, replaced: null, configPath, stateDir: dir });
+    expect(result).toMatchObject({ spawned: true, replaced: null });
     expect(started).toHaveLength(1);
     expect(JSON.parse(readFileSync(configPath, "utf8")).deviceCredential).toBe(result.deviceCredential);
     expect(existsSync(daemonLockPath(dir))).toBe(false);
