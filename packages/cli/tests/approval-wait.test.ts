@@ -785,6 +785,25 @@ describe("approval wait core", () => {
     expect(harness.calls[0].timeoutMs).toBe(APPROVAL_AWAIT_CLIENT_TIMEOUT_FLOOR_MS);
   });
 
+  it("checks once without parking and reports a still-open decision without retrying", async () => {
+    for (const step of [awaitPending(), transportEnvelope(ERROR_CODES.BRIDGE_DISCONNECTED)]) {
+      const harness = createHarness([step]);
+      const wait = createApprovalWait({ pendingResponse: pendingEnvelope(), ...harness.options });
+
+      const result = await wait!.poll({ deadlineAt: 5_000, once: true });
+
+      expect(result).toMatchObject({ kind: "pending", reason: "once" });
+      expect(harness.calls).toHaveLength(1);
+      expect(harness.calls[0].params).toEqual({ approvalId: APPROVAL_ID, waitMs: 0 });
+      expect(harness.calls[0].timeoutMs).toBe(5_000);
+      expect(harness.sleeps).toEqual([]);
+    }
+
+    const settled = createHarness([awaitResolved("denied")]);
+    const wait = createApprovalWait({ pendingResponse: pendingEnvelope(), ...settled.options });
+    expect((await wait!.poll({ deadlineAt: 5_000, once: true })).kind).toBe("settled");
+  });
+
   it("returns pending without polling once the deadline has already passed", async () => {
     const harness = createHarness([]);
     harness.advanceTo(5_000);

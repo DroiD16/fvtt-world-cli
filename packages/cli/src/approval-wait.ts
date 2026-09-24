@@ -55,11 +55,12 @@ export interface ApprovalWaitCoreOptions {
 export interface ApprovalPollOptions {
   deadlineAt?: number;
   signal?: AbortSignal;
+  once?: boolean;
 }
 
 export type ApprovalPollResult =
   | { kind: "settled"; envelope: CommandResponseEnvelope }
-  | { kind: "pending"; pending: PendingApproval; reason: "deadline" | "aborted" };
+  | { kind: "pending"; pending: PendingApproval; reason: "deadline" | "aborted" | "once" };
 
 export interface ApprovalWait {
   pending: PendingApproval;
@@ -285,7 +286,8 @@ export function createApprovalWait({
 
   async function poll({
     deadlineAt = Infinity,
-    signal
+    signal,
+    once = false
   }: ApprovalPollOptions = {}): Promise<ApprovalPollResult> {
     let pollAbort: AbortController | null = null;
     let unlink = () => {};
@@ -350,10 +352,12 @@ export function createApprovalWait({
         pollAbort = new AbortController();
         unlink = linkAbort(signal, pollAbort);
         const remainingMs = remaining();
-        const waitMs = Math.min(
-          APPROVAL_AWAIT_PARK_CAP_MS,
-          Math.max(0, Math.floor(remainingMs) - AWAIT_FLOOR_MARGIN_MS)
-        );
+        const waitMs = once
+          ? 0
+          : Math.min(
+              APPROVAL_AWAIT_PARK_CAP_MS,
+              Math.max(0, Math.floor(remainingMs) - AWAIT_FLOOR_MARGIN_MS)
+            );
         const requestTimeoutMs = Number.isFinite(remainingMs)
           ? Math.min(pollTimeoutMs, Math.max(1, Math.ceil(remainingMs)))
           : pollTimeoutMs;
@@ -363,6 +367,9 @@ export function createApprovalWait({
 
         if (step.kind === "settled") {
           return { kind: "settled", envelope: step.envelope };
+        }
+        if (once) {
+          return { kind: "pending", pending, reason: "once" };
         }
 
         if (step.kind === "pending") {
