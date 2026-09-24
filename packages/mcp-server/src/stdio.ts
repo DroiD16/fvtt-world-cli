@@ -3,7 +3,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
   createCliConfigStore,
   createDetachedDaemonSpawner,
-  runBridgeDaemon,
+  runManagedDaemon,
   type CliConfigStore
 } from "fvtt-world-cli/lib";
 import { createMcpServer } from "./server.js";
@@ -97,7 +97,7 @@ export function parseStdioArgs(argv: string[]): StdioOptions & { daemon?: boolea
 async function main() {
   const options = parseStdioArgs(process.argv.slice(2));
   if (!options.daemon) return startStdio(options);
-  await runBridgeDaemon({
+  await runManagedDaemon({
     configStore: createCliConfigStore(),
     env: process.env,
     stderr: process.stderr,

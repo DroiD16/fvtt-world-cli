@@ -15,7 +15,7 @@ export interface BridgeDaemonListening {
   idleGraceMs: number | null;
 }
 
-export interface RunBridgeDaemonOptions {
+export interface RunManagedDaemonOptions {
   configStore: CliConfigStore;
   env: NodeJS.ProcessEnv;
   stderr: { write(chunk: string): void };
@@ -28,7 +28,7 @@ export interface RunBridgeDaemonOptions {
   onListening?: (listening: BridgeDaemonListening) => void;
 }
 
-function untilStopped(daemon: BridgeDaemon, stderr: RunBridgeDaemonOptions["stderr"]) {
+function untilStopped(daemon: BridgeDaemon, stderr: RunManagedDaemonOptions["stderr"]) {
   return new Promise<void>((resolve, reject) => {
     const detach = () => {
       process.off("SIGINT", onSignal);
@@ -63,7 +63,7 @@ function untilStopped(daemon: BridgeDaemon, stderr: RunBridgeDaemonOptions["stde
   });
 }
 
-export async function runBridgeDaemon({
+export async function runManagedDaemon({
   configStore,
   env,
   stderr,
@@ -74,7 +74,7 @@ export async function runBridgeDaemon({
   uploadLimitBytes: flagUploadLimitBytes,
   createDaemon = createBridgeDaemon,
   onListening
-}: RunBridgeDaemonOptions) {
+}: RunManagedDaemonOptions) {
   const persistedConfig = readOrCreateConfig(configStore);
   const resolved = resolveBridgeServeConfig({ flagDaemonUrl: daemonUrl, env, persistedConfig });
   const uploadLimitBytes = resolveEffectiveUploadLimitBytes({ flagUploadLimitBytes, persistedConfig });

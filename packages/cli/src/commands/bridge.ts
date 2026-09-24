@@ -2,7 +2,7 @@ import { PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 import { Command, InvalidArgumentError, Option } from "commander";
 
 import type { RegistrationContext } from "./shared.js";
-import { runBridgeDaemon } from "../bridge/serve.js";
+import { runManagedDaemon } from "../bridge/serve.js";
 import { getCommandConfig } from "../config-io.js";
 import { parseUploadLimitBytes } from "../config.js";
 import { createDaemonControlRunner } from "../daemon-control.js";
@@ -112,7 +112,7 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
         throw new InvalidArgumentError("--idle-minutes applies only together with --managed");
       }
       const managed = Boolean(options.managed);
-      await runBridgeDaemon({
+      await runManagedDaemon({
         configStore: dependencies.configStore,
         env: dependencies.env,
         stderr: dependencies.stderr,
