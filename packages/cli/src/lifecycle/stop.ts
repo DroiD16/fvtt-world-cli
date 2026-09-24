@@ -1,9 +1,10 @@
 import { ERROR_CODES } from "@fvtt-world-cli/protocol";
 
-import { DaemonTransportError } from "../transport-util.js";
+import { DaemonTransportError, throwIfAborted } from "../transport-util.js";
 import { abortableSleep, createDeadline, type Deadline } from "./deadline.js";
 import {
   DAEMON_HTTP_TIMEOUT_MS,
+  boundedControl,
   readDaemonInfo,
   requestDaemonShutdown,
   type DaemonControlOptions,
@@ -18,8 +19,6 @@ export interface StopDaemonOptions extends DaemonControlOptions {
   stopTimeoutMs?: number;
   pollMs?: number;
   signal?: AbortSignal;
-  now?: () => number;
-  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
 export interface StopDaemonResult {
@@ -53,16 +52,6 @@ function isInconclusiveInspection(error: unknown) {
   );
 }
 
-function abortedError(what: string) {
-  return new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, `Stopped ${what} on request`, {
-    reason: "closed"
-  });
-}
-
-function boundedControl(control: DaemonControlOptions, deadline: Deadline): DaemonControlOptions {
-  return { ...control, timeoutMs: deadline.clamp(control.timeoutMs ?? DAEMON_HTTP_TIMEOUT_MS) };
-}
-
 // Only a refused connection proves that the address is free; every other failure keeps the wait going.
 export async function waitForDaemonToLeave({
   daemonUrl,
@@ -71,21 +60,19 @@ export async function waitForDaemonToLeave({
   deadline,
   pollMs = STOP_POLL_MS,
   timeoutMs,
-  signal,
-  sleep = abortableSleep
+  signal
 }: DaemonControlOptions & {
   instanceId: string;
   deadline: Deadline;
   pollMs?: number;
   signal?: AbortSignal;
-  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }): Promise<DaemonLeaveOutcome> {
   const requestTimeoutMs = timeoutMs ?? DAEMON_HTTP_TIMEOUT_MS;
   const control = { daemonUrl, deviceCredential };
   let lastInfo: DaemonInfo | null = null;
   let lastFailure: DaemonTransportError | null = null;
   for (;;) {
-    if (signal?.aborted) throw abortedError("waiting for the daemon to leave");
+    throwIfAborted(signal, "waiting for the daemon to leave");
     const budgetMs = deadline.clamp(requestTimeoutMs);
     try {
       const info = await readDaemonInfo({ ...control, timeoutMs: budgetMs });
@@ -120,7 +107,7 @@ export async function waitForDaemonToLeave({
         }
       );
     }
-    await sleep(deadline.clamp(pollMs), signal);
+    await abortableSleep(deadline.clamp(pollMs), signal);
   }
 }
 
@@ -131,19 +118,17 @@ export async function stopDaemon({
   timeoutMs,
   stopTimeoutMs = DAEMON_STOP_TIMEOUT_MS,
   pollMs = STOP_POLL_MS,
-  signal,
-  now = () => Date.now(),
-  sleep = abortableSleep
+  signal
 }: StopDaemonOptions): Promise<StopDaemonResult> {
   const control = { daemonUrl, deviceCredential, ...(timeoutMs ? { timeoutMs } : {}) };
-  const startedAt = now();
-  const deadline = createDeadline(stopTimeoutMs, { now });
+  const startedAt = Date.now();
+  const deadline = createDeadline(stopTimeoutMs);
   const info = await readDaemonInfo(boundedControl(control, deadline));
 
   let reason: StopDaemonResult["reason"] =
     info.stopReason ?? (mode === "ifIdle" ? "replacement" : "explicit");
   if (info.state !== "stopping") {
-    if (signal?.aborted) throw abortedError("the daemon stop");
+    throwIfAborted(signal, "the daemon stop");
     try {
       await requestDaemonShutdown({
         ...boundedControl(control, deadline),
@@ -184,8 +169,7 @@ export async function stopDaemon({
     instanceId: info.instanceId,
     deadline,
     pollMs,
-    signal,
-    sleep
+    signal
   });
   if (!left.portReleased) {
     throw new DaemonTransportError(
@@ -200,6 +184,6 @@ export async function stopDaemon({
     reason,
     pid: info.pid,
     managed: info.managed,
-    waitedMs: Math.max(0, now() - startedAt)
+    waitedMs: Math.max(0, Date.now() - startedAt)
   };
 }

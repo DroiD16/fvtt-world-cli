@@ -26,14 +26,9 @@ import { registerSystem } from "./commands/system.js";
 import { registerTable } from "./commands/table.js";
 import { registerUser } from "./commands/user.js";
 import { registerWorld } from "./commands/world.js";
-import {
-  type CliDependencies,
-  applyExitOverride,
-  applyOutputRouting,
-  resolveCliVersion,
-  resolveDependencies
-} from "./deps.js";
+import { type CliDependencies, applyExitOverride, applyOutputRouting, resolveDependencies } from "./deps.js";
 import { parsePositiveInt } from "./parse.js";
+import { resolveCliVersion } from "./version.js";
 
 export function createProgram(partialDependencies: Partial<CliDependencies> = {}) {
   const dependencies = resolveDependencies(partialDependencies);

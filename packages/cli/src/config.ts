@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 
 import {
   CLIENT_ID_MAX_LENGTH,
@@ -16,8 +16,19 @@ import {
 } from "@fvtt-world-cli/protocol";
 import { z } from "zod";
 
-const CONFIG_DIRECTORY_MODE = 0o700;
-const CONFIG_FILE_MODE = 0o600;
+export const STATE_DIRECTORY_MODE = 0o700;
+const STATE_FILE_MODE = 0o600;
+
+export function writeFileAtomically(path: string, text: string) {
+  const directory = dirname(path);
+  const temporaryPath = join(
+    directory,
+    `.${basename(path, extname(path))}-${process.pid}-${randomUUID()}.tmp`
+  );
+  writeFileSync(temporaryPath, text, { encoding: "utf8", mode: STATE_FILE_MODE });
+  chmodSync(temporaryPath, STATE_FILE_MODE);
+  renameSync(temporaryPath, path);
+}
 
 export const CONFIG_VERSION = 3;
 
@@ -249,19 +260,21 @@ export function createCliConfigStore(configPath = getDefaultCliConfigPath()): Cl
 
       mkdirSync(configDirectory, {
         recursive: true,
-        mode: CONFIG_DIRECTORY_MODE
+        mode: STATE_DIRECTORY_MODE
       });
-      chmodSync(configDirectory, CONFIG_DIRECTORY_MODE);
-      const temporaryPath = join(configDirectory, `.config-${process.pid}-${randomUUID()}.tmp`);
-      writeFileSync(temporaryPath, `${JSON.stringify(validatedConfig, null, 2)}\n`, {
-        encoding: "utf8",
-        mode: CONFIG_FILE_MODE
-      });
-      chmodSync(temporaryPath, CONFIG_FILE_MODE);
-      renameSync(temporaryPath, configPath);
-      chmodSync(configPath, CONFIG_FILE_MODE);
+      chmodSync(configDirectory, STATE_DIRECTORY_MODE);
+      writeFileAtomically(configPath, `${JSON.stringify(validatedConfig, null, 2)}\n`);
+      chmodSync(configPath, STATE_FILE_MODE);
     }
   };
+}
+
+export function readOrCreateConfig(configStore: CliConfigStore): PersistedCliConfig {
+  const existing = configStore.readConfig();
+  if (existing) return existing;
+  const created = createEmptyConfig();
+  configStore.writeConfig(created);
+  return created;
 }
 
 export function mergePersistedCliConfig(

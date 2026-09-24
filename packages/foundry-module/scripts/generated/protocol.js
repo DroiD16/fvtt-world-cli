@@ -5623,10 +5623,6 @@ function getCommandMetadata(name) {
     discoverable: definition.discovery !== false
   };
 }
-var READ_ONLY_COMMANDS = deepFreeze(COMMAND_NAMES.filter((name) => isReadOnlyCommand(name)));
-var SIDE_EFFECT_COMMANDS = deepFreeze(
-  COMMAND_NAMES.filter((name) => COMMAND_DEFINITIONS[name].sideEffect === true)
-);
 
 // packages/protocol/src/validation.js
 function isPlainObject(value) {
@@ -6722,7 +6718,6 @@ export {
   PROTOCOL_COMPONENTS,
   PROTOCOL_HANDSHAKES,
   PROTOCOL_VERSION,
-  READ_ONLY_COMMANDS,
   RECONNECT_BASE_DELAY_MS,
   RECONNECT_MAX_DELAY_MS,
   REQUEST_SCHEMA,
@@ -6758,7 +6753,6 @@ export {
   SETTING_VALUE_MAX_BYTES,
   SETTING_VALUE_MAX_DEPTH,
   SETTING_VALUE_MAX_NODES,
-  SIDE_EFFECT_COMMANDS,
   TABLE_DRAW_MAX_COUNT,
   TABLE_MUTATION_OUTCOMES,
   TABLE_ROLL_MODES,

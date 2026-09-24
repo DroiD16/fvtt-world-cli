@@ -117,3 +117,32 @@ describe("bridge status and bridge stop commands", () => {
     expect(existsSync(join(daemon.stateDir as string, "daemon-shutdown.json"))).toBe(true);
   });
 });
+
+describe("daemon control verbs", () => {
+  it("renders a refused control operation and exits with its failure code in both output modes", async () => {
+    const { daemon, config } = await startDaemon();
+    const configStore = createInMemoryConfigStore({
+      ...createEmptyConfig(),
+      daemonUrl: daemon.daemonUrl,
+      deviceCredential: config.deviceCredential
+    });
+
+    const json = await runCommandWithBaseArgs(
+      ["node", "fvtt-world-cli", "auth", "deny", "ABCDEFGH", "--json"],
+      undefined,
+      { configStore }
+    );
+    expect((json.error as CommanderError).exitCode).toBe(1);
+    expect(JSON.parse(json.stdout)).toMatchObject({ ok: false, error: { code: expect.any(String) } });
+
+    const text = await runCommandWithBaseArgs(
+      ["node", "fvtt-world-cli", "auth", "deny", "ABCDEFGH"],
+      undefined,
+      {
+        configStore
+      }
+    );
+    expect((text.error as CommanderError).exitCode).toBe(1);
+    expect(text.stderr).toContain(JSON.parse(json.stdout).error.code);
+  });
+});

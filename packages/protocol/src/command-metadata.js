@@ -1,4 +1,4 @@
-import { COMMAND_DEFINITIONS, COMMAND_NAMES, getCommandDefinition } from "./commands.js";
+import { COMMAND_NAMES, getCommandDefinition } from "./commands.js";
 import { deepFreeze } from "./schemas/shared.js";
 
 /** @param {string} name */
@@ -50,9 +50,3 @@ export function getCommandMetadata(name) {
     discoverable: definition.discovery !== false
   };
 }
-
-export const READ_ONLY_COMMANDS = deepFreeze(COMMAND_NAMES.filter((name) => isReadOnlyCommand(name)));
-
-export const SIDE_EFFECT_COMMANDS = deepFreeze(
-  COMMAND_NAMES.filter((name) => COMMAND_DEFINITIONS[name].sideEffect === true)
-);

@@ -120,7 +120,7 @@ async function main() {
   });
   await daemon.start();
   const stop = () => {
-    const decision = daemon.requestShutdown({ mode: "signal" });
+    const decision = daemon.requestShutdown({ mode: "explicit" });
     if (!decision.ok) process.stderr.write(`${decision.code}: ${decision.message}\n`);
   };
   process.on("SIGINT", stop);

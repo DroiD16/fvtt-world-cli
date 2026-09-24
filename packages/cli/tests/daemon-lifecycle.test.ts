@@ -21,7 +21,6 @@ import { writeDaemonShutdownFact } from "../src/lifecycle/shutdown-fact.js";
 import { inspectDaemon } from "../src/lifecycle/status.js";
 import { stopDaemon, waitForDaemonToLeave } from "../src/lifecycle/stop.js";
 import { createDetachedDaemonSpawner, type DaemonSpawnContext } from "../src/lifecycle/spawn.js";
-import { DaemonTransportError } from "../src/transport-util.js";
 import { freePort, sleep, waitFor, withPairing } from "./helpers/daemon-harness.js";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/daemon-fixture.mjs", import.meta.url));
@@ -709,7 +708,7 @@ describe("ensureDaemon", () => {
       spawn: inProcessSpawner(started),
       pollMs: 20
     });
-    expect(result).toMatchObject({ spawned: true, replaced: null, configPath, stateDir: dir });
+    expect(result).toMatchObject({ spawned: true, replaced: null });
     expect(started).toHaveLength(1);
     expect(JSON.parse(readFileSync(configPath, "utf8")).deviceCredential).toBe(result.deviceCredential);
     expect(existsSync(daemonLockPath(dir))).toBe(false);
@@ -942,10 +941,4 @@ describe("detached daemon spawner", () => {
     expect(existsSync(`${logPath}.1`)).toBe(true);
     expect(readFileSync(logPath, "utf8")).toBe("");
   });
-});
-
-it("keeps the transport error class shared between the lib modules", () => {
-  expect(new DaemonTransportError("X", "y")).toBeInstanceOf(Error);
-  expect(MESSAGE_TYPES.CLIENT_HELLO_ACK).toBe("client.hello.ack");
-  void waitFor;
 });

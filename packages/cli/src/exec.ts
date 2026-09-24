@@ -8,13 +8,8 @@ import { awaitApprovalOutcome } from "./approval-wait.js";
 import { connectDaemonClient, type PersistentDaemonClient } from "./client/send-command.js";
 import { clientMaxPayloadOption, getCommandConfig } from "./config-io.js";
 import { type CliDependencies, write } from "./deps.js";
-import {
-  ExecConnectError,
-  exitCodeForErrorCode,
-  localErrorEnvelope,
-  renderProtocolError,
-  toTransportErrorEnvelope
-} from "./errors.js";
+import { localErrorEnvelope, toTransportErrorEnvelope } from "./envelopes.js";
+import { ExecConnectError, exitCodeForErrorCode, renderProtocolError } from "./errors.js";
 import { humanizeCommandResult } from "./render/registry.js";
 
 function isApprovalPending(response: CommandResponseEnvelope) {

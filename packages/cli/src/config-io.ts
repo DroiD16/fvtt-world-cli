@@ -8,7 +8,7 @@ import { Command } from "commander";
 
 import {
   type CliConfigStore,
-  createEmptyConfig,
+  readOrCreateConfig,
   resolveBridgeServeConfig,
   resolveEffectiveUploadLimitBytes,
   resolveRemoteCommandConfig
@@ -16,11 +16,7 @@ import {
 import type { CliDependencies } from "./deps.js";
 
 export function getStoredConfig(dependencies: CliDependencies) {
-  const existing = dependencies.configStore.readConfig();
-  if (existing) return existing;
-  const created = createEmptyConfig();
-  dependencies.configStore.writeConfig(created);
-  return created;
+  return readOrCreateConfig(dependencies.configStore);
 }
 
 export function getEffectiveUploadLimitBytes(dependencies: CliDependencies): number {

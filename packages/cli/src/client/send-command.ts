@@ -8,22 +8,20 @@ import {
   PROTOCOL_VERSION,
   createProtocolError,
   createClientHello,
-  parseBridgeMessage,
   validateCommandRequest,
-  validateDaemonRequest,
-  validateTransportMessage
+  validateDaemonRequest
 } from "@fvtt-world-cli/protocol";
 import WebSocket from "ws";
 
 import { DEFAULT_CLIENT_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS } from "../bridge/session-store.js";
 import {
   DaemonTransportError,
+  abortedError,
   daemonClosedError,
   decodeTransportFrame,
   isCommandResponseEnvelope,
-  normalizeIncomingData,
-  protocolVersionSkewError,
   readDaemonCloseInfo,
+  throwIfAborted,
   type CommandResponseEnvelope,
   type DaemonCloseInfo
 } from "../transport-util.js";
@@ -314,11 +312,8 @@ export async function connectDaemonClient({
   maxPayloadBytes?: number;
   signal?: AbortSignal;
 }): Promise<PersistentDaemonClient> {
-  const abortedError = () =>
-    new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, "Stopped connecting to the daemon on request", {
-      reason: "closed"
-    });
-  if (signal?.aborted) throw abortedError();
+  const connecting = "connecting to the daemon";
+  throwIfAborted(signal, connecting);
   warnIfClientTimeoutUnsafe(timeoutMs);
 
   const socket = new WebSocket(daemonUrl, { maxPayload: maxPayloadBytes });
@@ -359,7 +354,7 @@ export async function connectDaemonClient({
         reject(error);
       } else resolve();
     };
-    const onAbort = () => finish(abortedError());
+    const onAbort = () => finish(abortedError(connecting));
     const timer = setTimeout(() => {
       finish(
         new DaemonTransportError(
@@ -374,27 +369,34 @@ export async function connectDaemonClient({
       socket.send(JSON.stringify(createClientHello({ credential: deviceCredential ?? "" })));
     });
     socket.once("message", (data) => {
-      const parsed = parseBridgeMessage(normalizeIncomingData(data));
-      const skew = parsed.ok ? protocolVersionSkewError(parsed.value) : null;
-      if (skew) {
-        finish(skew);
+      const decoded = decodeTransportFrame(data);
+      if (!decoded.ok) {
+        finish(decoded.error);
         return;
       }
-      const validation = parsed.ok ? validateTransportMessage(parsed.value) : { ok: false };
-      const message =
-        parsed.ok && validation.ok
-          ? (parsed.value as {
-              type?: string;
-              ok?: boolean;
-              error?: { code?: string; message?: string; details?: Record<string, unknown> };
-            })
-          : null;
-      if (!message || message.type !== MESSAGE_TYPES.CLIENT_HELLO_ACK || !message.ok) {
+      const message = decoded.value as {
+        type?: string;
+        ok?: boolean;
+        error?: { code?: string; message?: string; details?: Record<string, unknown> };
+      };
+      if (message.type !== MESSAGE_TYPES.CLIENT_HELLO_ACK) {
         finish(
           new DaemonTransportError(
-            message?.error?.code ?? ERROR_CODES.UNAUTHORIZED,
-            message?.error?.message ?? "Daemon rejected client authentication",
-            message?.error?.details
+            ERROR_CODES.INVALID_MESSAGE,
+            "Daemon returned an unexpected message type",
+            {
+              reason: "unexpected_type"
+            }
+          )
+        );
+        return;
+      }
+      if (!message.ok) {
+        finish(
+          new DaemonTransportError(
+            message.error?.code ?? ERROR_CODES.UNAUTHORIZED,
+            message.error?.message ?? "Daemon rejected client authentication",
+            message.error?.details
           )
         );
         return;
@@ -406,7 +408,8 @@ export async function connectDaemonClient({
         new DaemonTransportError(
           ERROR_CODES.DAEMON_UNAVAILABLE,
           error instanceof Error ? error.message : String(error),
-          { reason: "connect_error" }
+          { reason: "connect_error" },
+          { cause: error }
         )
       );
     });

@@ -1,14 +1,11 @@
-import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { DAEMON_STOP_REASONS } from "@fvtt-world-cli/protocol";
+import { validateDaemonStopNotice } from "@fvtt-world-cli/protocol";
+
+import { STATE_DIRECTORY_MODE, writeFileAtomically } from "../config.js";
 
 export const DAEMON_SHUTDOWN_FACT_FILENAME = "daemon-shutdown.json";
-
-const FACT_FILE_MODE = 0o600;
-const STATE_DIRECTORY_MODE = 0o700;
-const INSTANCE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export interface DaemonShutdownFact {
   instanceId: string;
@@ -29,25 +26,18 @@ export function shutdownFactPath(stateDir: string) {
 export function writeDaemonShutdownFact(stateDir: string, fact: DaemonShutdownFact) {
   mkdirSync(stateDir, { recursive: true, mode: STATE_DIRECTORY_MODE });
   const target = shutdownFactPath(stateDir);
-  const temporary = join(stateDir, `.${DAEMON_SHUTDOWN_FACT_FILENAME}-${process.pid}-${randomUUID()}.tmp`);
-  writeFileSync(temporary, `${JSON.stringify(fact, null, 2)}\n`, { encoding: "utf8", mode: FACT_FILE_MODE });
-  chmodSync(temporary, FACT_FILE_MODE);
-  renameSync(temporary, target);
+  writeFileAtomically(target, `${JSON.stringify(fact, null, 2)}\n`);
   return target;
 }
 
 function isFact(value: unknown): value is DaemonShutdownFact {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value as Record<string, unknown>;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const { instanceId, reason, pid, at, ...rest } = value as Record<string, unknown>;
   return (
-    typeof candidate.instanceId === "string" &&
-    INSTANCE_ID_PATTERN.test(candidate.instanceId) &&
-    typeof candidate.reason === "string" &&
-    DAEMON_STOP_REASONS.includes(candidate.reason) &&
-    typeof candidate.pid === "number" &&
-    Number.isInteger(candidate.pid) &&
-    typeof candidate.at === "string" &&
-    Object.keys(candidate).length === 4
+    Object.keys(rest).length === 0 &&
+    validateDaemonStopNotice({ instanceId, reason }).ok &&
+    Number.isInteger(pid) &&
+    typeof at === "string"
   );
 }
 

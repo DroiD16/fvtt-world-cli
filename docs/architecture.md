@@ -85,8 +85,9 @@ and failure handling, plus the module's [local status hook](protocol.md#client-s
 ## Daemon lifecycle
 
 One daemon serves every local client on the machine, whoever started it. `bridge serve` runs it
-for a terminal session. A program that needs the daemon without a terminal starts it with
-`--managed` through the library entry `fvtt-world-cli/lib`: `ensureDaemon` takes a start lock in
+for a terminal session. A client that needs the daemon without a terminal starts it with
+`--managed` through the CLI package's lifecycle code, which is internal to this repository and not a
+published library. `ensureDaemon` takes a start lock in
 the configuration directory, creates the configuration if needed, probes the address with the
 client handshake, and either reuses a compatible daemon, replaces an idle managed daemon of another
 release, or spawns a detached one that logs to `logs/daemon.log`. Two programs starting at once
@@ -123,8 +124,9 @@ establishes which operations were exercised against Foundry. See
 ## MCP server
 
 `packages/mcp-server` exposes a compact tool catalog over stdio. It imports daemon configuration,
-transport, approval waiting, and lifecycle helpers through `fvtt-world-cli/lib`. The CLI uses those
-same modules directly. Each MCP connection has its own server process, while the authenticated
+transport, approval waiting, and lifecycle helpers from the CLI package through an internal barrel,
+`packages/cli/src/lib.ts`, and bundles them at build time; the barrel is not a published entry. The
+CLI uses those same modules directly. Each MCP connection has its own server process, while the authenticated
 local daemon is shared. World execution still passes through the GM bridge and Foundry APIs.
 
 MCP initializes independently of daemon readiness and maintains a daemon connection for its

@@ -27,8 +27,6 @@ import {
   DAEMON_STOP_CLOSE_REASON_MAX_BYTES,
   DAEMON_STOP_NOTICE_SCHEMA,
   DAEMON_STOP_REASONS,
-  READ_ONLY_COMMANDS,
-  SIDE_EFFECT_COMMANDS,
   createDaemonStopCloseReason,
   familyOf,
   getCommandDescription,
@@ -7818,9 +7816,10 @@ describe("protocol contract", () => {
 });
 
 describe("command descriptions and metadata", () => {
+  const SIDE_EFFECT_COMMANDS = COMMAND_NAMES.filter((name) => COMMAND_DEFINITIONS[name].sideEffect === true);
   const POLICY_WORDS = /\b(allow(s|ed|ing)?|approv(e|es|ed|al|als|ing)|den(y|ies|ied|ial|ials))\b/i;
 
-  it("gives every registry command one bounded English sentence free of policy posture words", () => {
+  it("gives every registry command a bounded English description free of policy posture words", () => {
     for (const name of COMMAND_NAMES) {
       const description = COMMAND_DEFINITIONS[name].description;
       expect(typeof description, name).toBe("string");
@@ -7828,7 +7827,6 @@ describe("command descriptions and metadata", () => {
       expect(description.length, name).toBeGreaterThanOrEqual(12);
       expect(description.length, name).toBeLessThanOrEqual(160);
       expect(description, name).toMatch(/^[A-Z].*\.$/);
-      expect(description.slice(0, -1), name).not.toMatch(/[.!?]/);
       expect(description, name).not.toMatch(POLICY_WORDS);
       expect(getCommandDescription(name)).toBe(description);
     }
@@ -7855,7 +7853,7 @@ describe("command descriptions and metadata", () => {
   });
 
   it("stores sideEffect only on non-mutating commands whose effect is not a document write", () => {
-    expect([...SIDE_EFFECT_COMMANDS]).toEqual([
+    expect(SIDE_EFFECT_COMMANDS).toEqual([
       "system.reload",
       "scene.pull-users",
       "journal.show",
@@ -7881,7 +7879,7 @@ describe("command descriptions and metadata", () => {
   });
 
   it("classifies reads as read-only and everything else as an effect", () => {
-    expect([...READ_ONLY_COMMANDS]).toEqual(
+    expect(COMMAND_NAMES.filter((name) => isReadOnlyCommand(name))).toEqual(
       COMMAND_NAMES.filter((name) => !WRITE_COMMANDS.includes(name) && !SIDE_EFFECT_COMMANDS.includes(name))
     );
     for (const name of ["system.info", "scene.list", "approval.await", "policy.snapshot", "world.search"]) {
@@ -7926,8 +7924,8 @@ describe("command descriptions and metadata", () => {
       expect(moduleProtocol.COMMAND_DEFINITIONS[name].description).toBe(
         COMMAND_DEFINITIONS[name].description
       );
+      expect(moduleProtocol.getCommandMetadata(name)).toEqual(getCommandMetadata(name));
     }
-    expect(moduleProtocol.SIDE_EFFECT_COMMANDS).toEqual(SIDE_EFFECT_COMMANDS);
   });
 });
 

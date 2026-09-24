@@ -2,6 +2,8 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, renameSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 
+import { STATE_DIRECTORY_MODE } from "../config.js";
+
 export const DAEMON_LOG_MAX_BYTES = 5 * 1024 * 1024;
 
 export interface DaemonSpawnContext {
@@ -39,7 +41,7 @@ export function createDetachedDaemonSpawner({
   spawnImpl = nodeSpawn
 }: DetachedDaemonSpawnerOptions): DaemonSpawner {
   return (context) => {
-    mkdirSync(dirname(context.logPath), { recursive: true, mode: 0o700 });
+    mkdirSync(dirname(context.logPath), { recursive: true, mode: STATE_DIRECTORY_MODE });
     rotateLogIfNeeded(context.logPath, maxLogBytes);
     const fd = openSync(context.logPath, "a", 0o600);
     try {
