@@ -2,12 +2,7 @@ import { dirname, join } from "node:path";
 
 import { ERROR_CODES, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 
-import {
-  type CliConfigStore,
-  type PersistedCliConfigV3,
-  createEmptyConfig,
-  resolveRemoteCommandConfig
-} from "../config.js";
+import { type CliConfigStore, readOrCreateConfig, resolveRemoteCommandConfig } from "../config.js";
 import { DaemonTransportError, throwIfAborted } from "../transport-util.js";
 import { abortableSleep, createDeadline, type Deadline } from "./deadline.js";
 import { boundedControl, readDaemonInfo, requestDaemonShutdown, type DaemonInfo } from "./http-client.js";
@@ -42,14 +37,6 @@ export interface EnsureDaemonResult {
   deviceCredential: string;
   spawned: boolean;
   replaced: { instanceId: string; productVersion: string; protocolVersion: string } | null;
-}
-
-function readOrCreateConfig(configStore: CliConfigStore): PersistedCliConfigV3 {
-  const existing = configStore.readConfig();
-  if (existing && typeof existing.deviceCredential === "string") return existing as PersistedCliConfigV3;
-  const created = createEmptyConfig();
-  configStore.writeConfig(created);
-  return created;
 }
 
 function mismatchError(

@@ -13,6 +13,7 @@ import { join } from "node:path";
 
 import { ERROR_CODES } from "@fvtt-world-cli/protocol";
 
+import { STATE_DIRECTORY_MODE } from "../config.js";
 import { DaemonTransportError, throwIfAborted } from "../transport-util.js";
 import { abortableSleep } from "./deadline.js";
 
@@ -20,7 +21,6 @@ export const DAEMON_LOCK_FILENAME = "daemon.lock";
 export const DAEMON_LOCK_STALE_MS = 60_000;
 export const DAEMON_LOCK_WAIT_MS = 15_000;
 const LOCK_POLL_MS = 100;
-const STATE_DIRECTORY_MODE = 0o700;
 
 export interface DaemonLockHandle {
   path: string;
