@@ -501,7 +501,7 @@ describe("recovery after a lost close frame", () => {
       const dir = tempDir();
       const store = createCliConfigStore(join(dir, "config.json"));
       const config = createEmptyConfig();
-      store.writeConfig(config);
+      store.update(() => config);
       const port = await freePort();
       const fixture = await startFixture(port, config.deviceCredential, [
         "--protocol-version=9.9.9",
@@ -553,7 +553,7 @@ describe("recovery after a lost close frame", () => {
       const dir = tempDir();
       const store = createCliConfigStore(join(dir, "config.json"));
       const config = createEmptyConfig();
-      store.writeConfig(config);
+      store.update(() => config);
       const fixture = await startFixture(await freePort(), config.deviceCredential, [
         "--managed",
         `--state-dir=${dir}`,
@@ -587,7 +587,7 @@ describe("recovery after a lost close frame", () => {
   it("never spawns during recovery when the record says the known instance was stopped, names another one, or is corrupt", async () => {
     const dir = tempDir();
     const store = createCliConfigStore(join(dir, "config.json"));
-    store.writeConfig(createEmptyConfig());
+    store.update(() => createEmptyConfig());
     const port = await freePort();
     let spawned = 0;
     const attempt = () =>
@@ -629,7 +629,7 @@ describe("recovery after a lost close frame", () => {
   it("performs the limited recovery of a fresh start when no record exists", async () => {
     const dir = tempDir();
     const store = createCliConfigStore(join(dir, "config.json"));
-    store.writeConfig(createEmptyConfig());
+    store.update(() => createEmptyConfig());
     const port = await freePort();
     const started: Array<ReturnType<typeof createBridgeDaemon>> = [];
     const result = await ensureDaemon({
@@ -799,7 +799,7 @@ describe("ensureDaemon", () => {
     const dir = tempDir();
     const credential = "f".repeat(43);
     const store = createCliConfigStore(join(dir, "config.json"));
-    store.writeConfig(
+    store.update(() =>
       withPairing(
         { ...createEmptyConfig(), deviceCredential: credential },
         { pairingId: "keep-me", credential: "g".repeat(43) }
@@ -837,7 +837,7 @@ describe("ensureDaemon", () => {
     const dir = tempDir();
     const credential = "h".repeat(43);
     const store = createCliConfigStore(join(dir, "config.json"));
-    store.writeConfig({ ...createEmptyConfig(), deviceCredential: credential });
+    store.update(() => ({ ...createEmptyConfig(), deviceCredential: credential }));
     const port = await freePort();
     const fixture = await startFixture(port, credential, ["--protocol-version=9.9.9", "--managed", "--busy"]);
     let spawned = 0;
@@ -861,7 +861,7 @@ describe("ensureDaemon", () => {
     const dir = tempDir();
     const credential = "i".repeat(43);
     const store = createCliConfigStore(join(dir, "config.json"));
-    store.writeConfig({ ...createEmptyConfig(), deviceCredential: credential });
+    store.update(() => ({ ...createEmptyConfig(), deviceCredential: credential }));
     let spawned = 0;
     const spawnCounter = () => {
       spawned += 1;

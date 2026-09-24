@@ -3609,7 +3609,7 @@ describe("fvtt-world-cli commands", () => {
   it("delegates bound connection persistence to the daemon when bridge serve starts", async () => {
     const configStore = createInMemoryConfigStore(null);
     const daemon = createServeDaemonMock(async () => {
-      configStore.writeConfig({ ...configStore.readConfig(), daemonUrl: "ws://127.0.0.1:49005" });
+      configStore.update(() => ({ ...configStore.readConfig(), daemonUrl: "ws://127.0.0.1:49005" }));
     }, "ws://127.0.0.1:49005");
     const createBridgeDaemon = vi.fn(() => daemon);
 

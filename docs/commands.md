@@ -211,6 +211,7 @@ inspect `auth pending`, then use `auth approve <code> --yes` for the selected re
 | `auth pending` | List pending codes, expiry, and browser/world/GM identity |
 | `auth approve [code] [--yes]` | Approve a selected request; omit the code only when exactly one is pending |
 | `auth deny <code>` | Reject a pending request |
+| `auth open` | Open the local pairing approval page in the default browser |
 | `auth list` | List paired browsers and their last-seen times |
 | `auth prune [--older-than <days>] [--yes]` | Remove idle pairings, defaulting to 30 days |
 | `auth revoke <pairingId>` | Delete a pairing and disconnect it if active |
@@ -225,6 +226,35 @@ Browser labels need not be unique; use client ids to distinguish them. To rename
 unpair and pair again. *Disconnect* preserves its pairing. *Unpair* revokes it, while *Forget local*
 only deletes the browser's credential. After `bridge release`, the released browser stays stopped
 until its operator chooses *Connect*.
+
+`auth approve`, `auth prune`, `auth revoke`, and `auth rotate-client` save the config file before
+they take effect. If the daemon cannot save it, for example because another process has held
+`config.json.lock` for five seconds, the command fails with `INTERNAL_ERROR` and changes nothing.
+After a failed rotation the old credential still works, so the command can be run again.
+
+### Pairing approval page
+
+The daemon also serves a pairing approval page on its own loopback address. The page lists each
+pending request with its code, world, GM, browser label, client id, Foundry address, and expiry,
+and has *Approve* and *Deny* buttons. A request from a browser that is already paired says that
+approving it replaces that pairing. A request from a Foundry address that no stored pairing uses
+carries a warning. Any web page can send a pairing request and see its code, so on a first pairing
+the address, not the code alone, tells the GM's Foundry apart from another page. An expired
+request, or one that the same browser replaced with a newer request, fails on the page with its
+error code instead of reporting success.
+
+When Foundry sends a pairing request, the daemon opens the page in the default browser through
+`xdg-open`, `open`, or `cmd /c start`. It does this at most once per minute, so a burst of requests
+opens one tab. `bridge serve --no-auto-open-pairing` or `"pairingAutoOpen": false` in the config file
+turns this off. `auth open` opens the page on request at any time, including while no request is
+pending; it ignores the once-per-minute limit, and concurrent calls share one opener attempt.
+Success means the system opener accepted the address. It does not prove that a tab is visible.
+When the opener is missing or fails, or the daemon cannot save the page token to the config file,
+the command reports `PAIRING_OPEN_FAILED` with a `reason`.
+
+The page address contains a secret token from the local config file. Neither command output nor
+logs include it. `auth rotate-client` discards the token, which cuts off any page that is still
+open; the next opening creates a new one.
 
 ### Pruning idle pairings
 
@@ -260,6 +290,9 @@ daemon restart.
 | `bridge status [--json]` | Report the running daemon: version, instance id, pid, uptime, clients, bridge session, pending work, and the idle exit time |
 | `bridge stop [--json]` | Ask a managed daemon to stop and wait until its address is free |
 
+`bridge serve` also accepts `--no-auto-open-pairing`, which keeps the daemon from opening the
+[pairing approval page](#pairing-approval-page) when Foundry asks to pair.
+
 Both commands use the daemon's HTTP control routes, which keep the same contract across releases.
 `bridge status` therefore also reports a daemon from another release and marks it incompatible,
 where world commands would only get `UNSUPPORTED_PROTOCOL_VERSION`. Against a daemon started
@@ -281,8 +314,13 @@ Ctrl+C forces an exit that leaves no record and sends no stop notice.
 ## Local configuration
 
 `config get` shows the config path and non-secret settings. `config set-upload-limit <size>`
-changes the raw upload-byte limit; restart the daemon for it to take effect. `daemonIdleGraceMs`
-and `fileSourceDirectories` have no dedicated commands and are edited in the config file.
+changes the raw upload-byte limit; restart the daemon for it to take effect. `daemonIdleGraceMs`,
+`fileSourceDirectories`, and `pairingAutoOpen` have no dedicated commands and are edited in the
+config file. `pairingAutoOpen: false` stops the daemon from opening the pairing page on its own.
+The daemon reads `pairingAutoOpen` only when it starts, so a running daemon, including one that
+`mcp serve` started, keeps its old setting until it restarts. `config get` shows the stored value.
+The daemon adds `pairingConsoleToken`, the secret of the pairing page address, the first time it
+opens that page; `config get` does not show it.
 `fileSourceDirectories` is an array of directory path strings used by `mcp serve` when no
 `--allow-dir` flags are supplied.
 
@@ -295,7 +333,9 @@ If set, `XDG_CONFIG_HOME` places configuration under `$XDG_CONFIG_HOME/fvtt-worl
 The same directory holds the daemon's lifecycle files: `daemon.lock` while a start is in progress
 (with a short-lived `daemon.lock.reclaim` directory while a stale lock is being reclaimed),
 `daemon-shutdown.json` with the instance id and reason of the last stop, and `logs/daemon.log` for
-a daemon started by another program. None of them contains a credential.
+a daemon started by another program. `config.json.lock` exists only while a process saves the
+config (with a short-lived `config.json.lock.reclaim` directory while an abandoned lock is being
+reclaimed). None of them contains a credential.
 
 ## MCP access
 
@@ -324,7 +364,7 @@ The tools are:
 | `approval_cancel({approvalId})` | Request cancellation and inspect the resulting state |
 | `result_fetch({resultId, pointer?, offset?, length?})` | Read a bounded UTF-8 fragment of a cached result |
 | `workflow_guide({section?})` | List or read sections of the shared agent workflow |
-| `pairing_open` | Request opening the human's pairing page through the daemon |
+| `pairing_open` | Ask the daemon to open the human's pairing approval page in the browser |
 | `bridge_stop` | Stop the daemon only on the user's explicit request |
 | `local_file_list({directory?, cursor?, limit?})` | List allowed roots or one directory, without recursion |
 | `file_upload` | Upload a permitted local source into Foundry's managed world tree |
@@ -358,4 +398,7 @@ The shared [agent workflow](agent-workflow.md) describes targeting, previews, re
 When readiness fails, follow `bridge_status.userGuidance`. Confirm that the module is enabled in
 the intended world and ask the GM to connect the bridge. An explicitly stopped daemon requires
 restarting the MCP connection. Pairing approval belongs to the human; agents can request opening
-the page but cannot approve it. Browser-page pairing requires daemon support for `auth.open`.
+the page but cannot approve it. The daemon opens the [pairing approval page](#pairing-approval-page)
+when Foundry sends a request; `pairing_open` opens it again when the tab did not appear or was
+closed. `bridge_status` reports waiting requests without their codes, together with the outcome of
+the last attempt to open the page.

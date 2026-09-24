@@ -47,6 +47,7 @@ interface DisplayConfig {
   uploadLimitBytes?: number;
   pairingCount: number;
   fileSourceDirectories?: string[];
+  pairingAutoOpen?: boolean;
 }
 
 export function maskConfigForOutput(config: ReturnType<CliConfigStore["readConfig"]>): DisplayConfig | null {
@@ -59,6 +60,7 @@ export function maskConfigForOutput(config: ReturnType<CliConfigStore["readConfi
     daemonUrl: config.daemonUrl,
     uploadLimitBytes: config.uploadLimitBytes,
     fileSourceDirectories: config.fileSourceDirectories,
+    pairingAutoOpen: config.pairingAutoOpen,
     pairingCount: config.pairings?.length ?? 0
   };
 }
@@ -78,6 +80,7 @@ export function renderConfigGetHumanOutput(configPath: string, displayConfig: Di
         : `${DEFAULT_UPLOAD_SIZE_LIMIT_BYTES} bytes (default)`
     }`,
     `Pairings: ${displayConfig.pairingCount}`,
-    `MCP file directories: ${JSON.stringify(displayConfig.fileSourceDirectories ?? [])}`
+    `MCP file directories: ${JSON.stringify(displayConfig.fileSourceDirectories ?? [])}`,
+    `Pairing page auto-open: ${displayConfig.pairingAutoOpen === false ? "off" : "on"}`
   ].join("\n");
 }

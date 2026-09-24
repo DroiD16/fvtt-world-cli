@@ -1212,6 +1212,7 @@ describe("protocol transport registry", () => {
     ["auth.prune", { olderThanDays: AUTH_PRUNE_DEFAULT_DAYS }],
     ["auth.revoke", { pairingId: "pair-1" }],
     ["auth.rotate-client", {}],
+    ["auth.open", {}],
     ["bridge.release", {}]
   ])("accepts the typed %s params", (operation, params) => {
     expect(
@@ -1259,6 +1260,15 @@ describe("protocol transport registry", () => {
         id: "control-1",
         operation: "auth.status",
         params: { surprise: true }
+      }).ok
+    ).toBe(false);
+    expect(
+      validateDaemonRequest({
+        protocolVersion: PROTOCOL_VERSION,
+        type: MESSAGE_TYPES.DAEMON_REQUEST,
+        id: "control-1",
+        operation: "auth.open",
+        params: { url: "http://127.0.0.1:47833/pair/x" }
       }).ok
     ).toBe(false);
   });

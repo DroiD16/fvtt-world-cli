@@ -253,6 +253,8 @@ var ERROR_CODES = Object.freeze({
   PAIRING_REQUIRED: "PAIRING_REQUIRED",
   PAIRING_NOT_FOUND: "PAIRING_NOT_FOUND",
   PAIRING_EXPIRED: "PAIRING_EXPIRED",
+  PAIRING_OPEN_FAILED: "PAIRING_OPEN_FAILED",
+  RATE_LIMITED: "RATE_LIMITED",
   BRIDGE_BUSY: "BRIDGE_BUSY",
   COMMAND_DENIED: "COMMAND_DENIED",
   APPROVAL_PENDING: "APPROVAL_PENDING",
@@ -5419,6 +5421,7 @@ var DAEMON_OPERATIONS = deepFreeze([
   "auth.prune",
   "auth.revoke",
   "auth.rotate-client",
+  "auth.open",
   "bridge.release"
 ]);
 var DAEMON_OPERATION_DEFINITIONS = deepFreeze({
@@ -5472,6 +5475,7 @@ var DAEMON_OPERATION_DEFINITIONS = deepFreeze({
     }
   },
   "auth.rotate-client": { paramsSchema: emptyObjectSchema },
+  "auth.open": { paramsSchema: emptyObjectSchema },
   "bridge.release": { paramsSchema: emptyObjectSchema }
 });
 var DAEMON_REQUEST_VARIANT_SCHEMAS = deepFreeze(

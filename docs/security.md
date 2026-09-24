@@ -35,6 +35,30 @@ players.
   no CORS headers, cap request bodies at 4 KiB, and validate every body against a closed schema.
   The client never places the credential in a URL and never follows a redirect with it. The
   routes only report and stop the local daemon process; they run no world command.
+- The pairing approval page is reachable only through a secret path token, 32 random bytes stored
+  as `pairingConsoleToken` in the per-user configuration. The token lets its holder list, approve,
+  and deny pending pairing requests and nothing else: it is not a credential for the WebSocket
+  endpoint, the process control routes, or any world command. The daemon compares it in constant
+  time and answers a wrong token exactly like an unknown route. `auth rotate-client` discards it,
+  so a leaked page address stops working together with the old CLI credential. A decision request
+  that was already open during the rotation is checked again before it runs and fails too.
+- The page token outlives a daemon restart, so a page loaded from one release could otherwise
+  approve requests on the daemon of the next. Every page API call carries the protocol version of
+  the daemon that served the page, and the daemon refuses any other version with
+  `UNSUPPORTED_PROTOCOL_VERSION` until the page is reloaded.
+- The page accepts only `127.0.0.1`, `localhost`, or `[::1]` with the daemon's port as `Host`, or
+  without a port when the daemon listens on port 80. This blocks DNS rebinding. A decision request
+  must come from the page's own origin or carry no `Origin`, and `Sec-Fetch-Site: cross-site` is
+  refused, so another web page cannot approve a request even if it guesses a pending code.
+  Decisions are limited to ten per minute per token.
+- The page loads no external resource. Its content security policy allows only its own inline
+  script and style by hash and requests to its own origin, forbids framing, and the responses
+  send `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. World titles, GM names,
+  labels, and Origins reach the page as JSON and are inserted as text, never as markup.
+- The daemon hands the page address to the system opener (`xdg-open`, `open`, or `cmd /c start`)
+  as a process argument with its output discarded. Neither command results, MCP tool results,
+  error details, nor daemon logs contain the address or token. The daemon writes no file with the
+  address and no copy of the page; the token itself lives only in the config file.
 
 Unpair deletes the browser's credential only after the daemon confirms revocation. *Forget local*
 removes that local credential without revoking the daemon record. Local commands can revoke a
@@ -181,14 +205,33 @@ release without the routes, or a non-managed one is left alone. Neither the CLI 
 ever ends a process by pid: an unresponsive daemon yields a diagnostic and is handled with the
 operating system's tools.
 
-The start lock `daemon.lock` in the configuration directory keeps two concurrent starts from
-creating two credentials or two daemons. It records the holder's pid and a random token and is
-published with a hard link, so a crash never leaves an empty lock behind. A lock older than a
-minute is reclaimed only when its record is readable and the recorded pid is gone. Reclaimers take
-turns through the directory `daemon.lock.reclaim` and re-read the record before removing it, so a
-lock that another start published in the meantime survives. A lock without a readable record, and
-a reclaim guard left behind by an interrupted reclaim, are never removed automatically; the waiting
-start fails with `DAEMON_START_FAILED` and names what it found. A holder removes only its own lock.
+The configuration directory holds two locks: the start lock `daemon.lock` and the config lock
+`config.json.lock`. Both record the holder's pid and a random token and are published with a hard
+link, so a crash never leaves an empty lock behind. Both follow one reclaim rule. A lock is
+reclaimed only when its record is readable and the recorded process is gone. Reclaimers take turns
+through a guard directory beside the lock (`daemon.lock.reclaim` or `config.json.lock.reclaim`) and
+re-read the record before removing it, so a lock that another process published in the meantime
+survives. A lock without a readable record, and a guard left behind by an interrupted reclaim, are
+never removed automatically; the waiting process fails and its message names what it found. A
+holder removes only its own lock.
+
+The start lock keeps two concurrent starts from creating two credentials or two daemons. It is
+reclaimed only once it is also older than a minute, and a start that waits too long fails with
+`DAEMON_START_FAILED`.
+
+Every writer of the configuration file, the daemon included, reads it, applies its change, and
+saves it while holding the config lock. A credential rotation in the daemon and a
+`config set-upload-limit` or skill install in another process therefore cannot overwrite each
+other, and a stale copy cannot bring back a rotated credential or page token. The config lock's age
+plays no part: a writer waits while the recorded process is alive, however long it has held the
+lock, and fails after five seconds with a message naming the lock. A file system that refuses the
+hard link fails the write at once with that error. When a writer's removal of its own lock fails,
+the lock is reclaimed by the same process's next write or once the process exits.
+
+The daemon changes its in-memory credentials and pairings only after the config file has saved
+them. A rotation, revocation, prune, or approval that cannot be saved fails with `INTERNAL_ERROR`
+and leaves both the file and the running daemon as they were. The old credential keeps working
+after a failed rotation, and a revocation the daemon reported cannot be undone by a restart.
 
 The shutdown record `daemon-shutdown.json` names the stopped instance and the reason so that a
 client which missed the close frame does not restart a daemon the user stopped on purpose. A record
@@ -214,6 +257,22 @@ expensive operations. The tool assumes cooperative local automation.
 - A local process can forge a pairing request's Origin, browser id, and label. Bare `auth` offers
   the earliest pending request, which may precede the operator's own request. Check the displayed
   identity before answering; approval applies only to the request shown.
+- The system opener passes the page address to the browser on its command line, where other
+  processes of the same OS user can read it while the browser starts. Such a process can already
+  read the config file that holds the token.
+- The browser keeps the page address in its history and session state, and a browser sync service
+  may copy it elsewhere. The address works only against this machine's loopback daemon, and
+  `auth rotate-client` invalidates it.
+- The daemon accepts a pairing request from any HTTP(S) Origin, and browsers apply no CORS check
+  to WebSocket connections. Any web page open in a browser on this machine can therefore send
+  pairing requests, and each one can make the daemon open the approval page, at most once a minute.
+  The requesting page receives the pairing code too, so a page that imitates Foundry can show the
+  same code the approval page lists. If the GM approves such a request, that page becomes the
+  bridge and receives agent commands and uploaded file content.
+- A web page cannot choose the Origin its browser sends, so the Foundry address on the approval
+  page tells the GM's Foundry apart from another page; the code alone does not. The page marks a
+  request whose Origin no stored pairing uses, which covers every request before the first
+  pairing. A local process can forge the Origin as well, but it can already read the config file.
 - World titles and GM names arrive in unauthenticated pairing requests without terminal-escape
   restrictions. The CLI prints them as raw text in prompts and profile listings, including
   `auth prune`. A forged value can redraw identity lines, and a stored value can do so again later.
@@ -230,8 +289,9 @@ Fixes land in the latest release; earlier releases are not patched separately.
 The MCP server uses local stdio and the authenticated daemon client. stdout belongs exclusively to
 MCP; diagnostics go to stderr. The host's tool permission prompts do not replace command policy
 or Foundry's GM approval decisions. Public command dispatch excludes internal approval and policy
-operations. Pairing approval remains a human decision; the agent can request a browser page but
-cannot approve a browser identity.
+operations. Pairing approval remains a human decision. The agent can ask the daemon to open the
+pairing page with `pairing_open`, but no tool accepts a pairing code or approves a request, and
+neither the page address nor its token reaches the agent.
 
 Local file tools require an explicit nonempty list of allowed directories. Launch flags override
 the optional `fileSourceDirectories` config array. Listing is shallow and bounded. Transfers check

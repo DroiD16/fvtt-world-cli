@@ -291,6 +291,7 @@ export const DAEMON_OPERATIONS = deepFreeze([
   "auth.prune",
   "auth.revoke",
   "auth.rotate-client",
+  "auth.open",
   "bridge.release"
 ]);
 
@@ -345,6 +346,7 @@ export const DAEMON_OPERATION_DEFINITIONS = deepFreeze({
     }
   },
   "auth.rotate-client": { paramsSchema: emptyObjectSchema },
+  "auth.open": { paramsSchema: emptyObjectSchema },
   "bridge.release": { paramsSchema: emptyObjectSchema }
 });
 

@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import { Command, CommanderError } from "commander";
 
-import { mergePersistedCliConfig } from "./config.js";
+import { writeCliConfigUpdate } from "./config.js";
 import { type CliDependencies, write } from "./deps.js";
 
 export const SKILL_NAME = "foundry-world-editor";
@@ -142,19 +142,15 @@ export function recordSkillInstalls(
   { remove = false }: { remove?: boolean } = {}
 ): void {
   try {
-    const existing = dependencies.configStore.readConfig();
-    const current = new Set(existing?.skillInstalls ?? []);
-    for (const root of roots) {
-      if (remove) current.delete(root);
-      else current.add(root);
-    }
-    const skillInstalls = [...current].sort();
-    dependencies.configStore.writeConfig(
-      mergePersistedCliConfig(
-        existing,
-        skillInstalls.length > 0 ? { skillInstalls } : { skillInstalls: undefined }
-      )
-    );
+    writeCliConfigUpdate(dependencies.configStore, (existing) => {
+      const current = new Set(existing.skillInstalls ?? []);
+      for (const root of roots) {
+        if (remove) current.delete(root);
+        else current.add(root);
+      }
+      const skillInstalls = [...current].sort();
+      return { skillInstalls: skillInstalls.length > 0 ? skillInstalls : undefined };
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     write(dependencies.stderr, `Could not record the skill installation in the CLI config: ${message}\n`);

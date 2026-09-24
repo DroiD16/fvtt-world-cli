@@ -46,8 +46,12 @@ export function registerServerTools(registry: ToolRegistry) {
             timeoutMs: 5000
           });
           if (pending.ok) {
-            const data = pending.result as { pending?: Array<Record<string, unknown>> };
+            const data = pending.result as {
+              pending?: Array<Record<string, unknown>>;
+              lastPageOpen?: { opened?: boolean } | null;
+            };
             const requests = Array.isArray(data.pending) ? data.pending : [];
+            const lastPageOpen = data.lastPageOpen ?? null;
             status.pairing = {
               known: true,
               count: requests.length,
@@ -61,9 +65,12 @@ export function registerServerTools(registry: ToolRegistry) {
                   label,
                   clientId
                 })
-              )
+              ),
+              lastPageOpen
             };
-            if (requests.length) status.userGuidance = USER_GUIDANCE.pairing;
+            if (requests.length)
+              status.userGuidance =
+                lastPageOpen?.opened === false ? USER_GUIDANCE.pairingFailed : USER_GUIDANCE.pairing;
           }
           if (info.bridge.connected) {
             const world = await client.send({ command: "system.info", params: {}, timeoutMs: 5000 });

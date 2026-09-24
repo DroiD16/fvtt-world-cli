@@ -48,6 +48,10 @@ command auth list
   aliases=[]
   summary=
 
+command auth open
+  aliases=[]
+  summary=Open the local pairing approval page in a browser
+
 command auth deny
   aliases=[]
   summary=
@@ -98,6 +102,7 @@ command bridge serve
   opt --upload-limit-bytes <size> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Override the file.upload size limit as bytes or a size like 100MiB (max 512MiB)
   opt --managed | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Accept authenticated stop requests and exit on its own once no client, request, or protected result has held it for the idle grace
   opt --idle-minutes <minutes> | parser=parsePositiveInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Idle grace of a managed daemon in whole minutes (default 10, or the daemonIdleGraceMs config key)
+  opt --no-auto-open-pairing | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Do not open the pairing approval page in a browser when Foundry sends a pairing request
 
 command mcp
   aliases=[]

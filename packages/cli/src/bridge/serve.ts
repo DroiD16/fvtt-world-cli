@@ -5,6 +5,7 @@ import {
   resolveEffectiveIdleGraceMs,
   resolveEffectiveUploadLimitBytes
 } from "../config.js";
+import { createSystemBrowserOpener } from "./browser-opener.js";
 import { type BridgeDaemon, type BridgeDaemonOptions, createBridgeDaemon } from "./daemon.js";
 
 export interface BridgeDaemonListening {
@@ -22,6 +23,7 @@ export interface RunManagedDaemonOptions {
   idleMinutes?: number;
   requestTimeoutMs?: number;
   uploadLimitBytes?: number;
+  autoOpenPairing?: boolean;
   createDaemon?: (options: BridgeDaemonOptions) => BridgeDaemon;
   onListening?: (listening: BridgeDaemonListening) => void;
 }
@@ -70,6 +72,7 @@ export async function runManagedDaemon({
   idleMinutes,
   requestTimeoutMs,
   uploadLimitBytes: flagUploadLimitBytes,
+  autoOpenPairing = true,
   createDaemon = createBridgeDaemon,
   onListening
 }: RunManagedDaemonOptions) {
@@ -82,6 +85,8 @@ export async function runManagedDaemon({
     uploadLimitBytes,
     configStore,
     config: persistedConfig,
+    openBrowser: createSystemBrowserOpener(),
+    pairingAutoOpen: autoOpenPairing && persistedConfig.pairingAutoOpen !== false,
     ...(typeof requestTimeoutMs === "number" ? { requestTimeoutMs } : {}),
     ...(managed ? { managed: true, idleGraceMs } : {})
   });

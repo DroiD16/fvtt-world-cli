@@ -17,6 +17,9 @@ instead of negotiating a subset of the contract.
 The one exception is the pair of [process control routes](#process-control-routes). They report
 and stop the local daemon process, carry no protocol version, and keep one contract across
 releases, so a newer CLI can inspect and replace an older daemon. They reach no world command.
+The [pairing page routes](#pairing-page-routes) are not part of that exception: they belong to one
+release, like the control operations they call, and their API calls carry the page's protocol
+version.
 
 ## Transport model
 
@@ -70,7 +73,20 @@ Authenticated local clients manage pairings and bridge ownership through closed 
 Responses repeat the correlation id and operation. The protocol package defines the operation
 registry; the [command guide](commands.md#authorization-commands) covers operator use.
 
-`auth.await` returns the earliest live pending request in the public `auth.pending` shape, without
+`auth.pending` returns `{ pending, lastPageOpen }`. Each pending entry carries `code`, `expiresAt`,
+`origin`, `worldId`, `worldTitle`, `userId`, `userName`, `clientId`, `label`, `moduleVersion`,
+`originPaired`, and `replaces`. `originPaired` is false when no stored pairing uses the request's
+Origin. `replaces` is `null`, or `{ pairingId, label, createdAt, lastSeenAt }` of the stored
+pairing that approving this request would re-pair. `lastPageOpen` is `null` until the daemon first
+tries to open the pairing page, then `{ at, trigger, opened }` with `trigger` `automatic` or
+`explicit`, plus `reason` and an optional `cause` when `opened` is false. The daemon accepts an opener
+that is still running after a short grace period. If that opener exits with a non-zero status within
+the next 15 seconds, the entry becomes `opened: false` with `reason: "opener_failed"`. An exit by
+signal or after those 15 seconds leaves the entry as it was. A generic opener may run the browser in
+the foreground, so a later exit says nothing about the page. `auth.approve` returns
+`{ pairing, replaced }`, where `replaced` tells whether an existing profile was re-paired.
+
+`auth.await` returns the earliest live pending request in the public `auth.pending` entry shape, without
 credentials. With no pending request, it parks until one arrives or a bounded wait expires with an
 empty result. `timeoutMs` can shorten but not exceed the daemon's poll cap. A new request answers
 all parked waiters; socket closure removes that client's waiter.
@@ -83,6 +99,31 @@ rejected with `BRIDGE_BUSY` refreshes it; an unauthorized hello does not.
 The result is `{ olderThanDays, pruned }`, with removed records in the public `auth.list` shape.
 The daemon computes the set at execution time, so an earlier candidate list is advisory and can
 omit a record that later crosses the cutoff.
+
+`auth.open` takes empty params and asks the daemon to open the pairing page in the default
+browser. It needs no bridge session. The daemon builds the page address itself, creating the page
+token on first use, and never returns the address or token. Success is `{ opened: true }` and means
+only that the system opener accepted the address. A failure is `PAIRING_OPEN_FAILED` with
+`details.reason`: `no_opener` when the daemon was started without one, `config_error` when the
+daemon could not read the config file or save a new page token to it, `opener_unavailable` when
+the opener program could not start, or `opener_failed` when it exited with an error. `details.cause`
+carries the error code or exit status when known. Concurrent calls share one opener attempt; an
+explicit call is not subject to the automatic once-per-minute limit. The MCP `pairing_open` tool is a
+thin adapter over this operation.
+
+`auth.rotate-client` replaces the device credential and also discards the pairing page token. An
+opener attempt still running at that moment no longer counts: the next `auth.open` starts a new
+attempt with the new token, and the old attempt's result does not replace the new one in
+`lastPageOpen`.
+
+An operation that changes the config file saves the change before it takes effect. When the daemon
+cannot read or save the file, for example because another process has held `config.json.lock` for
+five seconds, the operation returns `INTERNAL_ERROR` with `details.reason: "config_error"` and
+changes nothing. A failed `auth.rotate-client` leaves the old credential and page token valid, and
+a failed `auth.revoke` or `auth.prune` keeps the pairings. Any other unexpected failure returns
+`INTERNAL_ERROR` without that reason. The daemon keeps serving either way. A `lastSeenAt` refresh
+that cannot be saved is logged and skipped, and the hello or disconnect that triggered it goes
+ahead.
 
 The active authenticated bridge may use only one control operation: revoking its own pairing.
 It deletes its local credential only after a correlated successful revocation response. A failed
@@ -138,6 +179,45 @@ hung instance are told apart. A lost response is resolved by reading `/daemon/in
 meant for one instance is never carried over to another, and a different instance answering at
 the address, whether after the lost response or after the target left, yields
 `DAEMON_INSTANCE_CHANGED` instead of a completed stop.
+
+### Pairing page routes
+
+The daemon serves the pairing approval page on the same HTTP server. Its routes live under
+`/pair/<token>`, where the token is 32 random bytes in base64url stored as `pairingConsoleToken` in
+the local config:
+
+| Route | Effect |
+|---|---|
+| `GET /pair/<token>` | The self-contained approval page |
+| `GET /pair/<token>/api/pending` | The `auth.pending` result |
+| `POST /pair/<token>/api/approve` | `auth.approve` for the `{ code }` body |
+| `POST /pair/<token>/api/deny` | `auth.deny` for the `{ code }` body |
+
+`Host` must be `127.0.0.1`, `localhost`, or `[::1]` with the daemon's port; any other value gets
+HTTP 400. A wrong or missing token answers every path under `/pair/` with the same HTTP 404 body
+as an unknown route. The daemon checks the token again after reading a decision body, so a decision
+sent before `auth.rotate-client` but finished after it gets the same 404.
+
+The page embeds the protocol version of the daemon that served it and sends it in an
+`X-Protocol-Version` header on every `/api/` call. A call with a missing or different version gets
+HTTP 409 and `UNSUPPORTED_PROTOCOL_VERSION`, whose `details` carry `expectedVersion`,
+`actualVersion` (`null` when the header is missing), and `staleComponent` and `handshake`, both
+`unknown`. The page then stops and asks for a reload, which fetches the page of the running daemon.
+The token check comes first, so a wrong token still gets the 404 above. The page route itself needs
+no header.
+
+A POST body is the closed `{ code }` object with an 8-character code, so an empty body cannot
+approve a sole pending request. A POST with an `Origin` other than the page's own or with
+`Sec-Fetch-Site: cross-site` gets HTTP 403 and `UNAUTHORIZED`. Ten decisions per minute are
+allowed per token; more get HTTP 429 with `RATE_LIMITED`, whose `details` carry `limit` and
+`windowMs`.
+Operation failures return HTTP 409, or 400 for `INVALID_PARAMS`, in the `{ error }` shape. A
+decision the daemon cannot save to its config file returns HTTP 500 with `INTERNAL_ERROR` and
+`details.reason: "config_error"`; the request stays pending. Every
+response carries `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`,
+and `X-Content-Type-Options: nosniff`; the page adds a content security policy that allows only its
+own inline script and style by hash and connections to its own origin. The token gives no access to
+the process control routes, the WebSocket endpoint, or any world command.
 
 A library client that lost its connection without a close frame passes the instance it knew to
 `ensureDaemon` as `recovery`. The daemon's own shutdown record for that instance yields
@@ -366,6 +446,8 @@ listens there), `DAEMON_NOT_MANAGED`, `DAEMON_BUSY`, `DAEMON_INSTANCE_CHANGED`,
 the log path where one exists), and
 `DAEMON_STOP_TIMEOUT`. A connection closed by a stopping daemon surfaces as `DAEMON_UNAVAILABLE`
 with `details.daemonStop` carrying the instance id and reason from the close frame.
+`PAIRING_OPEN_FAILED` reports that `auth.open` could not hand the pairing page to a browser.
+`RATE_LIMITED` refuses a pairing page decision over the per-minute limit.
 
 ## Approval flow
 

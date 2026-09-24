@@ -164,7 +164,7 @@ function prepare(config = createEmptyConfig()) {
   const stateDir = join(configHome, "fvtt-world-cli");
   const configPath = join(stateDir, "config.json");
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-  createCliConfigStore(configPath).writeConfig({ ...config, daemonIdleGraceMs: IDLE_GRACE_MS });
+  createCliConfigStore(configPath).update(() => ({ ...config, daemonIdleGraceMs: IDLE_GRACE_MS }));
   return { stateDir, configPath };
 }
 

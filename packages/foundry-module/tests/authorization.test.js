@@ -146,7 +146,9 @@ describe("Authorization application", () => {
       connectionLabel: "Connecting (Awaiting handshake)",
       connectionAction: "disconnect",
       connectionActionGlyph: "fa-plug-circle-minus",
-      connectionActionLabel: "FVTTWORLDCLI.Authorization.Disconnect"
+      connectionActionLabel: "FVTTWORLDCLI.Authorization.Disconnect",
+      pairingPendingHint: "",
+      daemonStartedLaterHint: ""
     });
   });
 
@@ -416,6 +418,55 @@ describe("Authorization application", () => {
       });
     }
   );
+
+  it("points to the local pairing approval page while a request waits, then drops the hint", async () => {
+    credentials = {};
+    PairingSocket.instances = [];
+    globalThis.WebSocket = /** @type {any} */ (PairingSocket);
+    const { app, click } = application();
+    expect((await app._prepareContext()).pairingPendingHint).toBe("");
+
+    const pendingClick = click("pair");
+    const socket = await nextPairingSocket();
+    await socket.emit("message", {
+      data: JSON.stringify({
+        protocolVersion: PROTOCOL_VERSION,
+        type: MESSAGE_TYPES.PAIRING_PENDING,
+        code: "7K9M2QXR",
+        expiresAt: new Date(Date.now() + 60_000).toISOString()
+      })
+    });
+    const waiting = (await app._prepareContext()).pairingPendingHint;
+    expect(waiting).toBe(formatEnglish("FVTTWORLDCLI.Authorization.PairingPending", { code: "7K9M2QXR" }));
+    expect(waiting).toContain("pairing approval");
+    expect(waiting).toContain("ask your agent");
+
+    await socket.emit("message", {
+      data: JSON.stringify({
+        protocolVersion: PROTOCOL_VERSION,
+        type: MESSAGE_TYPES.PAIRING_RESULT,
+        ok: false,
+        error: { code: "UNAUTHORIZED", message: "Pairing denied", details: {} }
+      })
+    });
+    await pendingClick;
+    expect((await app._prepareContext()).pairingPendingHint).toBe("");
+  });
+
+  it.each([
+    ["DAEMON_UNAVAILABLE", true],
+    ["UNAUTHORIZED", false],
+    [null, false]
+  ])("explains Connect for terminal stop %s only when the daemon was unreachable", async (reason, shown) => {
+    globalThis.foundryCliBridge = {
+      getStatus: () => ({ status: "stopped", helloAcknowledged: false, terminalStopReason: reason })
+    };
+    const { app } = application();
+
+    expect((await app._prepareContext()).daemonStartedLaterHint).toBe(
+      shown ? localizeEnglish("FVTTWORLDCLI.Authorization.DaemonStartedLater") : ""
+    );
+  });
 
   it("reports Pair failures in the Foundry UI instead of rejecting the click handler", async () => {
     PairingSocket.instances = [];

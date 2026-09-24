@@ -47,7 +47,9 @@ client id is what tells concurrent requests apart and confirms that a re-pair re
 meant; on a first pair it is newly minted, with nothing to match it against. Non-interactive use
 requires `--yes`, which prints no identity and skips the confirmation prompt: read all five fields
 from `auth pending` first, and never approve a request whose Origin, world, or GM you did not
-expect.
+expect. Choosing Pair also makes the daemon open its pairing approval page in the GM's browser,
+where the human can approve on their own; when the GM reports that no page appeared, run
+`fvtt-world-cli auth open` to open it again.
 
 `BRIDGE_NOT_READY` means the daemon is reachable but no GM client is connected yet. `BRIDGE_BUSY`
 means another paired browser holds the active bridge slot: clear it with
