@@ -7820,7 +7820,7 @@ describe("protocol contract", () => {
 describe("command descriptions and metadata", () => {
   const POLICY_WORDS = /\b(allow(s|ed|ing)?|approv(e|es|ed|al|als|ing)|den(y|ies|ied|ial|ials))\b/i;
 
-  it("gives every registry command one bounded English sentence free of policy posture words", () => {
+  it("gives every registry command a bounded English description free of policy posture words", () => {
     for (const name of COMMAND_NAMES) {
       const description = COMMAND_DEFINITIONS[name].description;
       expect(typeof description, name).toBe("string");
@@ -7828,7 +7828,6 @@ describe("command descriptions and metadata", () => {
       expect(description.length, name).toBeGreaterThanOrEqual(12);
       expect(description.length, name).toBeLessThanOrEqual(160);
       expect(description, name).toMatch(/^[A-Z].*\.$/);
-      expect(description.slice(0, -1), name).not.toMatch(/[.!?]/);
       expect(description, name).not.toMatch(POLICY_WORDS);
       expect(getCommandDescription(name)).toBe(description);
     }

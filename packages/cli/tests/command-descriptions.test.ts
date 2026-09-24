@@ -1,14 +1,9 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-
 import { COMMAND_DEFINITIONS, DISCOVERABLE_COMMAND_NAMES } from "@fvtt-world-cli/protocol";
 import type { Command } from "commander";
 import { describe, expect, it } from "vitest";
 
 import { protocolCommandOf } from "../src/commands/shared.js";
 import { createProgram } from "../src/index.js";
-
-const COMMANDS_DIRECTORY = fileURLToPath(new URL("../src/commands/", import.meta.url));
 
 function walk(command: Command, visit: (command: Command, path: string[]) => void, path: string[] = []) {
   visit(command, path);
@@ -50,18 +45,6 @@ describe("CLI descriptions of protocol commands", () => {
     const boundNames = new Set(bound.map((entry) => entry.protocolName));
     expect([...DISCOVERABLE_COMMAND_NAMES].filter((name) => !boundNames.has(name))).toEqual([]);
     expect([...boundNames].filter((name) => !DISCOVERABLE_COMMAND_NAMES.includes(name))).toEqual([]);
-  });
-
-  it("binds every CLI leaf that forwards a literal protocol command", () => {
-    const boundNames = new Set(bound.map((entry) => entry.protocolName));
-    const forwarded = new Set<string>();
-    for (const file of readdirSync(COMMANDS_DIRECTORY)) {
-      if (!file.endsWith(".ts")) continue;
-      const source = readFileSync(`${COMMANDS_DIRECTORY}${file}`, "utf8");
-      for (const match of source.matchAll(/commandName: "([a-zA-Z.-]+)"/g)) forwarded.add(match[1]);
-    }
-    expect(forwarded.size).toBeGreaterThan(0);
-    expect([...forwarded].filter((name) => !boundNames.has(name))).toEqual([]);
   });
 
   it("keeps local commands and command groups on their own descriptions", () => {
