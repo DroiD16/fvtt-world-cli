@@ -168,6 +168,54 @@ describe("MCP tools", () => {
     }
     expect(send).toHaveBeenCalledTimes(4);
   });
+  it("reports a waiting pairing and the last page-open outcome without the pairing code", async () => {
+    const { call, requestControl } = await harness();
+    const pending = {
+      code: "ABCDEFGH",
+      expiresAt: "2026-09-24T12:05:00.000Z",
+      origin: "http://localhost:30000",
+      worldId: "world",
+      worldTitle: "World",
+      userId: "gm",
+      userName: "GM",
+      clientId: "a1a1a1a1b2b2c3c3d4d4e5e5f6f6a7a7",
+      label: "Zen Browser",
+      moduleVersion: "1.1.2",
+      replaces: null
+    };
+    const failedOpen = {
+      at: "2026-09-24T12:00:00.000Z",
+      trigger: "automatic",
+      opened: false,
+      reason: "opener_unavailable",
+      cause: "ENOENT"
+    };
+    requestControl.mockResolvedValueOnce(
+      localSuccessEnvelope({ pending: [pending], lastPageOpen: failedOpen })
+    );
+    const failed = (await call("bridge_status")).data;
+    expect(failed.pairing).toMatchObject({ known: true, count: 1, lastPageOpen: failedOpen });
+    expect(JSON.stringify(failed)).not.toContain("ABCDEFGH");
+    expect(failed.userGuidance).toBe(USER_GUIDANCE.pairingFailed);
+
+    requestControl.mockResolvedValueOnce(
+      localSuccessEnvelope({ pending: [pending], lastPageOpen: { ...failedOpen, opened: true } })
+    );
+    expect((await call("bridge_status")).data.userGuidance).toBe(USER_GUIDANCE.pairing);
+
+    requestControl.mockResolvedValueOnce(
+      localErrorEnvelope("PAIRING_OPEN_FAILED", "The local helper could not open the pairing page", {
+        reason: "opener_failed",
+        cause: 3
+      })
+    );
+    const reopen = (await call("pairing_open")).data;
+    expect(reopen).toMatchObject({
+      error: { code: "PAIRING_OPEN_FAILED", details: { reason: "opener_failed" } },
+      userGuidance: USER_GUIDANCE.pairingFailed
+    });
+  });
+
   it("opens pairing through the control adapter without exposing daemon data", async () => {
     const { call, requestControl } = await harness();
     requestControl.mockResolvedValueOnce(
