@@ -17,6 +17,7 @@ interface ServeOptions {
   uploadLimitBytes?: string;
   managed?: boolean;
   idleMinutes?: number;
+  autoOpenPairing: boolean;
 }
 
 function formatDuration(ms: number) {
@@ -96,6 +97,10 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
         "Idle grace of a managed daemon in whole minutes (default 10, or the daemonIdleGraceMs config key)"
       ).argParser(parsePositiveInt)
     )
+    .option(
+      "--no-auto-open-pairing",
+      "Do not open the pairing approval page in a browser when Foundry sends a pairing request"
+    )
     .action(async function serveBridge(this: Command, options: ServeOptions) {
       if (options.idleMinutes !== undefined && !options.managed) {
         throw new InvalidArgumentError("--idle-minutes applies only together with --managed");
@@ -108,6 +113,7 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
         daemonUrl: (this.optsWithGlobals() as { daemonUrl?: string }).daemonUrl,
         managed,
         idleMinutes: options.idleMinutes,
+        autoOpenPairing: options.autoOpenPairing,
         requestTimeoutMs: options.requestTimeoutMs,
         uploadLimitBytes:
           typeof options.uploadLimitBytes === "string"

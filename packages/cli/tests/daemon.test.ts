@@ -370,6 +370,7 @@ const DAEMON_OPERATION_PROBES: Record<string, Record<string, unknown>> = {
   "auth.prune": { olderThanDays: 30 },
   "auth.revoke": { pairingId: "absent-pairing" },
   "auth.rotate-client": {},
+  "auth.open": {},
   "bridge.release": {}
 };
 
@@ -1059,7 +1060,8 @@ describe("authorization daemon", () => {
         userName: "GM",
         clientId: DEFAULT_CLIENT_ID,
         label: "Zen Browser",
-        moduleVersion: "1.0.0"
+        moduleVersion: "1.0.0",
+        replaces: null
       }
     ]);
   });

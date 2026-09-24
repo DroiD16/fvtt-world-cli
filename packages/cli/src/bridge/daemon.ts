@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   type IncomingMessage,
   type Server as HttpServer,
@@ -60,13 +60,26 @@ import {
   readApprovalSettlement,
   type ApprovalLinkOptions
 } from "./approval-link.js";
-import { readBearerCredential, readJsonBody, sendHttpError, sendJsonResponse } from "./daemon-http.js";
+import type { BrowserOpenOutcome, BrowserOpener } from "./browser-opener.js";
+import {
+  equalSecret,
+  readBearerCredential,
+  readJsonBody,
+  sendHttpError,
+  sendJsonResponse
+} from "./daemon-http.js";
 import { IdleTimer, holdsAreEmpty, type HoldSummary } from "./idle-timer.js";
 import {
   IdempotencyCache,
   computeRequestFingerprint,
   type IdempotencyCacheOptions
 } from "./idempotency-cache.js";
+import {
+  PAIRING_PATH_PREFIX,
+  createPairingPage,
+  type PairingOperation,
+  type PairingOperationOutcome
+} from "./pairing-page.js";
 import {
   BridgeSessionStore,
   DEFAULT_CLIENT_TIMEOUT_MS,
@@ -99,7 +112,17 @@ interface TrackedApproval {
 }
 
 const IDLE_SHUTDOWN_RETRY_MS = 30_000;
-const DAEMON_OWNED_CONFIG_KEYS = ["version", "daemonUrl", "deviceCredential", "pairings"] as const;
+const PAIRING_AUTO_OPEN_INTERVAL_MS = 60_000;
+const DAEMON_OWNED_CONFIG_KEYS = [
+  "version",
+  "daemonUrl",
+  "deviceCredential",
+  "pairings",
+  "pairingConsoleToken"
+] as const;
+
+type PairingPageOpenTrigger = "automatic" | "explicit";
+type PairingPageOpen = { at: string; trigger: PairingPageOpenTrigger } & BrowserOpenOutcome;
 
 interface ConnectionState {
   authorizedCli: boolean;
@@ -183,12 +206,6 @@ function digestCredential(value: string) {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
-function equalSecret(left: string, right: string) {
-  const a = Buffer.from(left);
-  const b = Buffer.from(right);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
 function daemonEnvelope(
   type: string,
   id: string,
@@ -236,6 +253,8 @@ export interface BridgeDaemonOptions {
   stateDir?: string | null;
   productVersion?: string;
   shutdownDrainMs?: number;
+  openBrowser?: BrowserOpener;
+  pairingAutoOpen?: boolean;
 }
 
 export function createDaemonLogger(level = process.env.FVTT_WORLD_CLI_LOG_LEVEL ?? "warn"): Logger {
@@ -251,12 +270,15 @@ interface PendingPairingEntry {
 }
 
 interface AwaitWaiter {
-  socket: WebSocket;
+  socket: WebSocket | null;
   timer: NodeJS.Timeout;
   settle: (entry: PendingPairingEntry) => void;
 }
 
-function publicPendingPairing(entry: PendingPairingEntry) {
+function publicPendingPairing(
+  entry: PendingPairingEntry,
+  replaces: PersistedCliConfigV3["pairings"][number] | undefined
+) {
   return {
     code: entry.code,
     expiresAt: new Date(entry.expiresAt).toISOString(),
@@ -267,7 +289,15 @@ function publicPendingPairing(entry: PendingPairingEntry) {
     userName: entry.identity.user.name,
     clientId: entry.identity.client.id,
     label: entry.identity.client.label,
-    moduleVersion: entry.identity.moduleVersion
+    moduleVersion: entry.identity.moduleVersion,
+    replaces: replaces
+      ? {
+          pairingId: replaces.pairingId,
+          label: replaces.label,
+          createdAt: replaces.createdAt,
+          lastSeenAt: replaces.lastSeenAt
+        }
+      : null
   };
 }
 
@@ -277,7 +307,7 @@ type DaemonOperationHandler = (
   params: Record<string, unknown>,
   respond: DaemonOperationRespond,
   reject: DaemonOperationReject,
-  socket: WebSocket
+  socket: WebSocket | null
 ) => void;
 
 export class BridgeDaemon {
@@ -317,6 +347,12 @@ export class BridgeDaemon {
   idleTimer: IdleTimer | null;
   shutdownCancels: Map<string, ShutdownCancelEntry>;
   pendingApprovals: Map<string, TrackedApproval>;
+  readonly openBrowser: BrowserOpener | null;
+  readonly pairingAutoOpen: boolean;
+  lastAutoOpenAt: number;
+  pairingPageOpening: Promise<PairingPageOpen> | null;
+  lastPairingPageOpen: PairingPageOpen | null;
+  readonly pairingPage: ReturnType<typeof createPairingPage>;
   private stoppedResolvers: Array<() => void>;
   private stopped: boolean;
 
@@ -335,7 +371,9 @@ export class BridgeDaemon {
     idleGraceMs = DAEMON_IDLE_GRACE_DEFAULT_MS,
     stateDir,
     productVersion = resolveCliVersion(),
-    shutdownDrainMs = DEFAULT_SHUTDOWN_DRAIN_MS
+    shutdownDrainMs = DEFAULT_SHUTDOWN_DRAIN_MS,
+    openBrowser,
+    pairingAutoOpen = true
   }: BridgeDaemonOptions = {}) {
     this.daemonUrl = daemonUrl;
     this.listenAuthority = new URL(daemonUrl).host;
@@ -386,6 +424,16 @@ export class BridgeDaemon {
     this.idleTimer = null;
     this.shutdownCancels = new Map();
     this.pendingApprovals = new Map();
+    this.openBrowser = openBrowser ?? null;
+    this.pairingAutoOpen = pairingAutoOpen;
+    this.lastAutoOpenAt = -Infinity;
+    this.pairingPageOpening = null;
+    this.lastPairingPageOpen = null;
+    this.pairingPage = createPairingPage({
+      listenAuthority: () => this.listenAuthority,
+      token: () => this.config.pairingConsoleToken,
+      runOperation: (operation, params) => this.runDaemonOperation(operation, params)
+    });
     this.stoppedResolvers = [];
     this.stopped = false;
   }
@@ -839,6 +887,10 @@ export class BridgeDaemon {
   }
 
   async handleHttpRequest(request: IncomingMessage, response: ServerResponse) {
+    if (request.url?.startsWith(PAIRING_PATH_PREFIX)) {
+      await this.pairingPage.handle(request, response);
+      return;
+    }
     if (request.headers.host !== this.listenAuthority) {
       sendHttpError(response, { status: 400, code: ERROR_CODES.INVALID_MESSAGE, message: "Invalid Host" });
       return;
@@ -1141,6 +1193,7 @@ export class BridgeDaemon {
       expiresAt: new Date(expiresAt).toISOString()
     });
     this.resolveAwaitWaiters(entry);
+    this.autoOpenPairingPage();
   }
 
   publicPairing(entry: PersistedCliConfigV3["pairings"][number]) {
@@ -1175,6 +1228,70 @@ export class BridgeDaemon {
     this.persistConfig();
   }
 
+  findReplacedPairing(pending: PendingPairingEntry) {
+    return this.config.pairings.find(
+      (entry) =>
+        entry.origin === pending.origin &&
+        entry.worldId === pending.identity.world.id &&
+        entry.userId === pending.identity.user.id &&
+        entry.clientId === pending.identity.client.id
+    );
+  }
+
+  describePendingPairing(entry: PendingPairingEntry) {
+    return publicPendingPairing(entry, this.findReplacedPairing(entry));
+  }
+
+  pairingPageUrl() {
+    if (!this.config.pairingConsoleToken) {
+      this.config.pairingConsoleToken = randomBytes(32).toString("base64url");
+      this.persistConfig();
+    }
+    return `http://${new URL(this.daemonUrl).host}${PAIRING_PATH_PREFIX}${this.config.pairingConsoleToken}`;
+  }
+
+  openPairingPage(trigger: PairingPageOpenTrigger) {
+    this.pairingPageOpening ??= this.attemptPairingPageOpen(trigger).finally(() => {
+      this.pairingPageOpening = null;
+    });
+    return this.pairingPageOpening;
+  }
+
+  async attemptPairingPageOpen(trigger: PairingPageOpenTrigger): Promise<PairingPageOpen> {
+    const at = new Date().toISOString();
+    let outcome: BrowserOpenOutcome;
+    if (!this.openBrowser) outcome = { opened: false, reason: "no_opener" };
+    else {
+      try {
+        outcome = await this.openBrowser(this.pairingPageUrl());
+      } catch {
+        outcome = { opened: false, reason: "opener_failed" };
+      }
+    }
+    this.lastPairingPageOpen = { at, trigger, ...outcome };
+    if (!outcome.opened) this.logger.warn({ trigger, ...outcome }, "The pairing page could not be opened");
+    return this.lastPairingPageOpen;
+  }
+
+  autoOpenPairingPage() {
+    if (!this.pairingAutoOpen || !this.openBrowser) return;
+    const now = Date.now();
+    if (now - this.lastAutoOpenAt < PAIRING_AUTO_OPEN_INTERVAL_MS) return;
+    this.lastAutoOpenAt = now;
+    void this.openPairingPage("automatic");
+  }
+
+  runDaemonOperation(operation: PairingOperation, params: Record<string, unknown>) {
+    return new Promise<PairingOperationOutcome>((resolve) =>
+      this.daemonOperations[operation](
+        params,
+        (result) => resolve({ ok: true, result }),
+        (code, message, details = {}) => resolve({ ok: false, error: { code, message, details } }),
+        null
+      )
+    );
+  }
+
   livePendingPairings() {
     return [...this.pendingPairings.values()].filter((entry) => entry.expiresAt > Date.now());
   }
@@ -1206,13 +1323,16 @@ export class BridgeDaemon {
     };
 
     operations["auth.pending"] = (params, respond) => {
-      respond({ pending: this.livePendingPairings().map((entry) => publicPendingPairing(entry)) });
+      respond({
+        pending: this.livePendingPairings().map((entry) => this.describePendingPairing(entry)),
+        lastPageOpen: this.lastPairingPageOpen
+      });
     };
 
     operations["auth.await"] = (params, respond, _reject, socket) => {
       const [earliest] = this.livePendingPairings();
       if (earliest) {
-        respond({ request: publicPendingPairing(earliest) });
+        respond({ request: this.describePendingPairing(earliest) });
         return;
       }
       const parkMs = Math.min(
@@ -1225,7 +1345,7 @@ export class BridgeDaemon {
           this.awaitWaiters.delete(waiter);
           respond({ request: null });
         }, parkMs),
-        settle: (entry) => respond({ request: publicPendingPairing(entry) })
+        settle: (entry) => respond({ request: this.describePendingPairing(entry) })
       };
       this.awaitWaiters.add(waiter);
     };
@@ -1253,13 +1373,7 @@ export class BridgeDaemon {
 
       const credential = randomBytes(32).toString("base64url");
       const now = new Date().toISOString();
-      const existing = this.config.pairings.find(
-        (entry) =>
-          entry.origin === pending.origin &&
-          entry.worldId === pending.identity.world.id &&
-          entry.userId === pending.identity.user.id &&
-          entry.clientId === pending.identity.client.id
-      );
+      const existing = this.findReplacedPairing(pending);
       const pairingId = existing?.pairingId ?? randomUUID();
       const record = {
         pairingId,
@@ -1287,7 +1401,7 @@ export class BridgeDaemon {
         pairingId,
         credential
       });
-      respond({ pairing: this.publicPairing(record) });
+      respond({ pairing: this.publicPairing(record), replaced: existing !== undefined });
     };
 
     operations["auth.deny"] = (params, respond, reject) => {
@@ -1350,6 +1464,7 @@ export class BridgeDaemon {
 
     operations["auth.rotate-client"] = (params, respond) => {
       this.config.deviceCredential = randomBytes(32).toString("base64url");
+      delete this.config.pairingConsoleToken;
       this.persistConfig();
       respond({ rotated: true });
       setTimeout(() => {
@@ -1358,6 +1473,20 @@ export class BridgeDaemon {
           if (clientState?.role === "cli") client.close(1008, "Client credential rotated");
         }
       }, 0);
+    };
+
+    operations["auth.open"] = (params, respond, reject) => {
+      void this.openPairingPage("explicit").then((attempt) => {
+        if (attempt.opened) {
+          respond({ opened: true });
+          return;
+        }
+        reject(
+          ERROR_CODES.PAIRING_OPEN_FAILED,
+          "The local helper could not open the pairing page in a browser; call it again to retry",
+          { reason: attempt.reason, ...(attempt.cause === undefined ? {} : { cause: attempt.cause }) }
+        );
+      });
     };
 
     operations["bridge.release"] = (params, respond) => {

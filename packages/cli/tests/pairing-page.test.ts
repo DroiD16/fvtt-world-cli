@@ -1,0 +1,631 @@
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Writable } from "node:stream";
+
+import { ERROR_CODES, MESSAGE_TYPES, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
+import pino from "pino";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type WebSocket from "ws";
+
+import type { BrowserOpenOutcome, BrowserOpener } from "../src/bridge/browser-opener.js";
+import { createBridgeDaemon } from "../src/bridge/daemon.js";
+import { PAIRING_ATTEMPT_LIMIT } from "../src/bridge/pairing-page.js";
+import { createCliConfigStore, createEmptyConfig } from "../src/config.js";
+import { createInMemoryConfigStore, runCommandWithBaseArgs } from "./helpers/cli-harness.js";
+import { HARNESS_CLIENT_ID, addPairing, connectCli, freePort, next, open } from "./helpers/daemon-harness.js";
+
+const SECOND_CLIENT_ID = "b2b2b2b2c3c3d4d4e5e5f6f6a7a7b8b8";
+const FOUNDRY_ORIGIN = "http://localhost:30000";
+
+const daemons: Array<{ stop(): Promise<void> }> = [];
+const sockets: WebSocket[] = [];
+const directories: string[] = [];
+
+afterEach(async () => {
+  for (const socket of sockets.splice(0)) socket.terminate();
+  for (const daemon of daemons.splice(0)) await daemon.stop();
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+function captureLogs() {
+  let text = "";
+  const stream = new Writable({
+    write(chunk, _encoding, callback) {
+      text += chunk.toString();
+      callback();
+    }
+  });
+  return { logger: pino({ level: "trace" }, stream), read: () => text };
+}
+
+function recordingOpener(outcome: BrowserOpenOutcome = { opened: true }) {
+  const urls: string[] = [];
+  const opener = vi.fn<BrowserOpener>(async (url) => {
+    urls.push(url);
+    return outcome;
+  });
+  return { opener, urls };
+}
+
+async function startDaemon({
+  config = createEmptyConfig(),
+  configStore,
+  openBrowser,
+  pairingAutoOpen,
+  logger = pino({ level: "silent" })
+}: {
+  config?: ReturnType<typeof createEmptyConfig>;
+  configStore?: ReturnType<typeof createCliConfigStore>;
+  openBrowser?: BrowserOpener;
+  pairingAutoOpen?: boolean;
+  logger?: pino.Logger;
+} = {}) {
+  const daemon = createBridgeDaemon({
+    daemonUrl: `ws://127.0.0.1:${await freePort()}`,
+    ...(configStore ? { configStore } : { config }),
+    logger,
+    ...(openBrowser ? { openBrowser } : {}),
+    ...(pairingAutoOpen === undefined ? {} : { pairingAutoOpen })
+  });
+  daemons.push(daemon);
+  await daemon.start();
+  return daemon;
+}
+
+async function control(socket: WebSocket, operation: string, params: Record<string, unknown> = {}) {
+  const response = next(socket);
+  socket.send(
+    JSON.stringify({
+      protocolVersion: PROTOCOL_VERSION,
+      type: MESSAGE_TYPES.DAEMON_REQUEST,
+      id: `control-${operation}`,
+      operation,
+      params
+    })
+  );
+  return await response;
+}
+
+async function cli(daemon: ReturnType<typeof createBridgeDaemon>) {
+  return await connectCli(daemon, daemon.config.deviceCredential, sockets);
+}
+
+async function requestPairing(
+  daemon: ReturnType<typeof createBridgeDaemon>,
+  {
+    clientId = HARNESS_CLIENT_ID,
+    label = "Zen Browser",
+    worldTitle = "World",
+    userName = "GM"
+  }: { clientId?: string; label?: string; worldTitle?: string; userName?: string } = {}
+) {
+  const browser = await open(daemon.daemonUrl, FOUNDRY_ORIGIN);
+  sockets.push(browser);
+  const pending = next(browser);
+  browser.send(
+    JSON.stringify({
+      protocolVersion: PROTOCOL_VERSION,
+      type: MESSAGE_TYPES.PAIRING_REQUEST,
+      identity: {
+        moduleId: "fvtt-world-cli",
+        moduleVersion: "1.0.0",
+        world: { id: "world-1", title: worldTitle },
+        user: { id: "gm-1", name: userName, isGM: true },
+        client: { id: clientId, label }
+      }
+    })
+  );
+  return { browser, pending: await pending };
+}
+
+async function openedToken(daemon: ReturnType<typeof createBridgeDaemon>) {
+  const socket = await cli(daemon);
+  expect(await control(socket, "auth.open")).toMatchObject({ ok: true });
+  return daemon.config.pairingConsoleToken!;
+}
+
+function page(
+  daemon: ReturnType<typeof createBridgeDaemon>,
+  path: string,
+  {
+    method = "GET",
+    headers = {},
+    body
+  }: { method?: string; headers?: Record<string, string>; body?: unknown } = {}
+) {
+  const { port } = new URL(daemon.daemonUrl);
+  const payload = body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body);
+  return new Promise<{ status: number; headers: Record<string, unknown>; text: string; json: any }>(
+    (resolve, reject) => {
+      const request = httpRequest(
+        {
+          host: "127.0.0.1",
+          port: Number(port),
+          path,
+          method,
+          headers: {
+            host: `127.0.0.1:${port}`,
+            ...(payload === undefined ? {} : { "content-type": "application/json" }),
+            ...headers
+          }
+        },
+        (response) => {
+          let text = "";
+          response.on("data", (chunk) => {
+            text += chunk;
+          });
+          response.on("end", () => {
+            let json: any;
+            try {
+              json = JSON.parse(text);
+            } catch {
+              json = undefined;
+            }
+            resolve({ status: response.statusCode ?? 0, headers: response.headers, text, json });
+          });
+        }
+      );
+      request.on("error", reject);
+      request.end(payload);
+    }
+  );
+}
+
+describe("pairing page routes", () => {
+  it("serves a self-contained page whose inline code matches its content security policy", async () => {
+    const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+
+    const response = await page(daemon, `/pair/${token}`);
+
+    expect(response.status).toBe(200);
+    expect(response.headers["content-type"]).toBe("text/html; charset=utf-8");
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(response.headers["referrer-policy"]).toBe("no-referrer");
+    expect(response.headers["x-frame-options"]).toBe("DENY");
+    const csp = String(response.headers["content-security-policy"]);
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain("unsafe-inline");
+    const script = /<script>([\s\S]*)<\/script>/.exec(response.text)![1];
+    const style = /<style>([\s\S]*)<\/style>/.exec(response.text)![1];
+    const hash = (source: string) => `'sha256-${createHash("sha256").update(source).digest("base64")}'`;
+    expect(csp).toContain(`script-src ${hash(script)}`);
+    expect(csp).toContain(`style-src ${hash(style)}`);
+    expect(response.text).not.toMatch(/\b(src|href)=/);
+    expect(script).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
+    expect(response.text).not.toContain(token);
+  });
+
+  it("answers every path under a wrong or missing token with the same not-found response", async () => {
+    const fresh = await startDaemon();
+    const beforeToken = await page(fresh, "/pair/anything");
+    const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const wrong = `${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`;
+
+    const responses = [
+      beforeToken,
+      await page(daemon, `/pair/${wrong}`),
+      await page(daemon, `/pair/${wrong}/api/pending`),
+      await page(daemon, `/pair/${wrong}/api/approve`, { method: "POST", body: { code: "ABCDEFGH" } }),
+      await page(daemon, `/pair/${wrong}/api/deny`, { method: "DELETE" }),
+      await page(daemon, `/pair/${wrong}/elsewhere`),
+      await page(daemon, "/pair/"),
+      await page(daemon, `/pair/${token}/`),
+      await page(daemon, `/pair/${token}/api/unknown`)
+    ];
+    for (const response of responses) {
+      expect({ status: response.status, text: response.text }).toEqual({
+        status: 404,
+        text: beforeToken.text
+      });
+    }
+    expect(beforeToken.json.error).toMatchObject({
+      code: ERROR_CODES.INVALID_MESSAGE,
+      message: "Unknown route"
+    });
+  });
+
+  it("accepts only loopback host names on the daemon's port", async () => {
+    const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const { port } = new URL(daemon.daemonUrl);
+
+    for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]) {
+      expect((await page(daemon, `/pair/${token}/api/pending`, { headers: { host } })).status, host).toBe(
+        200
+      );
+    }
+    for (const host of [`evil.example:${port}`, `127.0.0.1:${Number(port) + 1}`, "localhost"]) {
+      const response = await page(daemon, `/pair/${token}/api/pending`, { headers: { host } });
+      expect(response.status, host).toBe(400);
+      expect(response.json.error.code).toBe(ERROR_CODES.INVALID_MESSAGE);
+    }
+  });
+
+  it("refuses cross-site decisions and accepts same-origin or origin-less ones", async () => {
+    const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const { port } = new URL(daemon.daemonUrl);
+    const first = await requestPairing(daemon);
+
+    for (const headers of [
+      { origin: FOUNDRY_ORIGIN },
+      { origin: `http://localhost:${port}` },
+      { origin: "null" },
+      { "sec-fetch-site": "cross-site" }
+    ] as Record<string, string>[]) {
+      const response = await page(daemon, `/pair/${token}/api/deny`, {
+        method: "POST",
+        headers,
+        body: { code: first.pending.code }
+      });
+      expect(response.status, JSON.stringify(headers)).toBe(403);
+      expect(response.json.error.code).toBe(ERROR_CODES.UNAUTHORIZED);
+    }
+    expect(daemon.pendingPairings.has(first.pending.code)).toBe(true);
+
+    const sameOrigin = await page(daemon, `/pair/${token}/api/deny`, {
+      method: "POST",
+      headers: { origin: `http://127.0.0.1:${port}`, "sec-fetch-site": "same-origin" },
+      body: { code: first.pending.code }
+    });
+    expect(sameOrigin).toMatchObject({ status: 200, json: { denied: true } });
+
+    const second = await requestPairing(daemon);
+    const denial = next(second.browser);
+    const originless = await page(daemon, `/pair/${token}/api/deny`, {
+      method: "POST",
+      body: { code: second.pending.code }
+    });
+    expect(originless).toMatchObject({ status: 200, json: { denied: true } });
+    expect(await denial).toMatchObject({ type: MESSAGE_TYPES.PAIRING_RESULT, ok: false });
+  });
+
+  it("approves only the code in the request body and hands the credential to the waiting browser", async () => {
+    const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const { browser, pending } = await requestPairing(daemon);
+
+    for (const body of [undefined, {}, { code: pending.code, label: "Other" }, { code: 12345678 }]) {
+      const response = await page(daemon, `/pair/${token}/api/approve`, { method: "POST", body });
+      expect(response.status, JSON.stringify(body)).toBe(400);
+      expect(response.json.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
+    }
+    expect(daemon.config.pairings).toHaveLength(0);
+
+    const result = next(browser);
+    const approved = await page(daemon, `/pair/${token}/api/approve`, {
+      method: "POST",
+      body: { code: pending.code }
+    });
+    expect(approved.status).toBe(200);
+    expect(approved.headers["cache-control"]).toBe("no-store");
+    expect(approved.headers["referrer-policy"]).toBe("no-referrer");
+    expect(approved.json).toMatchObject({ replaced: false, pairing: { clientId: HARNESS_CLIENT_ID } });
+    expect(JSON.stringify(approved.json)).not.toContain("credentialDigest");
+    expect(await result).toMatchObject({ type: MESSAGE_TYPES.PAIRING_RESULT, ok: true });
+    expect(daemon.config.pairings).toHaveLength(1);
+  });
+
+  it("delivers hostile world and user names only as JSON data, never as markup", async () => {
+    const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const hostile = '<img src=x onerror="alert(1)"></script><script>alert(2)</script>';
+    await requestPairing(daemon, { worldTitle: hostile, userName: hostile });
+
+    const listed = await page(daemon, `/pair/${token}/api/pending`);
+    expect(listed.headers["content-type"]).toBe("application/json; charset=utf-8");
+    expect(listed.json.pending[0]).toMatchObject({ worldTitle: hostile, userName: hostile });
+    const html = await page(daemon, `/pair/${token}`);
+    expect(html.text).not.toContain("onerror");
+    expect(html.text).not.toContain("alert(");
+  });
+
+  it("keeps two browsers of one GM apart and marks a request that would replace a pairing", async () => {
+    const config = createEmptyConfig();
+    addPairing(config, { pairingId: "pair-zen", credential: "z".repeat(43), label: "Old Zen" });
+    const daemon = await startDaemon({ config, openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const zen = await requestPairing(daemon, { label: "Zen Browser" });
+    await requestPairing(daemon, { clientId: SECOND_CLIENT_ID, label: "Zen Browser" });
+
+    const listed = (await page(daemon, `/pair/${token}/api/pending`)).json.pending;
+    expect(listed.map((entry: any) => entry.clientId)).toEqual([HARNESS_CLIENT_ID, SECOND_CLIENT_ID]);
+    expect(listed[0].replaces).toMatchObject({ pairingId: "pair-zen", label: "Old Zen" });
+    expect(listed[1].replaces).toBeNull();
+
+    const approved = await page(daemon, `/pair/${token}/api/approve`, {
+      method: "POST",
+      body: { code: zen.pending.code }
+    });
+    expect(approved.json).toMatchObject({ replaced: true, pairing: { pairingId: "pair-zen" } });
+  });
+
+  it("reports an expired or superseded code as a failure instead of an approval", async () => {
+    const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const expired = await requestPairing(daemon);
+    daemon.pendingPairings.get(expired.pending.code)!.expiresAt = Date.now() - 1;
+
+    const expiredApproval = await page(daemon, `/pair/${token}/api/approve`, {
+      method: "POST",
+      body: { code: expired.pending.code }
+    });
+    expect(expiredApproval.status).toBe(409);
+    expect(expiredApproval.json.error.code).toBe(ERROR_CODES.PAIRING_EXPIRED);
+
+    const superseded = await requestPairing(daemon);
+    await requestPairing(daemon);
+    const supersededApproval = await page(daemon, `/pair/${token}/api/approve`, {
+      method: "POST",
+      body: { code: superseded.pending.code }
+    });
+    expect(supersededApproval.status).toBe(409);
+    expect(supersededApproval.json.error.code).toBe(ERROR_CODES.PAIRING_NOT_FOUND);
+    expect(daemon.config.pairings).toHaveLength(0);
+  });
+
+  it("limits decision attempts under the valid token without changing wrong-token answers", async () => {
+    const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const decide = () =>
+      page(daemon, `/pair/${token}/api/deny`, { method: "POST", body: { code: "ABCDEFGH" } });
+
+    for (let attempt = 0; attempt < PAIRING_ATTEMPT_LIMIT; attempt += 1)
+      expect((await decide()).json.error.code).toBe(ERROR_CODES.PAIRING_NOT_FOUND);
+    const limited = await decide();
+    expect(limited.status).toBe(429);
+    expect(limited.json.error).toMatchObject({
+      code: ERROR_CODES.BRIDGE_BUSY,
+      details: { reason: "rate_limited" }
+    });
+    expect((await page(daemon, `/pair/${token}/api/pending`)).status).toBe(200);
+    expect((await page(daemon, "/pair/not-the-token/api/deny", { method: "POST", body: {} })).status).toBe(
+      404
+    );
+  });
+
+  it("cuts off an open page when the client credential rotates", async () => {
+    const { opener, urls } = recordingOpener();
+    const daemon = await startDaemon({ openBrowser: opener });
+    const token = await openedToken(daemon);
+    expect((await page(daemon, `/pair/${token}/api/pending`)).status).toBe(200);
+
+    const socket = await cli(daemon);
+    expect(await control(socket, "auth.rotate-client")).toMatchObject({ ok: true });
+
+    expect((await page(daemon, `/pair/${token}`)).status).toBe(404);
+    expect((await page(daemon, `/pair/${token}/api/pending`)).status).toBe(404);
+    const rotated = await openedToken(daemon);
+    expect(rotated).not.toBe(token);
+    expect(urls.at(-1)).toBe(`http://${new URL(daemon.daemonUrl).host}/pair/${rotated}`);
+    expect((await page(daemon, `/pair/${rotated}/api/pending`)).status).toBe(200);
+  });
+
+  it("never writes the page token into the daemon log", async () => {
+    const logs = captureLogs();
+    const daemon = await startDaemon({
+      openBrowser: async () => ({ opened: false, reason: "opener_failed", cause: 3 }),
+      logger: logs.logger
+    });
+    const socket = await cli(daemon);
+    expect(await control(socket, "auth.open")).toMatchObject({ ok: false });
+    const token = daemon.config.pairingConsoleToken!;
+    await page(daemon, `/pair/${token}/api/approve`, { method: "POST", body: "{" });
+    await page(daemon, `/pair/${token}/api/pending`, { headers: { host: "evil.example" } });
+    await page(daemon, `/pair/${token}%ZZ`);
+
+    expect(logs.read()).toContain("The pairing page could not be opened");
+    expect(logs.read()).not.toContain(token);
+  });
+});
+
+describe("pairing page opening", () => {
+  it("opens the page once per pairing burst and not at all when auto-open is disabled", async () => {
+    const { opener, urls } = recordingOpener();
+    const daemon = await startDaemon({ openBrowser: opener });
+    await requestPairing(daemon);
+    await vi.waitFor(() => expect(opener).toHaveBeenCalledTimes(1));
+    await requestPairing(daemon, { clientId: SECOND_CLIENT_ID });
+    expect(opener).toHaveBeenCalledTimes(1);
+    expect(urls[0]).toBe(
+      `http://${new URL(daemon.daemonUrl).host}/pair/${daemon.config.pairingConsoleToken}`
+    );
+
+    daemon.lastAutoOpenAt -= 60_000;
+    await requestPairing(daemon);
+    await vi.waitFor(() => expect(opener).toHaveBeenCalledTimes(2));
+
+    const quiet = recordingOpener();
+    const disabled = await startDaemon({ openBrowser: quiet.opener, pairingAutoOpen: false });
+    await requestPairing(disabled);
+    const socket = await cli(disabled);
+    expect((await control(socket, "auth.pending")).result).toMatchObject({ lastPageOpen: null });
+    expect(quiet.opener).not.toHaveBeenCalled();
+  });
+
+  it("opens the page on explicit request without a bridge and returns no secret", async () => {
+    const { opener } = recordingOpener();
+    const daemon = await startDaemon({ openBrowser: opener });
+    await requestPairing(daemon);
+    await vi.waitFor(() => expect(opener).toHaveBeenCalledTimes(1));
+    const socket = await cli(daemon);
+
+    const first = await control(socket, "auth.open");
+    const again = await control(socket, "auth.open");
+
+    expect(first).toMatchObject({ ok: true, result: { opened: true } });
+    expect(again).toEqual(first);
+    expect(opener).toHaveBeenCalledTimes(3);
+    expect(daemon.getConnectionInfo().bridge.connected).toBe(false);
+    for (const response of [first, again, await control(socket, "auth.pending")])
+      expect(JSON.stringify(response)).not.toContain(daemon.config.pairingConsoleToken);
+    expect((await control(socket, "auth.pending")).result.lastPageOpen).toMatchObject({
+      trigger: "explicit",
+      opened: true
+    });
+  });
+
+  it("coalesces concurrent explicit opens into one opener attempt", async () => {
+    let release: (outcome: BrowserOpenOutcome) => void = () => {};
+    const opener = vi.fn<BrowserOpener>(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        })
+    );
+    const daemon = await startDaemon({ openBrowser: opener });
+    const first = await cli(daemon);
+    const second = await cli(daemon);
+
+    const answers = Promise.all([control(first, "auth.open"), control(second, "auth.open")]);
+    await vi.waitFor(() => expect(opener).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release({ opened: true });
+
+    expect((await answers).map((answer) => answer.ok)).toEqual([true, true]);
+    expect(opener).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports an opener failure with a safe reason and without the page address", async () => {
+    const failing = await startDaemon({
+      openBrowser: async () => ({ opened: false, reason: "opener_unavailable", cause: "ENOENT" })
+    });
+    const socket = await cli(failing);
+    const failure = await control(socket, "auth.open");
+    expect(failure).toMatchObject({
+      ok: false,
+      error: {
+        code: ERROR_CODES.PAIRING_OPEN_FAILED,
+        details: { reason: "opener_unavailable", cause: "ENOENT" }
+      }
+    });
+    expect(JSON.stringify(failure)).not.toContain("/pair/");
+    expect((await control(socket, "auth.pending")).result.lastPageOpen).toMatchObject({
+      trigger: "explicit",
+      opened: false,
+      reason: "opener_unavailable"
+    });
+
+    const throwing = await startDaemon({
+      openBrowser: async () => {
+        throw new Error("spawn xdg-open http://127.0.0.1/pair/secret");
+      }
+    });
+    const thrown = await control(await cli(throwing), "auth.open");
+    expect(thrown.error).toMatchObject({
+      code: ERROR_CODES.PAIRING_OPEN_FAILED,
+      details: { reason: "opener_failed" }
+    });
+    expect(JSON.stringify(thrown)).not.toContain("secret");
+
+    const unconfigured = await startDaemon();
+    expect((await control(await cli(unconfigured), "auth.open")).error).toMatchObject({
+      code: ERROR_CODES.PAIRING_OPEN_FAILED,
+      details: { reason: "no_opener" }
+    });
+  });
+
+  it("refuses auth.open params and a foreign release through the ordinary control checks", async () => {
+    const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
+    const socket = await cli(daemon);
+    const withParams = await control(socket, "auth.open", { url: "http://example.test" });
+    expect(withParams.error.code).toBe(ERROR_CODES.INVALID_MESSAGE);
+
+    const foreign = next(socket);
+    socket.send(
+      JSON.stringify({
+        protocolVersion: "0.0.1",
+        type: MESSAGE_TYPES.DAEMON_REQUEST,
+        id: "foreign-open",
+        operation: "auth.open",
+        params: {}
+      })
+    );
+    expect((await foreign).error.code).toBe(ERROR_CODES.UNSUPPORTED_PROTOCOL_VERSION);
+    expect(daemon.config.pairingConsoleToken).toBeUndefined();
+  });
+
+  it.each([
+    [[], undefined, true],
+    [["--no-auto-open-pairing"], undefined, false],
+    [[], false, false],
+    [["--no-auto-open-pairing"], true, false]
+  ] as const)(
+    "resolves bridge serve %j with pairingAutoOpen %j to auto-open %j",
+    async (flags, key, expected) => {
+      const createBridgeDaemon = vi.fn(() => ({
+        start: vi.fn(async () => {}),
+        whenStopped: vi.fn(async () => {}),
+        getConnectionInfo: vi.fn(() => ({ daemonUrl: "ws://127.0.0.1:47833", bridge: {} }))
+      }));
+      const config = { ...createEmptyConfig(), ...(key === undefined ? {} : { pairingAutoOpen: key }) };
+      const result = await runCommandWithBaseArgs(
+        ["node", "fvtt-world-cli", "bridge", "serve", ...flags],
+        undefined,
+        {
+          configStore: createInMemoryConfigStore(config),
+          createBridgeDaemon: createBridgeDaemon as never
+        }
+      );
+
+      expect(result.error).toBeNull();
+      expect(createBridgeDaemon).toHaveBeenCalledWith(
+        expect.objectContaining({ pairingAutoOpen: expected, openBrowser: expect.any(Function) })
+      );
+    }
+  );
+});
+
+describe("pairing page token storage", () => {
+  function fileStore() {
+    const directory = mkdtempSync(join(tmpdir(), "fvtt-world-cli-pairing-"));
+    directories.push(directory);
+    return { directory, store: createCliConfigStore(join(directory, "config.json")) };
+  }
+
+  it("creates the token on first use without losing a concurrent config change", async () => {
+    const { directory, store } = fileStore();
+    const config = createEmptyConfig();
+    addPairing(config, { pairingId: "pair-1", credential: "p".repeat(43) });
+    store.writeConfig(config);
+    const daemon = await startDaemon({ configStore: store, openBrowser: recordingOpener().opener });
+    expect(store.readConfig()?.pairingConsoleToken).toBeUndefined();
+
+    const onDisk = JSON.parse(readFileSync(store.getConfigPath(), "utf8"));
+    writeFileSync(
+      store.getConfigPath(),
+      JSON.stringify({ ...onDisk, uploadLimitBytes: 1234, skillInstalls: ["/skills/a"] })
+    );
+    const token = await openedToken(daemon);
+
+    expect(store.readConfig()).toMatchObject({
+      deviceCredential: config.deviceCredential,
+      pairingConsoleToken: token,
+      uploadLimitBytes: 1234,
+      skillInstalls: ["/skills/a"],
+      pairings: [expect.objectContaining({ pairingId: "pair-1" })]
+    });
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await openedToken(daemon)).toBe(token);
+    expect(readdirSync(directory)).toEqual(["config.json"]);
+  });
+
+  it("keeps the token out of config get", async () => {
+    const config = { ...createEmptyConfig(), pairingConsoleToken: "t".repeat(43), pairingAutoOpen: false };
+    for (const json of [true, false]) {
+      const result = await runCommandWithBaseArgs(
+        ["node", "fvtt-world-cli", ...(json ? ["--json"] : []), "config", "get"],
+        undefined,
+        { configStore: createInMemoryConfigStore(config) }
+      );
+      expect(result.error).toBeNull();
+      expect(result.stdout).not.toContain("t".repeat(43));
+    }
+  });
+});

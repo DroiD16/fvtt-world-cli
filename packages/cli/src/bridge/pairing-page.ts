@@ -1,0 +1,318 @@
+import { createHash } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+import { DAEMON_OPERATION_DEFINITIONS, ERROR_CODES, validateSchema } from "@fvtt-world-cli/protocol";
+
+import { equalSecret, readJsonBody, sendHttpError, sendJsonResponse } from "./daemon-http.js";
+
+export const PAIRING_PATH_PREFIX = "/pair/";
+export const PAIRING_ATTEMPT_LIMIT = 10;
+export const PAIRING_ATTEMPT_WINDOW_MS = 60_000;
+
+const LOOPBACK_HOST_NAMES = ["127.0.0.1", "localhost", "[::1]"];
+
+const PAGE_STYLE = `
+body { font: 15px/1.45 system-ui, sans-serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; color: #1d1d1f; background: #fafafa; }
+h1 { font-size: 1.4rem; }
+.request { background: #fff; border: 1px solid #ccc; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+.request h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0 0 .75rem; }
+dt { color: #555; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.code { font: 600 1.2rem ui-monospace, monospace; letter-spacing: .1em; }
+.warning { color: #8a4b00; }
+button { font: inherit; padding: .4rem 1rem; margin-right: .5rem; cursor: pointer; }
+#status { min-height: 1.5rem; font-weight: 600; }
+#status.error { color: #b00020; }
+#status.done { color: #16632d; }
+`;
+
+const PAGE_SCRIPT = `
+const base = location.pathname;
+const list = document.getElementById("requests");
+const status = document.getElementById("status");
+let shown = null;
+let stopped = false;
+const node = (tag, text, className) => {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+};
+const say = (text, kind) => {
+  status.textContent = text;
+  status.className = kind || "";
+};
+const invalid = () => {
+  stopped = true;
+  list.replaceChildren();
+  say("This page link is no longer valid. Ask your agent to open the pairing page again.", "error");
+};
+const failure = (action, error) => {
+  if (error.code === "PAIRING_EXPIRED") return "This request expired and was not approved. Click Pair in Foundry to send a new one.";
+  if (error.code === "PAIRING_NOT_FOUND")
+    return "This request is no longer waiting: it expired, Foundry closed it, or the same browser sent a newer one. Nothing was " + (action === "approve" ? "approved." : "denied.");
+  return (action === "approve" ? "Approval failed: " : "Denial failed: ") + error.message + " (" + error.code + ")";
+};
+const decide = async (action, request) => {
+  say(action === "approve" ? "Approving..." : "Denying...");
+  try {
+    const response = await fetch(base + "/api/" + action, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: request.code })
+    });
+    if (response.status === 404) return invalid();
+    const body = await response.json();
+    if (!response.ok) say(failure(action, body.error), "error");
+    else if (action === "deny") say("Denied the request from " + request.label + ". Foundry shows that pairing failed.", "done");
+    else if (body.replaced) say("Approved " + request.label + " for " + request.worldTitle + ". The previous pairing of this browser was replaced. Foundry connects on its own.", "done");
+    else say("Approved " + request.label + " for " + request.worldTitle + ". Foundry connects on its own.", "done");
+  } catch {
+    say("The local helper did not answer. It may have stopped.", "error");
+  }
+  shown = null;
+  await poll();
+};
+const render = (pending) => {
+  list.replaceChildren();
+  if (!pending.length) {
+    list.append(node("p", "No pairing request is waiting. In Foundry, open World CLI, then Authorization, and click Pair."));
+    return;
+  }
+  for (const request of pending) {
+    const card = node("section", undefined, "request");
+    card.append(node("h2", request.worldTitle));
+    const fields = node("dl");
+    for (const [label, value, className] of [
+      ["Code", request.code, "code"],
+      ["World", request.worldTitle + " (" + request.worldId + ")"],
+      ["GM", request.userName + " (" + request.userId + ")"],
+      ["Browser", request.label],
+      ["Browser id", request.clientId],
+      ["Foundry address", request.origin],
+      ["Expires", new Date(request.expiresAt).toLocaleTimeString()]
+    ])
+      fields.append(node("dt", label), node("dd", value, className));
+    card.append(fields);
+    if (request.replaces)
+      card.append(node("p", "Approving replaces the existing pairing of this browser (" + request.replaces.label + ", last seen " + new Date(request.replaces.lastSeenAt).toLocaleString() + "). Its old credential stops working.", "warning"));
+    card.append(node("p", "Approve only if this code matches the one Foundry shows."));
+    const approve = node("button", "Approve");
+    approve.type = "button";
+    approve.addEventListener("click", () => decide("approve", request));
+    const deny = node("button", "Deny");
+    deny.type = "button";
+    deny.addEventListener("click", () => decide("deny", request));
+    card.append(approve, deny);
+    list.append(card);
+  }
+};
+const poll = async () => {
+  if (stopped) return;
+  try {
+    const response = await fetch(base + "/api/pending", { cache: "no-store" });
+    if (response.status === 404) return invalid();
+    const body = await response.json();
+    const snapshot = JSON.stringify(body.pending);
+    if (snapshot !== shown) {
+      shown = snapshot;
+      render(body.pending);
+    }
+  } catch {
+    say("Waiting for the local helper to answer...", "error");
+  }
+};
+const loop = async () => {
+  await poll();
+  if (!stopped) setTimeout(loop, 2000);
+};
+loop();
+`;
+
+const PAGE_HTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World CLI pairing approval</title>
+<style>${PAGE_STYLE}</style>
+</head>
+<body>
+<h1>World CLI pairing approval</h1>
+<p>A Foundry browser asks to connect to the local World CLI helper on this computer. Approve it only if you started the pairing yourself and the details match.</p>
+<p id="status" role="status"></p>
+<div id="requests"></div>
+<script>${PAGE_SCRIPT}</script>
+</body>
+</html>
+`;
+
+function sourceHash(source: string) {
+  return `'sha256-${createHash("sha256").update(source, "utf8").digest("base64")}'`;
+}
+
+const PAGE_CSP = [
+  "default-src 'none'",
+  `script-src ${sourceHash(PAGE_SCRIPT)}`,
+  `style-src ${sourceHash(PAGE_STYLE)}`,
+  "connect-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'"
+].join("; ");
+
+const PAIRING_ROUTE_METHODS: Record<string, "GET" | "POST"> = {
+  "": "GET",
+  "/api/pending": "GET",
+  "/api/approve": "POST",
+  "/api/deny": "POST"
+};
+
+const PAIRING_DECISION_SCHEMA = DAEMON_OPERATION_DEFINITIONS["auth.deny"].paramsSchema;
+
+export type PairingOperation = "auth.pending" | "auth.approve" | "auth.deny";
+export type PairingOperationOutcome =
+  | { ok: true; result: unknown }
+  | { ok: false; error: { code: string; message: string; details: Record<string, unknown> } };
+
+export interface PairingPageBackend {
+  listenAuthority(): string;
+  token(): string | undefined;
+  runOperation(
+    operation: PairingOperation,
+    params: Record<string, unknown>
+  ): Promise<PairingOperationOutcome>;
+}
+
+function sendNotFound(response: ServerResponse) {
+  sendHttpError(response, { status: 404, code: ERROR_CODES.INVALID_MESSAGE, message: "Unknown route" });
+}
+
+function sendOutcome(response: ServerResponse, outcome: PairingOperationOutcome) {
+  if (outcome.ok) {
+    sendJsonResponse(response, 200, outcome.result);
+    return;
+  }
+  sendHttpError(response, {
+    status: outcome.error.code === ERROR_CODES.INVALID_PARAMS ? 400 : 409,
+    ...outcome.error
+  });
+}
+
+export function createPairingPage(backend: PairingPageBackend) {
+  let attempts = { token: "", windowStartedAt: 0, count: 0 };
+
+  const allowedHosts = () => {
+    const port = new URL(`http://${backend.listenAuthority()}`).port;
+    return LOOPBACK_HOST_NAMES.map((name) => (port ? `${name}:${port}` : name));
+  };
+
+  const withinAttemptLimit = (token: string) => {
+    const now = Date.now();
+    if (attempts.token !== token || now - attempts.windowStartedAt >= PAIRING_ATTEMPT_WINDOW_MS)
+      attempts = { token, windowStartedAt: now, count: 0 };
+    attempts.count += 1;
+    return attempts.count <= PAIRING_ATTEMPT_LIMIT;
+  };
+
+  const crossSite = (request: IncomingMessage) => {
+    const origin = request.headers.origin;
+    if (origin !== undefined && origin !== `http://${request.headers.host}`) return true;
+    return request.headers["sec-fetch-site"] === "cross-site";
+  };
+
+  return {
+    async handle(request: IncomingMessage, response: ServerResponse) {
+      response.setHeader("referrer-policy", "no-referrer");
+      response.setHeader("x-content-type-options", "nosniff");
+      response.setHeader("x-frame-options", "DENY");
+      if (!allowedHosts().includes(request.headers.host ?? "")) {
+        sendHttpError(response, { status: 400, code: ERROR_CODES.INVALID_MESSAGE, message: "Invalid Host" });
+        return;
+      }
+      const { pathname } = new URL(request.url ?? "/", "http://pairing.invalid");
+      const remainder = pathname.startsWith(PAIRING_PATH_PREFIX)
+        ? pathname.slice(PAIRING_PATH_PREFIX.length)
+        : "";
+      const slash = remainder.indexOf("/");
+      const token = slash === -1 ? remainder : remainder.slice(0, slash);
+      const route = slash === -1 ? "" : remainder.slice(slash);
+      const current = backend.token();
+      const method = PAIRING_ROUTE_METHODS[route];
+      if (!current || !equalSecret(token, current) || !method) {
+        sendNotFound(response);
+        return;
+      }
+      if (request.method !== method) {
+        response.setHeader("allow", method);
+        sendHttpError(response, {
+          status: 405,
+          code: ERROR_CODES.INVALID_MESSAGE,
+          message: `This pairing route accepts ${method} only`
+        });
+        return;
+      }
+      if (route === "") {
+        const html = Buffer.from(PAGE_HTML, "utf8");
+        response.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "content-length": html.length,
+          "content-security-policy": PAGE_CSP,
+          "cache-control": "no-store",
+          connection: "close"
+        });
+        response.end(html);
+        return;
+      }
+      if (route === "/api/pending") {
+        sendOutcome(response, await backend.runOperation("auth.pending", {}));
+        return;
+      }
+      if (crossSite(request)) {
+        sendHttpError(response, {
+          status: 403,
+          code: ERROR_CODES.UNAUTHORIZED,
+          message: "Pairing decisions are accepted only from the pairing page itself"
+        });
+        return;
+      }
+      if (!withinAttemptLimit(token)) {
+        response.setHeader("retry-after", String(Math.ceil(PAIRING_ATTEMPT_WINDOW_MS / 1000)));
+        sendHttpError(response, {
+          status: 429,
+          code: ERROR_CODES.BRIDGE_BUSY,
+          message: `Too many pairing decisions; wait a minute before trying again`,
+          details: {
+            reason: "rate_limited",
+            limit: PAIRING_ATTEMPT_LIMIT,
+            windowMs: PAIRING_ATTEMPT_WINDOW_MS
+          }
+        });
+        return;
+      }
+      const body = await readJsonBody(request);
+      if (!body.ok) {
+        sendHttpError(response, body.error);
+        return;
+      }
+      const errors = validateSchema(PAIRING_DECISION_SCHEMA, body.value);
+      if (errors.length > 0) {
+        sendHttpError(response, {
+          status: 400,
+          code: ERROR_CODES.INVALID_PARAMS,
+          message: "A pairing decision needs exactly one pending code",
+          details: { errors }
+        });
+        return;
+      }
+      sendOutcome(
+        response,
+        await backend.runOperation(route === "/api/approve" ? "auth.approve" : "auth.deny", {
+          code: (body.value as { code: string }).code
+        })
+      );
+    }
+  };
+}

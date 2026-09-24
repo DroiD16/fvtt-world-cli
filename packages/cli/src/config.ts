@@ -77,6 +77,11 @@ export const PersistedCliConfigSchema = z
     pairings: z.array(PairingSchema),
     skillInstalls: z.array(z.string().min(1)).optional(),
     fileSourceDirectories: z.array(z.string().min(1)).optional(),
+    pairingConsoleToken: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{43}$/)
+      .optional(),
+    pairingAutoOpen: z.boolean().optional(),
     daemonIdleGraceMs: z
       .number()
       .int({ message: "daemonIdleGraceMs must be a positive integer of milliseconds" })

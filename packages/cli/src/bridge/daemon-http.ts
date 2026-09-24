@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { DAEMON_HTTP_BODY_MAX_BYTES, ERROR_CODES, createProtocolError } from "@fvtt-world-cli/protocol";
@@ -24,6 +25,12 @@ export function sendHttpError(response: ServerResponse, error: HttpErrorShape) {
   sendJsonResponse(response, error.status, {
     error: createProtocolError({ code: error.code, message: error.message, details: error.details ?? {} })
   });
+}
+
+export function equalSecret(left: string, right: string) {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 export function readBearerCredential(request: IncomingMessage): string | null {
