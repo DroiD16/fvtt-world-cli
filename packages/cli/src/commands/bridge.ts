@@ -1,5 +1,5 @@
-import { DEFAULT_UPLOAD_SIZE_LIMIT_BYTES } from "@fvtt-world-cli/protocol";
-import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
+import { DEFAULT_UPLOAD_SIZE_LIMIT_BYTES, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
+import { Command, InvalidArgumentError, Option } from "commander";
 
 import type { RegistrationContext } from "./shared.js";
 import { type BridgeDaemonOptions } from "../bridge/daemon.js";
@@ -11,10 +11,8 @@ import {
 } from "../config.js";
 import { createDaemonControlRunner } from "../daemon-control.js";
 import { type CliDependencies, write } from "../deps.js";
-import { localSuccessEnvelope, toTransportErrorEnvelope } from "../envelopes.js";
-import { exitCodeForErrorCode, renderProtocolError } from "../errors.js";
 import type { DaemonInfo } from "../lifecycle/http-client.js";
-import { inspectDaemon, type DaemonInspection } from "../lifecycle/status.js";
+import { inspectDaemon } from "../lifecycle/status.js";
 import { stopDaemon, type StopDaemonResult } from "../lifecycle/stop.js";
 import { parsePositiveInt } from "../parse.js";
 import { syncInstalledSkillCopies } from "../skill.js";
@@ -33,7 +31,7 @@ function formatDuration(ms: number) {
   return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
 
-export function renderDaemonStatus({ daemon, compatible, clientProtocolVersion }: DaemonInspection) {
+export function renderDaemonStatus(daemon: DaemonInfo) {
   const bridge = daemon.bridge.connected
     ? `connected to ${daemon.bridge.worldTitle ?? "?"} (${daemon.bridge.worldId ?? "?"})`
     : "not connected";
@@ -46,7 +44,7 @@ export function renderDaemonStatus({ daemon, compatible, clientProtocolVersion }
   return [
     `Daemon: ${daemon.state}${daemon.stopReason ? ` (${daemon.stopReason})` : ""}, ${daemon.managed ? "managed" : "not managed"}, pid ${daemon.pid}, up ${formatDuration(daemon.uptimeMs)}`,
     `URL: ${daemon.daemonUrl}`,
-    `Version: ${daemon.productVersion} (protocol ${daemon.protocolVersion})${compatible ? "" : ` - this CLI speaks ${clientProtocolVersion}; world commands are refused until both come from the same release`}`,
+    `Version: ${daemon.productVersion} (protocol ${daemon.protocolVersion})${daemon.protocolVersion === PROTOCOL_VERSION ? "" : ` - this CLI speaks ${PROTOCOL_VERSION}; world commands are refused until both come from the same release`}`,
     `Instance: ${daemon.instanceId}`,
     `Bridge: ${bridge}`,
     `Clients: ${daemon.clients.authorized} authorized; pending requests: ${daemon.requests.pending}; pending GM decisions: ${daemon.approvals.pending}; protected results: ${daemon.protectedResults.count}`,
@@ -56,29 +54,6 @@ export function renderDaemonStatus({ daemon, compatible, clientProtocolVersion }
 
 export function renderDaemonStop(result: StopDaemonResult) {
   return `Stopped daemon ${result.instanceId} (pid ${result.pid}) after ${formatDuration(result.waitedMs)}; address released.`;
-}
-
-async function runControlAction(
-  command: Command,
-  dependencies: CliDependencies,
-  action: () => Promise<{ result: unknown; human: string }>
-) {
-  const json = Boolean(command.optsWithGlobals().json);
-  try {
-    const outcome = await action();
-    if (json)
-      write(dependencies.stdout, `${JSON.stringify(localSuccessEnvelope(outcome.result), null, 2)}\n`);
-    else write(dependencies.stdout, `${outcome.human}\n`);
-  } catch (error) {
-    const envelope = toTransportErrorEnvelope(error);
-    if (json) write(dependencies.stdout, `${JSON.stringify(envelope, null, 2)}\n`);
-    else write(dependencies.stderr, `${renderProtocolError(envelope.error)}\n`);
-    throw new CommanderError(
-      exitCodeForErrorCode(envelope.error?.code),
-      "fvtt-world-cli.remoteError",
-      envelope.error?.message ?? "Daemon control request failed"
-    );
-  }
 }
 
 function controlOptions(command: Command, dependencies: CliDependencies) {
@@ -101,11 +76,11 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
     .command("status")
     .description("Show the running daemon's version, instance, clients, bridge session, and idle exit time")
     .action(async function bridgeStatus(this: Command) {
-      await runControlAction(this, dependencies, async () => {
-        const inspection = await inspectDaemon(controlOptions(this, dependencies));
+      await runDaemonControl(this, async () => {
+        const daemon = await inspectDaemon(controlOptions(this, dependencies));
         return {
-          result: { daemon: inspection.daemon as DaemonInfo, compatible: inspection.compatible },
-          human: renderDaemonStatus(inspection)
+          result: { daemon, compatible: daemon.protocolVersion === PROTOCOL_VERSION },
+          human: renderDaemonStatus(daemon)
         };
       });
     });
@@ -113,7 +88,7 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
     .command("stop")
     .description("Stop a managed daemon through its local control route and wait until its address is free")
     .action(async function bridgeStop(this: Command) {
-      await runControlAction(this, dependencies, async () => {
+      await runDaemonControl(this, async () => {
         const result = await stopDaemon({ ...controlOptions(this, dependencies), mode: "explicit" });
         return { result, human: renderDaemonStop(result) };
       });
@@ -192,7 +167,7 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
             daemon.stop().then(resolve, reject);
             return;
           }
-          const decision = daemon.requestShutdown({ mode: "signal" });
+          const decision = daemon.requestShutdown({ mode: "explicit" });
           if (decision.ok) {
             detach();
             return;

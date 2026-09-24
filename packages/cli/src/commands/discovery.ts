@@ -16,12 +16,8 @@ import type { RegistrationContext } from "./shared.js";
 import type { CommandResponseEnvelope } from "../transport-util.js";
 import { clientMaxPayloadOption, getCommandConfig } from "../config-io.js";
 import { listDocEntries, resolveDocsDirectory } from "../docs.js";
-import {
-  exitCodeForErrorCode,
-  localSuccessEnvelope,
-  renderProtocolError,
-  toTransportErrorEnvelope
-} from "../errors.js";
+import { localSuccessEnvelope, toTransportErrorEnvelope } from "../envelopes.js";
+import { exitCodeForErrorCode, renderProtocolError } from "../errors.js";
 import { type CliDependencies, write } from "../deps.js";
 
 const POLICY_AVAILABILITY_CODES: ReadonlySet<string> = new Set([

@@ -10,6 +10,7 @@ import {
 } from "@fvtt-world-cli/protocol";
 
 import { DaemonTransportError } from "../transport-util.js";
+import type { Deadline } from "./deadline.js";
 
 export const DAEMON_HTTP_TIMEOUT_MS = 5_000;
 const RESPONSE_MAX_BYTES = 64 * 1024;
@@ -42,6 +43,10 @@ export interface DaemonControlOptions {
   daemonUrl: string;
   deviceCredential: string;
   timeoutMs?: number;
+}
+
+export function boundedControl(control: DaemonControlOptions, deadline: Deadline): DaemonControlOptions {
+  return { ...control, timeoutMs: deadline.clamp(control.timeoutMs ?? DAEMON_HTTP_TIMEOUT_MS) };
 }
 
 export function daemonControlBaseUrl(daemonUrl: string) {

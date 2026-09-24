@@ -1,13 +1,7 @@
-import {
-  ERROR_CODES,
-  MESSAGE_TYPES,
-  PROTOCOL_VERSION,
-  createClientHello,
-  parseBridgeMessage
-} from "@fvtt-world-cli/protocol";
-import WebSocket from "ws";
+import { ERROR_CODES, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 
-import { normalizeIncomingData } from "../transport-util.js";
+import { connectDaemonClient } from "../client/send-command.js";
+import { DaemonTransportError } from "../transport-util.js";
 
 export const DAEMON_PROBE_TIMEOUT_MS = 3_000;
 
@@ -33,28 +27,22 @@ function occupied(message: string): DaemonProbe {
   };
 }
 
-function classifyAck(frame: Record<string, unknown>): DaemonProbe {
-  const error = (frame.error ?? {}) as { code?: string; message?: string; details?: Record<string, unknown> };
-  const remoteVersion = typeof frame.protocolVersion === "string" ? frame.protocolVersion : null;
-  if (frame.ok === true) {
-    return remoteVersion === PROTOCOL_VERSION
-      ? { status: "ready", protocolVersion: remoteVersion }
-      : {
-          status: "mismatch",
-          code: ERROR_CODES.DAEMON_VERSION_MISMATCH,
-          actualVersion: remoteVersion,
-          message: `The running daemon speaks protocol ${remoteVersion ?? "unknown"}, this client speaks ${PROTOCOL_VERSION}`
-        };
+function readString(value: unknown) {
+  return typeof value === "string" ? value : null;
+}
+
+function classifyHandshakeFailure(error: unknown): DaemonProbe {
+  if (!(error instanceof DaemonTransportError)) {
+    return occupied(error instanceof Error ? error.message : String(error));
   }
-  if (
-    error.code === ERROR_CODES.UNSUPPORTED_PROTOCOL_VERSION ||
-    (remoteVersion !== null && remoteVersion !== PROTOCOL_VERSION)
-  ) {
+  const details = error.details ?? {};
+  if (error.code === ERROR_CODES.UNSUPPORTED_PROTOCOL_VERSION) {
+    const actualVersion = readString(details.actualVersion);
     return {
       status: "mismatch",
       code: ERROR_CODES.DAEMON_VERSION_MISMATCH,
-      actualVersion: remoteVersion,
-      message: `The running daemon speaks protocol ${remoteVersion ?? "unknown"}, this client speaks ${PROTOCOL_VERSION}`
+      actualVersion,
+      message: `The running daemon speaks protocol ${actualVersion ?? "unknown"}, this client speaks ${PROTOCOL_VERSION}`
     };
   }
   if (error.code === ERROR_CODES.UNAUTHORIZED) {
@@ -65,67 +53,33 @@ function classifyAck(frame: Record<string, unknown>): DaemonProbe {
         "The running daemon rejected this client's credential; it was started from a different configuration"
     };
   }
-  if (error.code === ERROR_CODES.DAEMON_UNAVAILABLE && error.details?.reason === "stopping") {
+  if (error.code === ERROR_CODES.DAEMON_UNAVAILABLE && details.reason === "stopping") {
     return {
       status: "stopping",
-      instanceId: typeof error.details.instanceId === "string" ? error.details.instanceId : null,
-      stopReason: typeof error.details.stopReason === "string" ? error.details.stopReason : null
+      instanceId: readString(details.instanceId),
+      stopReason: readString(details.stopReason)
     };
   }
-  return occupied(`handshake rejected with ${error.code ?? "an unknown error"}`);
+  if (
+    error.code === ERROR_CODES.DAEMON_UNAVAILABLE &&
+    details.reason === "connect_error" &&
+    (error.cause as NodeJS.ErrnoException | undefined)?.code === "ECONNREFUSED"
+  ) {
+    return { status: "absent", message: error.message };
+  }
+  return occupied(error.message);
 }
 
-export function probeDaemon({
+export async function probeDaemon({
   daemonUrl,
   deviceCredential,
   timeoutMs = DAEMON_PROBE_TIMEOUT_MS
 }: DaemonProbeOptions): Promise<DaemonProbe> {
-  return new Promise<DaemonProbe>((resolve) => {
-    const socket = new WebSocket(daemonUrl, { handshakeTimeout: timeoutMs });
-    let settled = false;
-    let opened = false;
-    const settle = (probe: DaemonProbe) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      socket.removeAllListeners();
-      socket.on("error", () => {});
-      socket.terminate();
-      resolve(probe);
-    };
-    const timer = setTimeout(() => settle(occupied(`no handshake answer within ${timeoutMs}ms`)), timeoutMs);
-
-    socket.once("open", () => {
-      opened = true;
-      socket.send(JSON.stringify(createClientHello({ credential: deviceCredential })));
-    });
-    socket.once("message", (data) => {
-      const parsed = parseBridgeMessage(normalizeIncomingData(data));
-      if (!parsed.ok || typeof parsed.value !== "object" || parsed.value === null) {
-        settle(occupied("the first frame was not JSON"));
-        return;
-      }
-      const frame = parsed.value as Record<string, unknown>;
-      if (frame.type !== MESSAGE_TYPES.CLIENT_HELLO_ACK) {
-        settle(occupied(`the first frame was ${String(frame.type)}`));
-        return;
-      }
-      settle(classifyAck(frame));
-    });
-    socket.once("error", (error) => {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (!opened && code === "ECONNREFUSED") {
-        settle({ status: "absent", message: error.message });
-        return;
-      }
-      settle(occupied(error.message));
-    });
-    socket.once("close", (code, reason) => {
-      settle(
-        occupied(
-          `the connection closed (${code}) before a handshake answer: ${reason.toString() || "no reason"}`
-        )
-      );
-    });
-  });
+  try {
+    const client = await connectDaemonClient({ daemonUrl, deviceCredential, timeoutMs });
+    await client.close();
+    return { status: "ready", protocolVersion: PROTOCOL_VERSION };
+  } catch (error) {
+    return classifyHandshakeFailure(error);
+  }
 }

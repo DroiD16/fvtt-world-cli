@@ -2,21 +2,10 @@ import { dirname, join } from "node:path";
 
 import { ERROR_CODES, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 
-import {
-  type CliConfigStore,
-  type PersistedCliConfigV3,
-  createEmptyConfig,
-  resolveRemoteCommandConfig
-} from "../config.js";
-import { DaemonTransportError } from "../transport-util.js";
+import { type CliConfigStore, readOrCreateConfig, resolveRemoteCommandConfig } from "../config.js";
+import { DaemonTransportError, throwIfAborted } from "../transport-util.js";
 import { abortableSleep, createDeadline, type Deadline } from "./deadline.js";
-import {
-  DAEMON_HTTP_TIMEOUT_MS,
-  readDaemonInfo,
-  requestDaemonShutdown,
-  type DaemonControlOptions,
-  type DaemonInfo
-} from "./http-client.js";
+import { boundedControl, readDaemonInfo, requestDaemonShutdown, type DaemonInfo } from "./http-client.js";
 import { acquireDaemonLock } from "./lock.js";
 import { DAEMON_PROBE_TIMEOUT_MS, probeDaemon, type DaemonProbe } from "./probe.js";
 import { readDaemonShutdownFact, type DaemonShutdownFactReading } from "./shutdown-fact.js";
@@ -27,11 +16,6 @@ export const DAEMON_START_TIMEOUT_MS = 10_000;
 export const DAEMON_LOG_RELATIVE_PATH = join("logs", "daemon.log");
 const START_POLL_MS = 100;
 
-export interface LifecycleLogger {
-  info(payload: Record<string, unknown>, message: string): void;
-  warn(payload: Record<string, unknown>, message: string): void;
-}
-
 export interface DaemonRecoveryContext {
   lastKnownInstanceId: string;
 }
@@ -40,36 +24,19 @@ export interface EnsureDaemonOptions {
   configStore: CliConfigStore;
   spawn: DaemonSpawner;
   env?: NodeJS.ProcessEnv;
-  logger?: LifecycleLogger;
   recovery?: DaemonRecoveryContext;
   lockWaitMs?: number;
   startTimeoutMs?: number;
   stopTimeoutMs?: number;
-  probeTimeoutMs?: number;
-  httpTimeoutMs?: number;
   pollMs?: number;
   signal?: AbortSignal;
-  now?: () => number;
-  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
 export interface EnsureDaemonResult {
   daemonUrl: string;
   deviceCredential: string;
-  configPath: string;
-  stateDir: string;
   spawned: boolean;
   replaced: { instanceId: string; productVersion: string; protocolVersion: string } | null;
-}
-
-const silentLogger: LifecycleLogger = { info() {}, warn() {} };
-
-function readOrCreateConfig(configStore: CliConfigStore): PersistedCliConfigV3 {
-  const existing = configStore.readConfig();
-  if (existing && typeof existing.deviceCredential === "string") return existing as PersistedCliConfigV3;
-  const created = createEmptyConfig();
-  configStore.writeConfig(created);
-  return created;
 }
 
 function mismatchError(
@@ -84,15 +51,7 @@ function mismatchError(
   );
 }
 
-function bounded(control: DaemonControlOptions, deadline: Deadline): DaemonControlOptions {
-  return { ...control, timeoutMs: deadline.clamp(control.timeoutMs ?? DAEMON_HTTP_TIMEOUT_MS) };
-}
-
-function abortedError() {
-  return new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, "Stopped ensuring the daemon on request", {
-    reason: "closed"
-  });
-}
+const ENSURE_ACTION = "ensuring the daemon";
 
 export function assessRecovery(
   reading: DaemonShutdownFactReading,
@@ -146,38 +105,31 @@ export async function ensureDaemon({
   configStore,
   spawn,
   env = process.env,
-  logger = silentLogger,
   recovery,
   lockWaitMs,
   startTimeoutMs = DAEMON_START_TIMEOUT_MS,
   stopTimeoutMs = DAEMON_STOP_TIMEOUT_MS,
-  probeTimeoutMs = DAEMON_PROBE_TIMEOUT_MS,
-  httpTimeoutMs = DAEMON_HTTP_TIMEOUT_MS,
   pollMs = START_POLL_MS,
-  signal,
-  now = () => Date.now(),
-  sleep = abortableSleep
+  signal
 }: EnsureDaemonOptions): Promise<EnsureDaemonResult> {
   const configPath = configStore.getConfigPath();
   const stateDir = dirname(configPath);
   const lock = await acquireDaemonLock({
     stateDir,
     ...(lockWaitMs === undefined ? {} : { waitMs: lockWaitMs }),
-    now,
-    signal,
-    sleep: (ms) => sleep(ms, signal)
+    signal
   });
 
   try {
     const config = readOrCreateConfig(configStore);
     const { daemonUrl, deviceCredential } = resolveRemoteCommandConfig({ env, persistedConfig: config });
-    const control = { daemonUrl, deviceCredential, timeoutMs: httpTimeoutMs };
-    const base = { daemonUrl, deviceCredential, configPath, stateDir };
+    const control = { daemonUrl, deviceCredential };
+    const base = { daemonUrl, deviceCredential };
     const probe = (deadline?: Deadline) =>
       probeDaemon({
         daemonUrl,
         deviceCredential,
-        timeoutMs: deadline ? deadline.clamp(probeTimeoutMs) : probeTimeoutMs
+        timeoutMs: deadline ? deadline.clamp(DAEMON_PROBE_TIMEOUT_MS) : DAEMON_PROBE_TIMEOUT_MS
       });
 
     let current = await probe();
@@ -207,14 +159,14 @@ export async function ensureDaemon({
       const assessment = assessRecovery(readDaemonShutdownFact(stateDir), recovery);
       if (assessment.verdict !== "recover") throw assessment.error;
     }
-    if (signal?.aborted) throw abortedError();
+    throwIfAborted(signal, ENSURE_ACTION);
 
     if (current.status === "mismatch") {
       const mismatch = current;
-      const deadline = createDeadline(stopTimeoutMs, { now });
+      const deadline = createDeadline(stopTimeoutMs);
       let info: DaemonInfo;
       try {
-        info = await readDaemonInfo(bounded(control, deadline));
+        info = await readDaemonInfo(boundedControl(control, deadline));
       } catch (error) {
         const cause = error instanceof DaemonTransportError ? error : null;
         throw mismatchError(
@@ -243,7 +195,7 @@ export async function ensureDaemon({
       if (info.state !== "stopping") {
         try {
           await requestDaemonShutdown({
-            ...bounded(control, deadline),
+            ...boundedControl(control, deadline),
             instanceId: info.instanceId,
             mode: "ifIdle"
           });
@@ -270,17 +222,12 @@ export async function ensureDaemon({
           });
         }
       }
-      logger.info(
-        { instanceId: info.instanceId, productVersion: info.productVersion },
-        "Replacing an idle managed daemon of another release"
-      );
       const left = await waitForDaemonToLeave({
         ...control,
         instanceId: info.instanceId,
         deadline,
         pollMs,
-        signal,
-        sleep
+        signal
       });
       if (!left.portReleased) {
         throw new DaemonTransportError(
@@ -298,9 +245,9 @@ export async function ensureDaemon({
     }
 
     if (current.status === "stopping") {
-      const deadline = createDeadline(stopTimeoutMs, { now });
+      const deadline = createDeadline(stopTimeoutMs);
       while (current.status !== "absent") {
-        if (signal?.aborted) throw abortedError();
+        throwIfAborted(signal, ENSURE_ACTION);
         if (deadline.expired()) {
           throw new DaemonTransportError(
             ERROR_CODES.DAEMON_STOP_TIMEOUT,
@@ -308,7 +255,7 @@ export async function ensureDaemon({
             { reason: "stop_timeout", instanceId: current.status === "stopping" ? current.instanceId : null }
           );
         }
-        await sleep(deadline.clamp(pollMs), signal);
+        await abortableSleep(deadline.clamp(pollMs), signal);
         current = await probe(deadline);
       }
     }
@@ -333,14 +280,14 @@ export async function ensureDaemon({
         if (assessment.verdict !== "recover") throw assessment.error;
       }
     }
-    if (signal?.aborted) throw abortedError();
+    throwIfAborted(signal, ENSURE_ACTION);
 
     const logPath = join(stateDir, DAEMON_LOG_RELATIVE_PATH);
     await spawn({ daemonUrl, configPath, stateDir, logPath });
-    const startDeadline = createDeadline(startTimeoutMs, { now });
+    const startDeadline = createDeadline(startTimeoutMs);
     for (;;) {
-      await sleep(startDeadline.clamp(pollMs), signal);
-      if (signal?.aborted) throw abortedError();
+      await abortableSleep(startDeadline.clamp(pollMs), signal);
+      throwIfAborted(signal, ENSURE_ACTION);
       const started = await probe(startDeadline);
       if (started.status === "ready") {
         return { ...base, spawned: true, replaced };

@@ -66,8 +66,6 @@ export class ExecConnectError extends CommanderError {
   }
 }
 
-export { localErrorEnvelope, localSuccessEnvelope, toTransportErrorEnvelope } from "./envelopes.js";
-
 const TRANSPORT_DETAIL_REASONS = new Set([
   "timeout",
   "disconnected",

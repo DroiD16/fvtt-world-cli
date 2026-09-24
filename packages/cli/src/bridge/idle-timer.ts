@@ -10,9 +10,6 @@ export interface IdleTimerOptions {
   graceMs: number;
   holds: () => HoldSummary;
   onIdle: () => void;
-  now?: () => number;
-  setTimer?: (callback: () => void, delayMs: number) => unknown;
-  clearTimer?: (handle: unknown) => void;
 }
 
 export function holdsAreEmpty(summary: HoldSummary) {
@@ -32,30 +29,17 @@ export class IdleTimer {
   graceMs: number;
   private readonly holds: () => HoldSummary;
   private readonly onIdle: () => void;
-  private readonly now: () => number;
-  private readonly setTimer: (callback: () => void, delayMs: number) => unknown;
-  private readonly clearTimer: (handle: unknown) => void;
   private idleSince: number | null;
   private holdUntil: number | null;
   private notBefore: number | null;
-  private handle: unknown;
+  private handle: ReturnType<typeof setTimeout> | null;
   private targetAt: number | null;
   private disposed: boolean;
 
-  constructor({
-    graceMs,
-    holds,
-    onIdle,
-    now = () => Date.now(),
-    setTimer = (callback, delayMs) => setTimeout(callback, delayMs),
-    clearTimer = (handle) => clearTimeout(handle as NodeJS.Timeout)
-  }: IdleTimerOptions) {
+  constructor({ graceMs, holds, onIdle }: IdleTimerOptions) {
     this.graceMs = graceMs;
     this.holds = holds;
     this.onIdle = onIdle;
-    this.now = now;
-    this.setTimer = setTimer;
-    this.clearTimer = clearTimer;
     this.idleSince = null;
     this.holdUntil = null;
     this.notBefore = null;
@@ -71,7 +55,7 @@ export class IdleTimer {
   reevaluate() {
     if (this.disposed) return;
     const summary = this.holds();
-    const now = this.now();
+    const now = Date.now();
 
     if (hasLiveUsers(summary)) {
       this.idleSince = null;
@@ -92,12 +76,12 @@ export class IdleTimer {
 
     this.disarm();
     this.targetAt = targetAt;
-    this.handle = this.setTimer(() => this.fire(), Math.min(2_147_483_647, Math.max(0, targetAt - now)));
+    this.handle = setTimeout(() => this.fire(), Math.min(2_147_483_647, Math.max(0, targetAt - now)));
   }
 
   retryAfter(delayMs: number) {
     if (this.disposed) return;
-    this.notBefore = this.now() + delayMs;
+    this.notBefore = Date.now() + delayMs;
     this.reevaluate();
   }
 
@@ -108,7 +92,7 @@ export class IdleTimer {
 
   private disarm() {
     if (this.handle !== null) {
-      this.clearTimer(this.handle);
+      clearTimeout(this.handle);
       this.handle = null;
     }
     this.targetAt = null;
@@ -118,7 +102,7 @@ export class IdleTimer {
     this.handle = null;
     if (this.disposed) return;
     const summary = this.holds();
-    if (holdsAreEmpty(summary) && this.targetAt !== null && this.now() >= this.targetAt) {
+    if (holdsAreEmpty(summary) && this.targetAt !== null && Date.now() >= this.targetAt) {
       this.targetAt = null;
       this.onIdle();
       return;
