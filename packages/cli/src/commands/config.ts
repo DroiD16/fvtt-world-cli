@@ -1,6 +1,5 @@
 import { join } from "node:path";
 
-import { DEFAULT_DAEMON_URL } from "@fvtt-world-cli/protocol";
 import { Command } from "commander";
 
 import type { RegistrationContext } from "./shared.js";
@@ -37,10 +36,7 @@ export function registerConfig({ program, dependencies }: RegistrationContext) {
     .action(function setUploadLimit(this: Command, size: string) {
       const uploadLimitBytes = parseUploadLimitBytes(size);
       const persistedConfig = getStoredConfig(dependencies);
-      writeCliConfigUpdate(dependencies.configStore, persistedConfig, {
-        daemonUrl: persistedConfig?.daemonUrl ?? DEFAULT_DAEMON_URL,
-        uploadLimitBytes
-      });
+      writeCliConfigUpdate(dependencies.configStore, persistedConfig, { uploadLimitBytes });
 
       const payload = {
         configPath: dependencies.configStore.getConfigPath(),
