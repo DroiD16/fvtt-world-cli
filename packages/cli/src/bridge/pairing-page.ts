@@ -34,6 +34,7 @@ const status = document.getElementById("status");
 let shown = null;
 let stopped = false;
 let deciding = false;
+const waiting = "Waiting for the local helper to answer...";
 const node = (tag, text, className) => {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;
@@ -122,13 +123,14 @@ const poll = async () => {
     const response = await fetch(base + "/api/pending", { cache: "no-store" });
     if (response.status === 404) return invalid();
     const body = await response.json();
+    if (status.textContent === waiting) say("");
     const snapshot = JSON.stringify(body.pending);
     if (snapshot !== shown) {
       shown = snapshot;
       render(body.pending);
     }
   } catch {
-    say("Waiting for the local helper to answer...", "error");
+    say(waiting, "error");
   }
 };
 const loop = async () => {

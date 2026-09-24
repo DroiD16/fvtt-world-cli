@@ -496,6 +496,39 @@ describe("pairing page routes", () => {
     expect(pageRun.status.className).toBe("done");
   });
 
+  it("clears the waiting status once a poll after a failed one succeeds", async () => {
+    const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const script = /<script>([\s\S]*)<\/script>/.exec((await page(daemon, `/pair/${token}`)).text)![1];
+    const request = {
+      code: "ABCDEFGH",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      origin: FOUNDRY_ORIGIN,
+      worldId: "world-1",
+      worldTitle: "World",
+      userId: "gm-1",
+      userName: "GM",
+      clientId: HARNESS_CLIENT_ID,
+      label: "Zen Browser",
+      moduleVersion: "1.0.0",
+      originPaired: true,
+      replaces: null
+    };
+    let polls = 0;
+    const pageRun = runPageScript(script, () => {
+      polls += 1;
+      if (polls === 1) throw new TypeError("fetch failed");
+      return { status: 200, body: { pending: [request] } };
+    });
+
+    await vi.waitFor(() => expect(pageRun.status.textContent).toContain("Waiting for the local helper"));
+    expect(pageRun.status.className).toBe("error");
+    await pageRun.poll();
+    expect(pageRun.list.children).toHaveLength(1);
+    expect(pageRun.status.textContent).toBe("");
+    expect(pageRun.status.className).toBe("");
+  });
+
   it("flags a request whose Origin no stored pairing uses and still opens the page for it", async () => {
     const { opener } = recordingOpener();
     const daemon = await startDaemon({ openBrowser: opener });
