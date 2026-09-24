@@ -82,9 +82,12 @@ export const PairingSchema = z
   .strict();
 
 export class CliConfigError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
+  readonly code?: string;
+
+  constructor(message: string, options?: ErrorOptions & { code?: string }) {
     super(message, options);
     this.name = "CliConfigError";
+    this.code = options?.code;
   }
 }
 
@@ -278,7 +281,8 @@ function acquireConfigLock(lockPath: string) {
         : "A lock without a readable record is never reclaimed automatically; remove the lock file by hand if no fvtt-world-cli process is saving the config";
       const guard = reclaimGuardPath(lockPath);
       throw new CliConfigError(
-        `The CLI config lock ${lockPath} stayed held by ${holder} for longer than ${CONFIG_LOCK_WAIT_MS}ms. ${remedy}${existsSync(guard) ? `. The reclaim guard ${guard} was left behind by an interrupted reclaim and also has to be removed by hand` : ""}.`
+        `The CLI config lock ${lockPath} stayed held by ${holder} for longer than ${CONFIG_LOCK_WAIT_MS}ms. ${remedy}${existsSync(guard) ? `. The reclaim guard ${guard} was left behind by an interrupted reclaim and also has to be removed by hand` : ""}.`,
+        { code: "CONFIG_LOCK_TIMEOUT" }
       );
     }
     pauseSync(CONFIG_LOCK_POLL_MS);

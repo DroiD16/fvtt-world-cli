@@ -206,8 +206,8 @@ function normalizeOrigin(value: string | undefined): string | null {
 }
 
 function describeFailure(error: unknown) {
-  const failure = (error ?? {}) as { name?: string; code?: string; cause?: { code?: string } };
-  return { name: failure.name, code: failure.code ?? failure.cause?.code };
+  if (!(error instanceof CliConfigError)) return { err: error };
+  return { name: error.name, code: error.code ?? (error.cause as { code?: string } | undefined)?.code };
 }
 
 function digestCredential(value: string) {

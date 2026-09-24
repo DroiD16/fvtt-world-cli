@@ -1542,10 +1542,11 @@ describe("authorization daemon", () => {
     const directory = mkdtempSync(join(tmpdir(), "fvtt-world-cli-daemon-"));
     const store = createCliConfigStore(join(directory, "config.json"));
     store.update(() => ({ ...createEmptyConfig(), pairingConsoleToken: "t".repeat(43) }));
+    const warnings: string[] = [];
     const daemon = createBridgeDaemon({
       daemonUrl: `ws://127.0.0.1:${await freePort()}`,
       configStore: store,
-      logger: pino({ level: "silent" })
+      logger: pino({ level: "warn" }, { write: (line: string) => warnings.push(line) })
     });
     daemons.push(daemon);
     await daemon.start();
@@ -1559,6 +1560,9 @@ describe("authorization daemon", () => {
         ok: false,
         error: { code: ERROR_CODES.INTERNAL_ERROR, details: { reason: "config_error" } }
       });
+      expect(warnings.map((line) => JSON.parse(line))).toContainEqual(
+        expect.objectContaining({ operation: "auth.rotate-client", code: "CONFIG_LOCK_TIMEOUT" })
+      );
       const onDisk = store.readConfig();
       expect(daemon.config.deviceCredential).toBe(oldCredential);
       expect(onDisk?.deviceCredential).toBe(oldCredential);
@@ -1570,6 +1574,33 @@ describe("authorization daemon", () => {
       rmSync(directory, { recursive: true, force: true });
     }
   }, 20_000);
+
+  it("logs the stack of an unexpected control operation failure and answers a generic internal error", async () => {
+    const config = createEmptyConfig();
+    const warnings: string[] = [];
+    const daemon = createBridgeDaemon({
+      daemonUrl: `ws://127.0.0.1:${await freePort()}`,
+      config,
+      logger: pino({ level: "warn" }, { write: (line: string) => warnings.push(line) })
+    });
+    daemons.push(daemon);
+    await daemon.start();
+    daemon.daemonOperations["auth.list"] = () => {
+      throw new TypeError("handler-defect-marker");
+    };
+    const cli = await connectCli(daemon, config.deviceCredential);
+
+    expect(await control(cli, "list-1", "auth.list")).toMatchObject({
+      ok: false,
+      error: { code: ERROR_CODES.INTERNAL_ERROR }
+    });
+    expect(warnings.map((line) => JSON.parse(line))).toContainEqual(
+      expect.objectContaining({
+        operation: "auth.list",
+        err: expect.objectContaining({ stack: expect.stringContaining("TypeError: handler-defect-marker") })
+      })
+    );
+  });
 
   it("refuses a revoke or prune it cannot save and leaves the pairings as saved", async () => {
     const config = createEmptyConfig();
