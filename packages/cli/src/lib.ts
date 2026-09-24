@@ -7,8 +7,6 @@ export {
   createCliConfigStore,
   createEmptyConfig,
   getDefaultCliConfigPath,
-  resolveBridgeServeConfig,
-  resolveEffectiveIdleGraceMs,
   resolveEffectiveUploadLimitBytes,
   resolveRemoteCommandConfig,
   type CliConfigStore
