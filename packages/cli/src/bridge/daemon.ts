@@ -99,7 +99,7 @@ interface TrackedApproval {
 }
 
 const IDLE_SHUTDOWN_RETRY_MS = 30_000;
-const USER_OWNED_CONFIG_KEYS = ["uploadLimitBytes", "daemonIdleGraceMs", "skillInstalls"] as const;
+const DAEMON_OWNED_CONFIG_KEYS = ["version", "daemonUrl", "deviceCredential", "pairings"] as const;
 
 interface ConnectionState {
   authorizedCli: boolean;
@@ -1083,13 +1083,10 @@ export class BridgeDaemon {
 
   persistConfig() {
     if (!this.configStore) return;
-    const persisted = this.configStore.readConfig();
-    const merged: Record<string, unknown> = { ...this.config };
-    if (persisted) {
-      for (const key of USER_OWNED_CONFIG_KEYS) {
-        if (persisted[key] === undefined) delete merged[key];
-        else merged[key] = persisted[key];
-      }
+    const merged: Record<string, unknown> = { ...(this.configStore.readConfig() ?? this.config) };
+    for (const key of DAEMON_OWNED_CONFIG_KEYS) {
+      if (this.config[key] === undefined) delete merged[key];
+      else merged[key] = this.config[key];
     }
     this.config = PersistedCliConfigSchema.parse(merged);
     this.configStore.writeConfig(this.config);
