@@ -33,6 +33,7 @@ const list = document.getElementById("requests");
 const status = document.getElementById("status");
 let shown = null;
 let stopped = false;
+let deciding = false;
 const node = (tag, text, className) => {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;
@@ -56,6 +57,8 @@ const failure = (action, error) => {
   return (action === "approve" ? "Approval failed: " : "Denial failed: ") + error.message + " (" + error.code + ")";
 };
 const decide = async (action, request) => {
+  if (deciding) return;
+  deciding = true;
   say(action === "approve" ? "Approving..." : "Denying...");
   try {
     const response = await fetch(base + "/api/" + action, {
@@ -75,6 +78,7 @@ const decide = async (action, request) => {
   }
   shown = null;
   await poll();
+  deciding = false;
 };
 const render = (pending) => {
   list.replaceChildren();
