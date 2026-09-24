@@ -35,6 +35,24 @@ players.
   no CORS headers, cap request bodies at 4 KiB, and validate every body against a closed schema.
   The client never places the credential in a URL and never follows a redirect with it. The
   routes only report and stop the local daemon process; they run no world command.
+- The pairing approval page is reachable only through a secret path token, 32 random bytes stored
+  as `pairingConsoleToken` in the per-user configuration. The token lets its holder list, approve,
+  and deny pending pairing requests and nothing else: it is not a credential for the WebSocket
+  endpoint, the process control routes, or any world command. The daemon compares it in constant
+  time and answers a wrong token exactly like an unknown route. `auth rotate-client` discards it,
+  so a leaked page address stops working together with the old CLI credential.
+- The page accepts only `127.0.0.1`, `localhost`, or `[::1]` with the daemon's port as `Host`, which
+  blocks DNS rebinding. A decision request must come from the page's own origin or carry no
+  `Origin`, and `Sec-Fetch-Site: cross-site` is refused, so another web page cannot approve a
+  request even if it guesses a pending code. Decisions are limited to ten per minute per token.
+- The page loads no external resource. Its content security policy allows only its own inline
+  script and style by hash and requests to its own origin, forbids framing, and the responses
+  send `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. World titles, GM names,
+  labels, and Origins reach the page as JSON and are inserted as text, never as markup.
+- The daemon hands the page address to the system opener (`xdg-open`, `open`, or `cmd /c start`)
+  as a process argument with its output discarded. Neither command results, MCP tool results,
+  error details, nor daemon logs contain the address or token, and no copy of the page or the
+  address is written to disk.
 
 Unpair deletes the browser's credential only after the daemon confirms revocation. *Forget local*
 removes that local credential without revoking the daemon record. Local commands can revoke a
@@ -214,6 +232,11 @@ expensive operations. The tool assumes cooperative local automation.
 - A local process can forge a pairing request's Origin, browser id, and label. Bare `auth` offers
   the earliest pending request, which may precede the operator's own request. Check the displayed
   identity before answering; approval applies only to the request shown.
+- The system opener passes the page address to the browser on its command line, where other
+  processes of the same OS user can read it while the browser starts. Such a process can already
+  read the config file that holds the token.
+- The pairing page shows the same forgeable request fields as the terminal. The code shown by
+  Foundry is what ties a page entry to the GM's own request.
 - World titles and GM names arrive in unauthenticated pairing requests without terminal-escape
   restrictions. The CLI prints them as raw text in prompts and profile listings, including
   `auth prune`. A forged value can redraw identity lines, and a stored value can do so again later.
@@ -230,8 +253,9 @@ Fixes land in the latest release; earlier releases are not patched separately.
 The MCP server uses local stdio and the authenticated daemon client. stdout belongs exclusively to
 MCP; diagnostics go to stderr. The host's tool permission prompts do not replace command policy
 or Foundry's GM approval decisions. Public command dispatch excludes internal approval and policy
-operations. Pairing approval remains a human decision; the agent can request a browser page but
-cannot approve a browser identity.
+operations. Pairing approval remains a human decision. The agent can ask the daemon to open the
+pairing page with `pairing_open`, but no tool accepts a pairing code or approves a request, and
+neither the page address nor its token reaches the agent.
 
 Local file tools require an explicit nonempty list of allowed directories. Launch flags override
 the optional `fileSourceDirectories` config array. Listing is shallow and bounded. Transfers check

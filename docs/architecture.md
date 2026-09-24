@@ -112,6 +112,22 @@ and the stop close frame keep one contract across releases, because their job is
 component inspect and retire an older daemon. World commands and the WebSocket control operations
 stay in lockstep, so a replaced daemon is gone before the new release starts serving.
 
+## Pairing without a terminal
+
+Pairing approval is a human decision, and the audience of the MCP server has no terminal to run
+`auth` in. The daemon therefore serves a small approval page on its own loopback port and opens it
+in the default browser when Foundry sends a pairing request. The page calls the same
+`auth.pending`, `auth.approve`, and `auth.deny` operations as the CLI, so both paths share one set
+of pairing rules. A secret path token from the per-user config replaces the device credential for
+the page: a browser cannot send a bearer header on a link, and the token grants only pairing
+decisions. Agents reopen the page through `auth.open`; the daemon builds the address itself, so an
+agent never sees it and cannot approve on the human's behalf. Automatic opening happens at most
+once a minute, and nothing reopens the page without a new pairing request or an explicit call.
+
+The bridge does not poll for a late daemon. When Foundry loaded the world before the daemon ran,
+the bridge stops and the module tells the GM to choose *Connect*. A background retry would leave a
+minute of uncertainty and could attach whichever of two open GM browsers retried first.
+
 ## Compatibility strategy
 
 Narrow adapters handle differences between supported Foundry versions. Unsupported operations

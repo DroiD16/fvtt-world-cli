@@ -41,11 +41,17 @@ available through Configure Settings → Module Settings → World CLI for Found
 
 ![The module settings](images/module-settings.png)
 
-Enter a *Browser label* that you will recognize in the terminal, then choose *Pair*.
+Enter a *Browser label* that you will recognize later, then choose *Pair*. Foundry shows a
+pairing code, and the daemon opens its pairing approval page in your default browser.
 
 ![The Authorization window before pairing](images/authorization-window.png)
 
-In your second terminal, run:
+The page lists the request with its code, world, GM, browser label, and client id. Check that the
+code matches the one Foundry shows and that the rest describes the browser you just paired, then
+choose *Approve*. If the tab did not appear or you closed it, `fvtt-world-cli auth open` opens it
+again. The page works only while the daemon runs, and its address is private to this computer.
+
+You can answer in the terminal instead. In your second terminal, run:
 
 ```bash
 fvtt-world-cli auth
@@ -101,6 +107,8 @@ Open *Bridge status* first. It shows the daemon URL, connection state, and the r
 | What you see | What to do |
 |---|---|
 | The daemon was unavailable when the world loaded | Start the daemon, then choose *Connect* or reload the GM client. |
+| The pairing approval page did not open | Run `fvtt-world-cli auth open`. If it reports `PAIRING_OPEN_FAILED`, the system has no working browser opener; approve with `fvtt-world-cli auth` in the terminal instead. |
+| The pairing page says its link is no longer valid | The CLI credential was rotated or the daemon restarted with a new token. Run `fvtt-world-cli auth open` for a fresh page. |
 | `BRIDGE_BUSY` | Another paired browser holds the connection. Choose *Disconnect* there, then *Connect* in the browser you want to use. Keep the existing pairing. |
 | A protocol-version mismatch | Follow [Updating](#updating). The status window identifies the component that needs an update when it can compare the versions. |
 | The daemon URL does not match | Set the module's *Daemon URL* to the address printed by `bridge serve`. The defaults already match. |
@@ -128,8 +136,12 @@ serve
 
 The server starts or reuses the local daemon. Keep the target world open as GM with the matching
 Foundry module enabled. Ask the agent to check `bridge_status` and follow its readiness guidance.
-The human approves browser pairing. Browser-page opening depends on the daemon's pairing support;
-the existing CLI pairing workflow remains available.
+Pairing works without a terminal. When you choose *Pair* in Foundry's Authorization window, the
+daemon opens the pairing approval page in your default browser; approve the request there after
+checking that its code matches the one Foundry shows. If the page did not open or you closed it,
+ask the agent to open it again; the agent calls `pairing_open` but cannot approve anything itself.
+If the world was open before the MCP server started the daemon, choose *Connect* in the World CLI
+scene controls or in Authorization once the agent reports that the daemon is running.
 
 To enable local file listing and transfer, append `--allow-dir` and the chosen directory path as
 two arguments. Repeat for each directory. Keep a path with spaces or Unicode in one argument.
