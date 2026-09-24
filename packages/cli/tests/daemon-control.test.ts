@@ -52,17 +52,31 @@ function stateDir() {
   return dir;
 }
 
+const INDETERMINATE_STOP_MESSAGE =
+  "Stopping with pending GM decisions or in-flight requests whose outcome is indeterminate";
+
 async function startDaemon(options: Partial<Parameters<typeof createBridgeDaemon>[0]> = {}) {
   const config = withPairing(createEmptyConfig(), { pairingId: PAIRING_ID, credential: BRIDGE_CREDENTIAL });
+  const warnings: string[] = [];
   const daemon = createBridgeDaemon({
     daemonUrl: `ws://127.0.0.1:${await freePort()}`,
     config,
     stateDir: stateDir(),
+    logger: pino({ level: "warn" }, { write: (line: string) => warnings.push(line) }),
     ...options
   });
   await daemon.start();
   daemons.push(daemon);
-  return { daemon, config };
+  const stopOutcome = () => {
+    const entry = warnings
+      .map((line) => JSON.parse(line))
+      .find((logged) => logged.msg === INDETERMINATE_STOP_MESSAGE);
+    return {
+      unconfirmedApprovals: (entry?.unconfirmedApprovals ?? []) as string[],
+      abandonedRequests: (entry?.abandonedRequests ?? 0) as number
+    };
+  };
+  return { daemon, config, stopOutcome };
 }
 
 function track<T extends WebSocket>(socket: T) {
@@ -231,12 +245,12 @@ describe("daemon control routes", () => {
     });
     expect(accepted.status).toBe(202);
     expect(accepted.json).toEqual({ status: "stopping", instanceId: daemon.instanceId });
-    const summary = await daemon.whenStopped();
-    expect(summary.reason).toBe("replacement");
+    await daemon.whenStopped();
+    expect(daemon.stopReason).toBe("replacement");
   });
 
   it("stops explicitly, records the shutdown fact and releases the port", async () => {
-    const { daemon, config } = await startDaemon({ managed: true });
+    const { daemon, config, stopOutcome } = await startDaemon({ managed: true });
     const dir = daemon.stateDir as string;
     const accepted = await controlRequest(daemon.daemonUrl, "/daemon/shutdown", {
       method: "POST",
@@ -244,13 +258,9 @@ describe("daemon control routes", () => {
       body: JSON.stringify({ instanceId: daemon.instanceId, mode: "explicit" })
     });
     expect(accepted.status).toBe(202);
-    const summary = await daemon.whenStopped();
-    expect(summary).toEqual({
-      instanceId: daemon.instanceId,
-      reason: "explicit",
-      unconfirmedApprovals: [],
-      abandonedRequests: 0
-    });
+    await daemon.whenStopped();
+    expect(daemon.stopReason).toBe("explicit");
+    expect(stopOutcome()).toEqual({ unconfirmedApprovals: [], abandonedRequests: 0 });
     expect(readDaemonShutdownFact(dir)).toMatchObject({
       status: "present",
       fact: { instanceId: daemon.instanceId, reason: "explicit", pid: process.pid }
@@ -312,7 +322,7 @@ describe("daemon control routes", () => {
   });
 
   it("turns away a client that authenticates after the stop was accepted", async () => {
-    const { daemon, config } = await startDaemon({ managed: true, shutdownDrainMs: 300 });
+    const { daemon, config, stopOutcome } = await startDaemon({ managed: true, shutdownDrainMs: 300 });
     const bridge = track(
       await connectHarnessBridge(daemon, { pairingId: PAIRING_ID, credential: BRIDGE_CREDENTIAL })
     );
@@ -349,12 +359,12 @@ describe("daemon control routes", () => {
       ok: false,
       error: { code: ERROR_CODES.BRIDGE_DISCONNECTED, details: { reason: "daemon-stopping" } }
     });
-    const summary = await daemon.whenStopped();
-    expect(summary.abandonedRequests).toBe(1);
+    await daemon.whenStopped();
+    expect(stopOutcome().abandonedRequests).toBe(1);
   });
 
   it("cancels pending GM decisions on an explicit stop and reports the ones it could not confirm", async () => {
-    const { daemon, config } = await startDaemon({ managed: true, shutdownDrainMs: 400 });
+    const { daemon, config, stopOutcome } = await startDaemon({ managed: true, shutdownDrainMs: 400 });
     const bridge = track(
       await connectHarnessBridge(daemon, { pairingId: PAIRING_ID, credential: BRIDGE_CREDENTIAL })
     );
@@ -396,12 +406,12 @@ describe("daemon control routes", () => {
     bridge.send(
       JSON.stringify(createCommandResponse({ id: cancel.id, result: { approvalId, status: "cancelled" } }))
     );
-    const summary = await daemon.whenStopped();
-    expect(summary.unconfirmedApprovals).toEqual([]);
+    await daemon.whenStopped();
+    expect(stopOutcome().unconfirmedApprovals).toEqual([]);
   });
 
   it("reports a GM decision whose cancellation the bridge never confirmed", async () => {
-    const { daemon, config } = await startDaemon({ managed: true, shutdownDrainMs: 200 });
+    const { daemon, config, stopOutcome } = await startDaemon({ managed: true, shutdownDrainMs: 200 });
     const bridge = track(
       await connectHarnessBridge(daemon, { pairingId: PAIRING_ID, credential: BRIDGE_CREDENTIAL })
     );
@@ -432,8 +442,8 @@ describe("daemon control routes", () => {
     await nextMessage(cli);
     await waitFor(() => daemon.holdSummary().pendingApprovals === 1);
     expect(daemon.requestShutdown({ mode: "explicit" })).toMatchObject({ ok: true });
-    const summary = await daemon.whenStopped();
-    expect(summary.unconfirmedApprovals).toEqual([approvalId]);
+    await daemon.whenStopped();
+    expect(stopOutcome().unconfirmedApprovals).toEqual([approvalId]);
   });
 });
 
@@ -484,8 +494,8 @@ describe("daemon control robustness", () => {
 
     bridge.send(JSON.stringify(createCommandResponse({ id: forwarded.id, result: { pong: true } })));
     await waitFor(() => daemon.holdSummary().pendingRequests === 0);
-    const summary = await daemon.whenStopped();
-    expect(summary.reason).toBe("idle");
+    await daemon.whenStopped();
+    expect(daemon.stopReason).toBe("idle");
   });
 
   it("re-evaluates the lifecycle when an orphaned request times out", async () => {
@@ -506,13 +516,17 @@ describe("daemon control robustness", () => {
     await nextMessage(bridge);
     cli.terminate();
     await waitFor(() => daemon.holdSummary().clients === 0);
-    const summary = await daemon.whenStopped();
-    expect(summary.reason).toBe("idle");
+    await daemon.whenStopped();
+    expect(daemon.stopReason).toBe("idle");
     expect(daemon.holdSummary().pendingRequests).toBe(0);
   });
 
   it("counts an unkeyed pending GM decision as a hold and cancels it on an explicit stop", async () => {
-    const { daemon, config } = await startDaemon({ managed: true, idleGraceMs: 100, shutdownDrainMs: 500 });
+    const { daemon, config, stopOutcome } = await startDaemon({
+      managed: true,
+      idleGraceMs: 100,
+      shutdownDrainMs: 500
+    });
     const bridge = track(
       await connectHarnessBridge(daemon, { pairingId: PAIRING_ID, credential: BRIDGE_CREDENTIAL })
     );
@@ -562,8 +576,8 @@ describe("daemon control robustness", () => {
     bridge.send(
       JSON.stringify(createCommandResponse({ id: cancel.id, result: { approvalId, status: "cancelled" } }))
     );
-    const summary = await daemon.whenStopped();
-    expect(summary.unconfirmedApprovals).toEqual([]);
+    await daemon.whenStopped();
+    expect(stopOutcome().unconfirmedApprovals).toEqual([]);
   });
 
   it("keeps an executing approval after client cancellation and expiry until a heartbeat confirms its outcome", async () => {
@@ -662,7 +676,8 @@ describe("daemon control robustness", () => {
       )
     );
     await waitFor(() => daemon.holdSummary().pendingApprovals === 0);
-    expect((await daemon.whenStopped()).reason).toBe("idle");
+    await daemon.whenStopped();
+    expect(daemon.stopReason).toBe("idle");
   });
 
   it("retries a refused idle shutdown after a bounded delay instead of spinning", async () => {
@@ -686,7 +701,7 @@ describe("daemon control robustness", () => {
   });
 
   it("cancels a GM decision that appears while the explicit stop is draining", async () => {
-    const { daemon, config } = await startDaemon({ managed: true, shutdownDrainMs: 1_000 });
+    const { daemon, config, stopOutcome } = await startDaemon({ managed: true, shutdownDrainMs: 1_000 });
     const bridge = track(
       await connectHarnessBridge(daemon, { pairingId: PAIRING_ID, credential: BRIDGE_CREDENTIAL })
     );
@@ -718,8 +733,8 @@ describe("daemon control robustness", () => {
     );
     const cancel = await cancelSeen;
     expect(cancel).toMatchObject({ command: "approval.cancel", params: { approvalId } });
-    const summary = await daemon.whenStopped();
-    expect(summary.unconfirmedApprovals).toEqual([approvalId]);
+    await daemon.whenStopped();
+    expect(stopOutcome().unconfirmedApprovals).toEqual([approvalId]);
   });
 
   it("refuses a confirmed stop when it has nowhere to record it, including operator signals", async () => {
@@ -775,8 +790,8 @@ describe("managed daemon idle exit", () => {
     expect(daemon.state).toBe("running");
 
     cli.close();
-    const summary = await daemon.whenStopped();
-    expect(summary.reason).toBe("idle");
+    await daemon.whenStopped();
+    expect(daemon.stopReason).toBe("idle");
     expect(readDaemonShutdownFact(daemon.stateDir as string)).toMatchObject({
       status: "present",
       fact: { reason: "idle" }

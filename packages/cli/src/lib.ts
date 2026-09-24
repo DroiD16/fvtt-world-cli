@@ -20,8 +20,7 @@ export {
   type BridgeDaemonOptions,
   type DaemonShutdownDecision,
   type DaemonShutdownMode,
-  type DaemonStopReason,
-  type DaemonStopSummary
+  type DaemonStopReason
 } from "./bridge/daemon.js";
 export { DEFAULT_CLIENT_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS } from "./bridge/session-store.js";
 export { requestControl, type RequestControlOptions } from "./client/control.js";

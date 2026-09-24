@@ -88,13 +88,6 @@ export type DaemonShutdownDecision =
   | { ok: true; instanceId: string; reason: DaemonStopReason }
   | { ok: false; status: number; code: string; message: string; details: Record<string, unknown> };
 
-export interface DaemonStopSummary {
-  instanceId: string;
-  reason: DaemonStopReason;
-  unconfirmedApprovals: string[];
-  abandonedRequests: number;
-}
-
 interface ShutdownCancelEntry {
   approvalId: string;
   settle: (confirmed: boolean) => void;
@@ -324,9 +317,8 @@ export class BridgeDaemon {
   idleTimer: IdleTimer | null;
   shutdownCancels: Map<string, ShutdownCancelEntry>;
   pendingApprovals: Map<string, TrackedApproval>;
-  private stoppedResolvers: Array<(summary: DaemonStopSummary) => void>;
-  private stopSummary: DaemonStopSummary | null;
-  private pendingStopSummary: DaemonStopSummary | null;
+  private stoppedResolvers: Array<() => void>;
+  private stopped: boolean;
 
   constructor({
     daemonUrl = DEFAULT_DAEMON_URL,
@@ -395,8 +387,7 @@ export class BridgeDaemon {
     this.shutdownCancels = new Map();
     this.pendingApprovals = new Map();
     this.stoppedResolvers = [];
-    this.stopSummary = null;
-    this.pendingStopSummary = null;
+    this.stopped = false;
   }
 
   async start() {
@@ -622,18 +613,12 @@ export class BridgeDaemon {
       });
     }
 
-    const summary = this.pendingStopSummary ?? {
-      instanceId: this.instanceId,
-      reason: this.stopReason ?? "explicit",
-      unconfirmedApprovals: [],
-      abandonedRequests: 0
-    };
-    this.stopSummary = summary;
-    for (const resolve of this.stoppedResolvers.splice(0)) resolve(summary);
+    this.stopped = true;
+    for (const resolve of this.stoppedResolvers.splice(0)) resolve();
   }
 
-  whenStopped(): Promise<DaemonStopSummary> {
-    if (this.stopSummary) return Promise.resolve(this.stopSummary);
+  whenStopped(): Promise<void> {
+    if (this.stopped) return Promise.resolve();
     return new Promise((resolve) => {
       this.stoppedResolvers.push(resolve);
     });
@@ -790,12 +775,6 @@ export class BridgeDaemon {
     const unconfirmedApprovals = reason === "explicit" ? await this.drainForExplicitStop() : [];
     const abandonedRequests = this.sessionStore.pendingRequests.size;
     this.tombstoneLostKeyedRequests(this.sessionStore.failPendingForBridge(null, "daemon-stopping"));
-    this.pendingStopSummary = {
-      instanceId: this.instanceId,
-      reason,
-      unconfirmedApprovals,
-      abandonedRequests
-    };
     if (unconfirmedApprovals.length > 0 || abandonedRequests > 0) {
       this.logger.warn(
         { unconfirmedApprovals, abandonedRequests },
