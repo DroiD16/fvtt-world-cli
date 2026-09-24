@@ -6,8 +6,6 @@ import { createBridgeDaemon } from "./bridge/daemon.js";
 import { sendCommand } from "./client/send-command.js";
 import { type CliConfigStore, createCliConfigStore } from "./config.js";
 
-export { resolveCliVersion } from "./version.js";
-
 interface IoStreams {
   stdout: NodeJS.WriteStream | { write(chunk: string): void };
   stderr: NodeJS.WriteStream | { write(chunk: string): void };

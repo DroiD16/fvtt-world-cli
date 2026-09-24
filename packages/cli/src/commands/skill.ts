@@ -16,7 +16,7 @@ import {
   throwIfSkillsCliFailed,
   updateSkillInRoot
 } from "../skill.js";
-import { localSuccessEnvelope } from "../errors.js";
+import { localSuccessEnvelope } from "../envelopes.js";
 import { write } from "../deps.js";
 
 export function registerSkill({ program, dependencies }: RegistrationContext) {
