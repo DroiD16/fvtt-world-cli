@@ -5,8 +5,34 @@ import {
   isReadOnlyCommand
 } from "@fvtt-world-cli/protocol";
 import { z } from "zod";
-import { McpAdapterError } from "../errors.js";
+import type { McpConnection } from "../connection.js";
+import { McpAdapterError, serializeMcpError } from "../errors.js";
 import type { ToolRegistry } from "../server.js";
+
+export interface WorldPolicy {
+  applied: boolean;
+  approve: string[];
+  deny: string[];
+  reason?: string;
+}
+
+export async function readWorldPolicy(connection: McpConnection): Promise<WorldPolicy> {
+  try {
+    const info = await connection.info();
+    if (!info.bridge.connected)
+      return { applied: false, approve: [], deny: [], reason: "bridge_not_connected" };
+    const response = await (
+      await connection.client()
+    ).send({ command: "policy.snapshot", params: {}, timeoutMs: 5000 });
+    if (response.ok) {
+      const policy = response.result as { approve: string[]; deny: string[] };
+      return { applied: true, ...policy };
+    }
+    return { applied: false, approve: [], deny: [], reason: response.error?.code ?? "unknown" };
+  } catch (error) {
+    return { applied: false, approve: [], deny: [], reason: serializeMcpError(error).code };
+  }
+}
 
 const discoverable = new Set<string>(DISCOVERABLE_COMMAND_NAMES);
 function requireCommand(name: string) {
@@ -31,9 +57,9 @@ export function registerCommandTools(registry: ToolRegistry) {
     "command_list",
     'List available command names, descriptions and current world policy. Example: {"family":"actor"}. Without a connected world policy is unknown; presence never grants permission.',
     z.object({ family: z.string().optional() }).strict(),
-    true,
+    { readOnly: true },
     async (args) => {
-      const policy = await registry.policy();
+      const policy = await readWorldPolicy(registry.connection);
       return registry.value("command_list", {
         commands: DISCOVERABLE_COMMAND_NAMES.filter(
           (name) => !args.family || name.startsWith(`${args.family}.`)
@@ -57,10 +83,10 @@ export function registerCommandTools(registry: ToolRegistry) {
     "command_describe",
     'Read the exact request schema and effects before an unfamiliar command. Example: {"name":"actor.update"}. Policy is checked again when a command runs.',
     z.object({ name: z.string() }).strict(),
-    true,
+    { readOnly: true },
     async (args) => {
       requireCommand(args.name);
-      const policy = await registry.policy();
+      const policy = await readWorldPolicy(registry.connection);
       return registry.value("command_describe", {
         ...getCommandMetadata(args.name),
         paramsSchema: getCommandDefinition(args.name)!.paramsSchema,
@@ -85,7 +111,7 @@ export function registerCommandTools(registry: ToolRegistry) {
         ? 'Run a discoverable command without effects. Inspect its schema first. Example: {"name":"actor.get","params":{"actorId":"known-id"}}. For Foundry files use file.list or file.read.'
         : 'Run a discoverable command that changes content or has effects, including reloads and displays. Its actual effects appear in command_describe. Example: {"name":"actor.update","params":{"actorId":"known-id","changes":{"name":"New name"},"dryRun":true}}. Use dryRun and idempotencyKey only where the command schema supports them.',
       z.object({ name: z.string(), params: z.record(z.string(), z.unknown()) }).strict(),
-      readOnly,
+      { readOnly },
       async (args, scope) => {
         requireCommand(args.name);
         if (isReadOnlyCommand(args.name) !== readOnly)

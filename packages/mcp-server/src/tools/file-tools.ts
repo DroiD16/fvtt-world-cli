@@ -17,7 +17,7 @@ export function registerFileTools(
         limit: z.number().int().min(1).max(200).optional()
       })
       .strict(),
-    true,
+    { readOnly: true },
     async (args) =>
       registry.value(
         "local_file_list",
@@ -36,7 +36,7 @@ export function registerFileTools(
         idempotencyKey: z.string().optional()
       })
       .strict(),
-    false,
+    { readOnly: false },
     async (args, scope) => {
       const client = await registry.connection.client(scope.signal);
       const info = await client.send({
@@ -66,7 +66,7 @@ export function registerFileTools(
     "file_download",
     "Read a managed Foundry file and exclusively create an allowed local destination. Existing files are never overwritten. Success means local bytes are saved; continue pending downloads with approval_await.",
     z.object({ path: z.string(), destinationPath: z.string() }).strict(),
-    false,
+    { readOnly: false },
     async (args, scope) => {
       const destination = await files.validateDestination(args.destinationPath);
       return registry.approvals.execute("file.read", { path: args.path, encoding: "base64" }, scope, {

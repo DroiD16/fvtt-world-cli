@@ -4,6 +4,7 @@ import { McpAdapterError, serializeMcpError } from "../errors.js";
 import { USER_GUIDANCE, guidanceForError } from "../guidance.js";
 import { loadWorkflowGuide } from "../instructions.js";
 import type { ToolRegistry } from "../server.js";
+import { readWorldPolicy } from "./command-tools.js";
 
 export function registerServerTools(registry: ToolRegistry) {
   const empty = z.object({}).strict();
@@ -11,7 +12,7 @@ export function registerServerTools(registry: ToolRegistry) {
     "bridge_status",
     "Check daemon availability, connected world, policy, pairing requests and allowed local folders before world work. State is diagnostic; this does not undo an intentional stop.",
     empty,
-    true,
+    { readOnly: true },
     async () => {
       let info;
       try {
@@ -68,7 +69,7 @@ export function registerServerTools(registry: ToolRegistry) {
             const world = await client.send({ command: "system.info", params: {}, timeoutMs: 5000 });
             if (world.ok) status.world = { known: true, ...(world.result as object) };
             else status.world = { known: false, error: world.error };
-            status.policy = await registry.policy();
+            status.policy = await readWorldPolicy(registry.connection);
           } else if (!status.userGuidance)
             status.userGuidance = info.bridge.worldId ? USER_GUIDANCE.disconnected : USER_GUIDANCE.noWorld;
         } catch (error) {
@@ -85,7 +86,7 @@ export function registerServerTools(registry: ToolRegistry) {
     "pairing_open",
     "Ask the local helper to open the human pairing approval page in the browser. Use again if the page was lost. This never approves a pairing and returns no secret URL.",
     empty,
-    false,
+    { readOnly: false, destructive: false },
     async () => {
       const result = await (
         await registry.connection.client()
@@ -93,8 +94,7 @@ export function registerServerTools(registry: ToolRegistry) {
       if (!result.ok)
         throw new McpAdapterError(result.error!.code, result.error!.message, result.error!.details);
       return registry.value("pairing_open", { opened: true });
-    },
-    false
+    }
   );
   registry.register(
     "approval_await",
@@ -105,7 +105,7 @@ export function registerServerTools(registry: ToolRegistry) {
         waitMs: z.number().int().min(0).max(registry.approvalInlineWaitMs).optional()
       })
       .strict(),
-    false,
+    { readOnly: false },
     async (args, scope) => {
       const waitMs = args.waitMs ?? registry.approvalInlineWaitMs;
       return registry.approvals.await(
@@ -123,7 +123,7 @@ export function registerServerTools(registry: ToolRegistry) {
     "approval_cancel",
     "Request cancellation of the original operation before execution. A running world mutation or local download write may already be beyond cancellation; report only the returned confirmed outcome.",
     z.object({ approvalId: z.string() }).strict(),
-    false,
+    { readOnly: false },
     (args, scope) => registry.approvals.cancel(args.approvalId, scope)
   );
   registry.register(
@@ -137,21 +137,21 @@ export function registerServerTools(registry: ToolRegistry) {
         length: z.number().int().positive().optional()
       })
       .strict(),
-    true,
+    { readOnly: true },
     (args) => registry.results.fetch(args)
   );
   registry.register(
     "workflow_guide",
     'Read the shared world-editing workflow. Omit section to list sections; use {"section":"approval"} for approval and retry rules.',
     z.object({ section: z.string().optional() }).strict(),
-    true,
+    { readOnly: true },
     (args) => registry.value("workflow_guide", loadWorkflowGuide(args.section))
   );
   registry.register(
     "bridge_stop",
     "Stop the shared managed local helper ONLY when the user directly asks. Other MCP/CLI clients lose their connections. This works through authenticated HTTP even when world protocol versions differ.",
     empty,
-    false,
+    { readOnly: false },
     async () => registry.value("bridge_stop", await registry.connection.stop())
   );
 }

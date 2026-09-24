@@ -24,17 +24,21 @@ export interface McpServerOptions {
   connectionOptions?: Parameters<typeof createMcpConnection>[0];
   logger?: { error(message: string): void };
 }
+export interface ToolEffects {
+  readOnly: boolean;
+  destructive?: boolean;
+}
+
 export interface ToolRegistry {
   register<T extends z.ZodObject>(
     name: string,
     description: string,
     schema: T,
-    readOnly: boolean,
+    effects: ToolEffects,
     handler: (
       args: z.infer<T>,
       scope: CallScope
-    ) => Promise<OperationResult | McpToolResult> | OperationResult | McpToolResult,
-    destructive?: boolean
+    ) => Promise<OperationResult | McpToolResult> | OperationResult | McpToolResult
   ): void;
   value(tool: string, data: unknown): OperationResult;
   connection: McpConnection;
@@ -43,7 +47,6 @@ export interface ToolRegistry {
   allowedDirectories: string[];
   inlineResultBytes: number;
   approvalInlineWaitMs: number;
-  policy(): Promise<{ applied: boolean; approve: string[]; deny: string[]; reason?: string }>;
 }
 
 export async function createMcpServer(options: McpServerOptions) {
@@ -76,24 +79,7 @@ export async function createMcpServer(options: McpServerOptions) {
     value(tool, data) {
       return { operation: { tool, status: "succeeded", outcome: "complete" }, data };
     },
-    async policy() {
-      try {
-        const info = await connection.info();
-        if (!info.bridge.connected)
-          return { applied: false, approve: [], deny: [], reason: "bridge_not_connected" };
-        const response = await (
-          await connection.client()
-        ).send({ command: "policy.snapshot", params: {}, timeoutMs: 5000 });
-        if (response.ok) {
-          const policy = response.result as { approve: string[]; deny: string[] };
-          return { applied: true, ...policy };
-        }
-        return { applied: false, approve: [], deny: [], reason: response.error?.code ?? "unknown" };
-      } catch (error) {
-        return { applied: false, approve: [], deny: [], reason: serializeMcpError(error).code };
-      }
-    },
-    register(name, description, inputSchema, readOnly, handler, destructive = !readOnly) {
+    register(name, description, inputSchema, { readOnly, destructive = !readOnly }, handler) {
       server.registerTool(
         name,
         {
