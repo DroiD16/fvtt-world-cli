@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -33,6 +33,7 @@ import {
   resolveEffectiveUploadLimitBytes
 } from "../src/config.js";
 import { createBridgeDaemon } from "../src/bridge/daemon.js";
+import { tryPublishLock, tryReclaimLock } from "../src/lock-file.js";
 import { freePort } from "./helpers/daemon-harness.js";
 
 const UPDATE_CHILD = fileURLToPath(new URL("./fixtures/config-update-child.mjs", import.meta.url));
@@ -391,16 +392,122 @@ describe("CLI config updates", () => {
     expect(existsSync(`${configPath}.lock`)).toBe(false);
   }, 30_000);
 
-  it("takes over a lock left behind by a crashed writer once it is stale", () => {
+  it("waits for a live holder however old its lock is and fails after the bounded wait", () => {
     const configPath = createTempConfigPath();
     const store = createCliConfigStore(configPath);
-    store.writeConfig(createEmptyConfig());
+    store.update(() => createEmptyConfig());
     const lockPath = `${configPath}.lock`;
-    writeFileSync(lockPath, "12345");
-    const past = new Date(Date.now() - 60_000);
-    utimesSync(lockPath, past, past);
+    const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    try {
+      const record = JSON.stringify({ pid: holder.pid, token: "foreign" });
+      writeFileSync(lockPath, record);
+      const past = new Date(Date.now() - 60_000);
+      utimesSync(lockPath, past, past);
+      const started = Date.now();
+
+      expect(() => store.update((current) => ({ ...current, uploadLimitBytes: 4321 }))).toThrow(
+        expect.objectContaining({ name: "CliConfigError", message: expect.stringContaining(lockPath) })
+      );
+      expect(Date.now() - started).toBeGreaterThanOrEqual(4_900);
+      expect(readFileSync(lockPath, "utf8")).toBe(record);
+      expect(store.readConfig()?.uploadLimitBytes).toBeUndefined();
+    } finally {
+      holder.kill();
+    }
+  }, 20_000);
+
+  it("reclaims a lock whose recorded process has exited", () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => createEmptyConfig());
+    const lockPath = `${configPath}.lock`;
+    const { pid } = spawnSync(process.execPath, ["-e", ""]);
+    writeFileSync(lockPath, JSON.stringify({ pid, token: "crashed" }));
 
     expect(store.update((current) => ({ ...current, uploadLimitBytes: 4321 })).uploadLimitBytes).toBe(4321);
+    expect(existsSync(lockPath)).toBe(false);
+  });
+
+  it("reclaims a lock without a readable record", () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => createEmptyConfig());
+    const lockPath = `${configPath}.lock`;
+    writeFileSync(lockPath, "12345");
+
+    expect(store.update((current) => ({ ...current, uploadLimitBytes: 4321 })).uploadLimitBytes).toBe(4321);
+    expect(existsSync(lockPath)).toBe(false);
+  });
+
+  it("keeps a lock published after the inspected stale record when reclaiming", () => {
+    const configPath = createTempConfigPath();
+    mkdirSync(dirname(configPath), { recursive: true });
+    const lockPath = `${configPath}.lock`;
+    const { pid } = spawnSync(process.execPath, ["-e", ""]);
+    writeFileSync(lockPath, JSON.stringify({ pid, token: "crashed" }));
+    const staleText = readFileSync(lockPath, "utf8");
+    expect(tryReclaimLock(lockPath, staleText)).toBe(true);
+    expect(tryPublishLock(lockPath, { pid: process.pid, token: "fresh" })).toBe(true);
+    const freshText = readFileSync(lockPath, "utf8");
+
+    expect(tryReclaimLock(lockPath, staleText)).toBe(false);
+    expect(readFileSync(lockPath, "utf8")).toBe(freshText);
+    expect(existsSync(`${lockPath}.reclaim`)).toBe(false);
+  });
+
+  it("lets two writers that find the same dead lock both apply their updates", async () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => createEmptyConfig());
+    const lockPath = `${configPath}.lock`;
+    const { pid } = spawnSync(process.execPath, ["-e", ""]);
+    writeFileSync(lockPath, JSON.stringify({ pid, token: "crashed" }));
+    const writers = [{ uploadLimitBytes: 1111 }, { daemonIdleGraceMs: 2222 }].map((updates, index) => {
+      const child = spawn(
+        process.execPath,
+        [
+          "--import",
+          "tsx/esm",
+          UPDATE_CHILD,
+          configPath,
+          join(dirname(configPath), `writer-${index}`),
+          "1000",
+          JSON.stringify(updates)
+        ],
+        { stdio: "ignore" }
+      );
+      return new Promise<number | null>((resolve) => child.on("exit", resolve));
+    });
+
+    expect(await Promise.all(writers)).toEqual([0, 0]);
+    expect(store.readConfig()).toMatchObject({ uploadLimitBytes: 1111, daemonIdleGraceMs: 2222 });
+    expect(existsSync(lockPath)).toBe(false);
+    expect(existsSync(`${lockPath}.reclaim`)).toBe(false);
+  }, 30_000);
+
+  it("leaves a lock it does not own in place on release", () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => createEmptyConfig());
+    const lockPath = `${configPath}.lock`;
+    const foreign = JSON.stringify({ pid: process.pid, token: "foreign" });
+
+    store.update((current) => {
+      writeFileSync(lockPath, foreign);
+      return { ...current, uploadLimitBytes: 99 };
+    });
+    expect(readFileSync(lockPath, "utf8")).toBe(foreign);
+    expect(store.readConfig()?.uploadLimitBytes).toBe(99);
+  });
+
+  it("reclaims a lock its own process left behind", () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => createEmptyConfig());
+    const lockPath = `${configPath}.lock`;
+    writeFileSync(lockPath, JSON.stringify({ pid: process.pid, token: "earlier" }));
+
+    expect(store.update((current) => ({ ...current, uploadLimitBytes: 77 })).uploadLimitBytes).toBe(77);
     expect(existsSync(lockPath)).toBe(false);
   });
 

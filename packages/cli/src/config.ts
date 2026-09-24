@@ -5,8 +5,7 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
-  rmSync,
-  statSync,
+  unlinkSync,
   writeFileSync
 } from "node:fs";
 import { homedir, platform } from "node:os";
@@ -24,6 +23,17 @@ import {
   UPLOAD_SIZE_LIMIT_MAX_BYTES
 } from "@fvtt-world-cli/protocol";
 import { z } from "zod";
+
+import {
+  defaultIsProcessAlive,
+  parseLockContent,
+  readLockContent,
+  readLockText,
+  reclaimGuardPath,
+  tryPublishLock,
+  tryReclaimLock,
+  type LockContent
+} from "./lock-file.js";
 
 export const STATE_DIRECTORY_MODE = 0o700;
 const STATE_FILE_MODE = 0o600;
@@ -244,44 +254,49 @@ function formatConfigError(configPath: string, error: unknown) {
 }
 
 const CONFIG_LOCK_WAIT_MS = 5_000;
-const CONFIG_LOCK_STALE_MS = 2_000;
 const CONFIG_LOCK_POLL_MS = 5;
 
 function pauseSync(ms: number) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-function lockAgeMs(lockPath: string) {
+function tryPublishConfigLock(lockPath: string, token: string) {
   try {
-    return Date.now() - statSync(lockPath).mtimeMs;
+    return tryPublishLock(lockPath, { pid: process.pid, token });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EPERM" || code === "EBUSY") return false;
     throw error;
   }
 }
 
+function isAbandonedConfigLock(owner: LockContent | null) {
+  return owner === null || owner.pid === process.pid || !defaultIsProcessAlive(owner.pid);
+}
+
 function acquireConfigLock(lockPath: string) {
+  const token = randomUUID();
   const deadline = Date.now() + CONFIG_LOCK_WAIT_MS;
   for (;;) {
-    try {
-      writeFileSync(lockPath, String(process.pid), { flag: "wx", mode: STATE_FILE_MODE });
-      return;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-    const ageMs = lockAgeMs(lockPath);
-    if (ageMs === null) continue;
-    if (ageMs > CONFIG_LOCK_STALE_MS) {
-      rmSync(lockPath, { force: true });
-      continue;
-    }
+    if (tryPublishConfigLock(lockPath, token)) return token;
+    const text = readLockText(lockPath);
+    const owner = parseLockContent(text);
+    if (text !== null && isAbandonedConfigLock(owner) && tryReclaimLock(lockPath, text)) continue;
     if (Date.now() >= deadline) {
+      const holder = owner ? `process ${owner.pid}` : "an unreadable record";
+      const guard = reclaimGuardPath(lockPath);
       throw new CliConfigError(
-        `The CLI config lock ${lockPath} stayed held for longer than ${CONFIG_LOCK_WAIT_MS}ms. Another fvtt-world-cli process is writing the config; retry, or remove the lock file by hand if no fvtt-world-cli process is running.`
+        `The CLI config lock ${lockPath} stayed held by ${holder} for longer than ${CONFIG_LOCK_WAIT_MS}ms. The lock is reclaimed only once its recorded process is gone; retry, or remove the lock file by hand if that process is not fvtt-world-cli${existsSync(guard) ? `. The reclaim guard ${guard} was left behind by an interrupted reclaim and also has to be removed by hand` : ""}.`
       );
     }
     pauseSync(CONFIG_LOCK_POLL_MS);
   }
+}
+
+function releaseConfigLock(lockPath: string, token: string) {
+  try {
+    if (readLockContent(lockPath)?.token === token) unlinkSync(lockPath);
+  } catch {}
 }
 
 export function createCliConfigStore(configPath = getDefaultCliConfigPath()): CliConfigStore {
@@ -322,14 +337,14 @@ export function createCliConfigStore(configPath = getDefaultCliConfigPath()): Cl
         mode: STATE_DIRECTORY_MODE
       });
       chmodSync(configDirectory, STATE_DIRECTORY_MODE);
-      acquireConfigLock(lockPath);
+      const token = acquireConfigLock(lockPath);
       try {
         const validatedConfig = PersistedCliConfigSchema.parse(mutate(store.readConfig()));
         writeFileAtomically(configPath, `${JSON.stringify(validatedConfig, null, 2)}\n`);
         chmodSync(configPath, STATE_FILE_MODE);
         return validatedConfig;
       } finally {
-        rmSync(lockPath, { force: true });
+        releaseConfigLock(lockPath, token);
       }
     }
   };

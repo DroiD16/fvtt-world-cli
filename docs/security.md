@@ -216,9 +216,15 @@ start fails with `DAEMON_START_FAILED` and names what it found. A holder removes
 Every writer of the configuration file, the daemon included, reads it, applies its change, and
 saves it while holding `config.json.lock` beside it. A credential rotation in the daemon and a
 `config set-upload-limit` or skill install in another process therefore cannot overwrite each
-other, and a stale copy cannot bring back a rotated credential or page token. A writer waits up to
-five seconds for the lock and then fails with a message naming it. A lock older than two seconds
-counts as left behind by a crashed writer and is removed.
+other, and a stale copy cannot bring back a rotated credential or page token. The lock records the
+holder's pid and a random token and is published with a hard link, like the start lock. Its age
+plays no part: a writer waits while the recorded process is alive, however long it has held the
+lock, and fails after five seconds with a message naming the lock. A lock whose recorded process is
+gone, or whose record cannot be read, is reclaimed through `config.json.lock.reclaim` the same way
+as the start lock, so two writers reclaiming one abandoned lock cannot remove each other's fresh
+lock. A reclaim guard left behind by an interrupted reclaim is never removed automatically, and the
+timeout message names it. A writer removes only its own lock; when that removal fails, the lock is
+reclaimed by the same process's next write or once the process exits.
 
 The shutdown record `daemon-shutdown.json` names the stopped instance and the reason so that a
 client which missed the close frame does not restart a daemon the user stopped on purpose. A record

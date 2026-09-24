@@ -1,19 +1,21 @@
 import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  linkSync,
-  mkdirSync,
-  readFileSync,
-  rmdirSync,
-  statSync,
-  unlinkSync,
-  writeFileSync
-} from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { ERROR_CODES } from "@fvtt-world-cli/protocol";
 
 import { STATE_DIRECTORY_MODE } from "../config.js";
+import {
+  defaultIsProcessAlive,
+  parseLockContent,
+  readLockContent,
+  readLockText,
+  reclaimGuardPath,
+  tryPublishLock,
+  tryReclaimLock,
+  tryUnlink,
+  type LockContent
+} from "../lock-file.js";
 import { DaemonTransportError, throwIfAborted } from "../transport-util.js";
 import { abortableSleep } from "./deadline.js";
 
@@ -36,34 +38,8 @@ export interface DaemonLockOptions {
   isProcessAlive?: (pid: number) => boolean;
 }
 
-interface LockContent {
-  pid: number;
-  token: string;
-}
-
 export function daemonLockPath(stateDir: string) {
   return join(stateDir, DAEMON_LOCK_FILENAME);
-}
-
-export function defaultIsProcessAlive(pid: number) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
-function readLockContent(path: string): LockContent | null {
-  try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<LockContent>;
-    if (typeof parsed.pid === "number" && typeof parsed.token === "string") {
-      return { pid: parsed.pid, token: parsed.token };
-    }
-  } catch {
-    return null;
-  }
-  return null;
 }
 
 function lockAgeMs(path: string): number | null {
@@ -71,60 +47,6 @@ function lockAgeMs(path: string): number | null {
     return Date.now() - statSync(path).mtimeMs;
   } catch {
     return null;
-  }
-}
-
-function isMissing(error: unknown) {
-  return (error as NodeJS.ErrnoException).code === "ENOENT";
-}
-
-function tryUnlink(path: string) {
-  try {
-    unlinkSync(path);
-  } catch (error) {
-    if (!isMissing(error)) throw error;
-  }
-}
-
-// link(2) publishes the record atomically, so a crash never leaves an empty lock behind.
-function tryPublishLock(path: string, content: LockContent): boolean {
-  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(temporary, JSON.stringify({ ...content, createdAt: new Date().toISOString() }), {
-    encoding: "utf8",
-    mode: 0o600
-  });
-  try {
-    linkSync(temporary, path);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
-    throw error;
-  } finally {
-    tryUnlink(temporary);
-  }
-}
-
-// The guard directory serializes reclaimers: the record is unlinked only while holding it and
-// only if it is still the stale record that was inspected, so a lock published in between survives.
-function reclaimGuardPath(path: string) {
-  return `${path}.reclaim`;
-}
-
-function tryReclaimStaleLock(path: string, stale: LockContent): boolean {
-  const guard = reclaimGuardPath(path);
-  try {
-    mkdirSync(guard);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
-    throw error;
-  }
-  try {
-    const current = readLockContent(path);
-    if (current === null || current.pid !== stale.pid || current.token !== stale.token) return false;
-    tryUnlink(path);
-    return true;
-  } finally {
-    rmdirSync(guard);
   }
 }
 
@@ -159,7 +81,8 @@ export async function acquireDaemonLock({
     }
 
     const ageMs = lockAgeMs(path);
-    const holder = readLockContent(path);
+    const holderText = readLockText(path);
+    const holder = parseLockContent(holderText);
     lastHolder = holder;
     lastAgeMs = ageMs;
     lastReadable = holder !== null;
@@ -168,7 +91,8 @@ export async function acquireDaemonLock({
       ageMs !== null &&
       ageMs > staleMs &&
       !isProcessAlive(holder.pid) &&
-      tryReclaimStaleLock(path, holder)
+      holderText !== null &&
+      tryReclaimLock(path, holderText)
     ) {
       continue;
     }

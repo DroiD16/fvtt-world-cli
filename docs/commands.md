@@ -329,7 +329,8 @@ The same directory holds the daemon's lifecycle files: `daemon.lock` while a sta
 (with a short-lived `daemon.lock.reclaim` directory while a stale lock is being reclaimed),
 `daemon-shutdown.json` with the instance id and reason of the last stop, and `logs/daemon.log` for
 a daemon started by another program. `config.json.lock` exists only while a process saves the
-config. None of them contains a credential.
+config (with a short-lived `config.json.lock.reclaim` directory while an abandoned lock is being
+reclaimed). None of them contains a credential.
 
 ## MCP access
 
