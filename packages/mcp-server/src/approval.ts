@@ -42,25 +42,32 @@ function errorEnvelope(error: unknown) {
   return localErrorEnvelope(value.code, value.message, value.details);
 }
 
-function interrupted(scope: CallScope) {
-  return scope.signal?.aborted || Date.now() >= scope.deadlineAt;
+interface Call {
+  deadlineAt: number;
+  signal: AbortSignal;
 }
 
-export async function withinScope<T>(work: Promise<T>, scope: CallScope): Promise<T | undefined> {
-  if (interrupted(scope)) return undefined;
-  let timer: ReturnType<typeof setTimeout>;
-  let abort = () => {};
-  const stop = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), Math.max(0, scope.deadlineAt - Date.now()));
-    abort = () => resolve(undefined);
-    scope.signal?.addEventListener("abort", abort, { once: true });
-  });
+async function withCall<T>(scope: CallScope, work: (call: Call) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timer = setTimeout(abort, Math.max(0, scope.deadlineAt - Date.now()));
+  if (scope.signal?.aborted || Date.now() >= scope.deadlineAt) abort();
+  else scope.signal?.addEventListener("abort", abort, { once: true });
   try {
-    return await Promise.race([work, stop]);
+    return await work({ deadlineAt: scope.deadlineAt, signal: controller.signal });
   } finally {
-    clearTimeout(timer!);
+    clearTimeout(timer);
     scope.signal?.removeEventListener("abort", abort);
   }
+}
+
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+  if (signal.aborted) return Promise.resolve(undefined);
+  return new Promise<T | undefined>((resolve, reject) => {
+    const abort = () => resolve(undefined);
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
 }
 
 export function createApprovalManager(
@@ -139,7 +146,7 @@ export function createApprovalManager(
   async function finish(
     context: Context,
     response: CommandResponseEnvelope,
-    scope: CallScope
+    call: Call
   ): Promise<OperationResult> {
     context.response = response;
     if (!response.ok || !context.finalize) return settle(context, response);
@@ -158,7 +165,7 @@ export function createApprovalManager(
           context.writing = undefined;
         });
     }
-    if (context.writing) await withinScope(context.writing, scope);
+    if (context.writing) await untilAborted(context.writing, call.signal);
     return context.final ?? pendingResult(context);
   }
   function attachPending(context: Context, response: CommandResponseEnvelope) {
@@ -177,32 +184,16 @@ export function createApprovalManager(
     contexts.set(context.adapterId ?? pending.approvalId, context);
     return context;
   }
-  async function resume(context: Context, scope: CallScope, once = false): Promise<OperationResult> {
+  async function resume(context: Context, call: Call, once = false): Promise<OperationResult> {
     if (context.final) return context.final;
     if (context.writing) {
-      await withinScope(context.writing, scope);
+      await untilAborted(context.writing, call.signal);
       return context.final ?? pendingResult(context);
     }
     if (!context.wait) return pendingResult(context);
-    let wait = context.wait;
-    const onceAbort = new AbortController();
-    if (once) {
-      wait = createApprovalWait({
-        pendingResponse: context.response!,
-        send: async (request) => {
-          const response = await send({
-            ...request,
-            params: { ...request.params, waitMs: 0 },
-            timeoutMs: Math.min(request.timeoutMs, 5000)
-          });
-          onceAbort.abort();
-          return response;
-        }
-      })!;
-    }
-    const outcome = await wait.poll({ ...scope, signal: once ? onceAbort.signal : scope.signal });
+    const outcome = await context.wait.poll({ ...call, once });
     if (outcome.kind === "pending") return pendingResult(context);
-    return finish(context, outcome.envelope, scope);
+    return finish(context, outcome.envelope, call);
   }
   function contextFor(approvalId: string): Context {
     prune();
@@ -264,68 +255,65 @@ export function createApprovalManager(
       }
       active.add(context);
       let dispatched = false;
-      const abort = new AbortController();
-      const forwardAbort = () => abort.abort();
-      scope.signal?.addEventListener("abort", forwardAbort, { once: true });
-      const timer = setTimeout(() => abort.abort(), Math.max(0, scope.deadlineAt - Date.now()));
-      try {
-        const client = await connection.client(abort.signal);
-        const info = await withinScope(
-          connection.info().catch(() => null),
-          scope
-        );
-        if (info)
-          context.identity = {
-            ...context.identity,
-            daemonInstanceId: info.instanceId,
-            worldId: info.bridge.worldId
-          };
-        if (interrupted(scope) || abort.signal.aborted)
-          throw new McpAdapterError("DAEMON_UNAVAILABLE", "The call expired before command dispatch", {
-            delivery: "not_sent"
+      return withCall(scope, async (call) => {
+        try {
+          const client = await connection.client(call.signal);
+          const info = await untilAborted(
+            connection.info().catch(() => null),
+            call.signal
+          );
+          if (info)
+            context.identity = {
+              ...context.identity,
+              daemonInstanceId: info.instanceId,
+              worldId: info.bridge.worldId
+            };
+          if (call.signal.aborted || Date.now() >= call.deadlineAt)
+            throw new McpAdapterError("DAEMON_UNAVAILABLE", "The call expired before command dispatch", {
+              delivery: "not_sent"
+            });
+          results?.checkPendingBudget(
+            pendingResult({
+              ...context,
+              identity: { ...context.identity, requestId: randomUUID() },
+              pending: { approvalId: "A".repeat(22), expiresAt: Number.MAX_SAFE_INTEGER, command }
+            }).operation
+          );
+          if (context.adapterId) contexts.set(context.adapterId, context);
+          dispatched = true;
+          const response = await client.send({
+            command,
+            params,
+            timeoutMs: Math.max(1, call.deadlineAt - Date.now()),
+            signal: call.signal
           });
-        results?.checkPendingBudget(
-          pendingResult({
-            ...context,
-            identity: { ...context.identity, requestId: randomUUID() },
-            pending: { approvalId: "A".repeat(22), expiresAt: Number.MAX_SAFE_INTEGER, command }
-          }).operation
-        );
-        if (context.adapterId) contexts.set(context.adapterId, context);
-        dispatched = true;
-        const response = await client.send({
-          command,
-          params,
-          timeoutMs: Math.max(1, scope.deadlineAt - Date.now()),
-          signal: abort.signal
-        });
-        context.identity.requestId = response.id;
-        const pendingContext = attachPending(context, response);
-        if (pendingContext) return await resume(pendingContext, scope);
-        return await finish(context, response, scope);
-      } catch (error) {
-        if (!dispatched && error instanceof McpAdapterError && error.code === "MCP_RESULT_BUDGET_TOO_SMALL")
-          throw error;
-        const envelope = errorEnvelope(error);
-        if (
-          dispatched &&
-          envelope.error &&
-          ["DAEMON_UNAVAILABLE", "BRIDGE_DISCONNECTED", "BRIDGE_TIMEOUT"].includes(envelope.error.code)
-        )
-          envelope.error.details = {
-            ...envelope.error.details,
-            delivery: "sent_unconfirmed",
-            indeterminate: true
-          };
-        return settle(context, envelope);
-      } finally {
-        clearTimeout(timer);
-        scope.signal?.removeEventListener("abort", forwardAbort);
-        active.delete(context);
-      }
+          context.identity.requestId = response.id;
+          const pendingContext = attachPending(context, response);
+          if (pendingContext) return await resume(pendingContext, call);
+          return await finish(context, response, call);
+        } catch (error) {
+          if (!dispatched && error instanceof McpAdapterError && error.code === "MCP_RESULT_BUDGET_TOO_SMALL")
+            throw error;
+          const envelope = errorEnvelope(error);
+          if (
+            dispatched &&
+            envelope.error &&
+            ["DAEMON_UNAVAILABLE", "BRIDGE_DISCONNECTED", "BRIDGE_TIMEOUT"].includes(envelope.error.code)
+          )
+            envelope.error.details = {
+              ...envelope.error.details,
+              delivery: "sent_unconfirmed",
+              indeterminate: true
+            };
+          return settle(context, envelope);
+        } finally {
+          active.delete(context);
+        }
+      });
     },
     async await(approvalId: string, scope: CallScope, once = false) {
-      return resume(contextFor(approvalId), scope, once);
+      const context = contextFor(approvalId);
+      return withCall(scope, (call) => resume(context, call, once));
     },
     async cancel(approvalId: string, scope: CallScope) {
       const context = contextFor(approvalId);
@@ -338,7 +326,7 @@ export function createApprovalManager(
         );
       const response = await context.wait!.cancel();
       if (response.error?.details?.cancellation === "unconfirmed") return settle({ ...context }, response);
-      return finish(context, response, scope);
+      return withCall(scope, (call) => finish(context, response, call));
     },
     async close() {
       await Promise.allSettled(
