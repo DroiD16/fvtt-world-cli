@@ -37,6 +37,9 @@
   },
   "exports": {
     ".": "./dist/index.js",
+    "./lib": {
+      "fvtt-source": "./src/lib.ts"
+    },
     "./package.json": "./package.json"
   },
   "files": [

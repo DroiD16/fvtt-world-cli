@@ -25,13 +25,9 @@ if (existsSync(compiledEntry) && process.env.FVTT_WORLD_CLI_FORCE_SRC !== "1") {
     ? ["--conditions=fvtt-source", "--disable-warning=DEP0205", "--import", "tsx/esm", sourceEntry]
     : ["--conditions=fvtt-source", "--import", "tsx/esm", sourceEntry];
 
-  const repositoryTsconfig = resolve(binDirectory, "../../../tsconfig.json");
   const child = spawn(process.execPath, [...nodeArgs, ...process.argv.slice(2)], {
     cwd: process.cwd(),
-    env:
-      existsSync(sourceEntry) && existsSync(repositoryTsconfig)
-        ? { TSX_TSCONFIG_PATH: repositoryTsconfig, ...process.env }
-        : process.env,
+    env: process.env,
     stdio: "inherit"
   });
 

@@ -9,7 +9,7 @@ const result = await build({
   format: "esm",
   target: "node20",
   tsconfigRaw: { compilerOptions: {} },
-  alias: { "fvtt-world-cli/lib": "../cli/src/lib.ts" },
+  conditions: ["fvtt-source"],
   external: ["pino", "ws"],
   metafile: true,
   outdir: "dist"
