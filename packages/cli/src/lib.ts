@@ -12,7 +12,7 @@ export {
   type CliConfigStore
 } from "./config.js";
 export { localErrorEnvelope, localSuccessEnvelope } from "./envelopes.js";
-export { assessRecovery, ensureDaemon } from "./lifecycle/ensure.js";
+export { ensureDaemon } from "./lifecycle/ensure.js";
 export { readDaemonInfo, type DaemonInfo } from "./lifecycle/http-client.js";
 export { probeDaemon } from "./lifecycle/probe.js";
 export { readDaemonShutdownFact } from "./lifecycle/shutdown-fact.js";

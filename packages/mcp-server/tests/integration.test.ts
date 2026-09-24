@@ -11,6 +11,7 @@ import type WebSocket from "ws";
 
 import { createBridgeDaemon } from "../../cli/src/bridge/daemon.js";
 import { createEmptyConfig } from "../../cli/src/config.js";
+import { writeDaemonShutdownFact } from "../../cli/src/lifecycle/shutdown-fact.js";
 import {
   addPairing,
   connectBridge,
@@ -218,6 +219,24 @@ describe("MCP through the authenticated daemon", () => {
     expect(read.envelope.operation.daemonInstanceId).toBe(replacement!.instanceId);
     expect(recoveredRequests.map((request) => request.command)).toEqual(["actor.get"]);
     expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it("reconnects to the still-running daemon when an older instance's stop record is on disk", async () => {
+    const { client, daemon, connection, spawn, scratch } = await fixture({ managed: true });
+    cleanup.push(() => connection.close());
+    writeDaemonShutdownFact(scratch, {
+      instanceId: "00000000-0000-4000-8000-000000000000",
+      reason: "explicit",
+      pid: 1,
+      at: new Date().toISOString()
+    });
+    const first = await connection.client();
+    daemon.authorizedClientSockets()[0].terminate();
+    await vi.waitFor(async () => expect(await connection.client()).not.toBe(first));
+    expect(connection.error).toBeNull();
+    const read = await call(client, "command_read", { name: "actor.get", params: { actorId: "actor-1" } });
+    expect(read.envelope.operation.daemonInstanceId).toBe(daemon.instanceId);
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it("honors the persisted intentional stop when the WebSocket stop frame is lost", async () => {

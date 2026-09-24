@@ -1,7 +1,6 @@
 import { dirname } from "node:path";
 import { PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 import {
-  assessRecovery,
   connectDaemonClient,
   createCliConfigStore,
   DaemonTransportError,
@@ -79,8 +78,6 @@ export function createMcpConnection({
             );
           }
         } else {
-          const assessment = assessRecovery(fact, { lastKnownInstanceId: instanceId });
-          if (assessment.verdict !== "recover") throw assessment.error;
           await ensureDaemon({
             configStore,
             spawn,
