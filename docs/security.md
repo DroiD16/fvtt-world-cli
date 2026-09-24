@@ -204,27 +204,28 @@ release without the routes, or a non-managed one is left alone. Neither the CLI 
 ever ends a process by pid: an unresponsive daemon yields a diagnostic and is handled with the
 operating system's tools.
 
-The start lock `daemon.lock` in the configuration directory keeps two concurrent starts from
-creating two credentials or two daemons. It records the holder's pid and a random token and is
-published with a hard link, so a crash never leaves an empty lock behind. A lock older than a
-minute is reclaimed only when its record is readable and the recorded pid is gone. Reclaimers take
-turns through the directory `daemon.lock.reclaim` and re-read the record before removing it, so a
-lock that another start published in the meantime survives. A lock without a readable record, and
-a reclaim guard left behind by an interrupted reclaim, are never removed automatically; the waiting
-start fails with `DAEMON_START_FAILED` and names what it found. A holder removes only its own lock.
+The configuration directory holds two locks: the start lock `daemon.lock` and the config lock
+`config.json.lock`. Both record the holder's pid and a random token and are published with a hard
+link, so a crash never leaves an empty lock behind. Both follow one reclaim rule. A lock is
+reclaimed only when its record is readable and the recorded process is gone. Reclaimers take turns
+through a guard directory beside the lock (`daemon.lock.reclaim` or `config.json.lock.reclaim`) and
+re-read the record before removing it, so a lock that another process published in the meantime
+survives. A lock without a readable record, and a guard left behind by an interrupted reclaim, are
+never removed automatically; the waiting process fails and its message names what it found. A
+holder removes only its own lock.
+
+The start lock keeps two concurrent starts from creating two credentials or two daemons. It is
+reclaimed only once it is also older than a minute, and a start that waits too long fails with
+`DAEMON_START_FAILED`.
 
 Every writer of the configuration file, the daemon included, reads it, applies its change, and
-saves it while holding `config.json.lock` beside it. A credential rotation in the daemon and a
+saves it while holding the config lock. A credential rotation in the daemon and a
 `config set-upload-limit` or skill install in another process therefore cannot overwrite each
-other, and a stale copy cannot bring back a rotated credential or page token. The lock records the
-holder's pid and a random token and is published with a hard link, like the start lock. Its age
+other, and a stale copy cannot bring back a rotated credential or page token. The config lock's age
 plays no part: a writer waits while the recorded process is alive, however long it has held the
-lock, and fails after five seconds with a message naming the lock. A lock whose recorded process is
-gone, or whose record cannot be read, is reclaimed through `config.json.lock.reclaim` the same way
-as the start lock, so two writers reclaiming one abandoned lock cannot remove each other's fresh
-lock. A reclaim guard left behind by an interrupted reclaim is never removed automatically, and the
-timeout message names it. A writer removes only its own lock; when that removal fails, the lock is
-reclaimed by the same process's next write or once the process exits.
+lock, and fails after five seconds with a message naming the lock. A file system that refuses the
+hard link fails the write at once with that error. When a writer's removal of its own lock fails,
+the lock is reclaimed by the same process's next write or once the process exits.
 
 The daemon changes its in-memory credentials and pairings only after the config file has saved
 them. A rotation, revocation, prune, or approval that cannot be saved fails with `INTERNAL_ERROR`

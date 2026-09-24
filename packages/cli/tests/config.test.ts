@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import {
+import fs, {
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -10,6 +10,7 @@ import {
   utimesSync,
   writeFileSync
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -428,15 +429,43 @@ describe("CLI config updates", () => {
     expect(existsSync(lockPath)).toBe(false);
   });
 
-  it("reclaims a lock without a readable record", () => {
+  it("keeps a lock without a readable record and fails after the bounded wait", () => {
     const configPath = createTempConfigPath();
     const store = createCliConfigStore(configPath);
     store.update(() => createEmptyConfig());
     const lockPath = `${configPath}.lock`;
     writeFileSync(lockPath, "12345");
 
-    expect(store.update((current) => ({ ...current, uploadLimitBytes: 4321 })).uploadLimitBytes).toBe(4321);
-    expect(existsSync(lockPath)).toBe(false);
+    expect(() => store.update((current) => ({ ...current, uploadLimitBytes: 4321 }))).toThrow(
+      expect.objectContaining({
+        name: "CliConfigError",
+        message: expect.stringContaining("unreadable record")
+      })
+    );
+    expect(readFileSync(lockPath, "utf8")).toBe("12345");
+    expect(store.readConfig()?.uploadLimitBytes).toBeUndefined();
+  }, 20_000);
+
+  it("fails at once with the file system error when the lock cannot be published", () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => createEmptyConfig());
+    const linkSync = fs.linkSync;
+    fs.linkSync = () => {
+      throw Object.assign(new Error("EPERM: operation not permitted, link"), { code: "EPERM" });
+    };
+    syncBuiltinESMExports();
+    try {
+      const started = Date.now();
+      expect(() => store.update((current) => ({ ...current, uploadLimitBytes: 4321 }))).toThrow(
+        expect.objectContaining({ code: "EPERM" })
+      );
+      expect(Date.now() - started).toBeLessThan(1_000);
+    } finally {
+      fs.linkSync = linkSync;
+      syncBuiltinESMExports();
+    }
+    expect(readdirSync(dirname(configPath)).sort()).toEqual(["config.json"]);
   });
 
   it("keeps a lock published after the inspected stale record when reclaiming", () => {

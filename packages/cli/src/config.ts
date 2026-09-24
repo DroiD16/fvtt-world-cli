@@ -259,33 +259,26 @@ function pauseSync(ms: number) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-function tryPublishConfigLock(lockPath: string, token: string) {
-  try {
-    return tryPublishLock(lockPath, { pid: process.pid, token });
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "EPERM" || code === "EBUSY") return false;
-    throw error;
-  }
-}
-
 function isAbandonedConfigLock(owner: LockContent | null) {
-  return owner === null || owner.pid === process.pid || !defaultIsProcessAlive(owner.pid);
+  return owner !== null && (owner.pid === process.pid || !defaultIsProcessAlive(owner.pid));
 }
 
 function acquireConfigLock(lockPath: string) {
   const token = randomUUID();
   const deadline = Date.now() + CONFIG_LOCK_WAIT_MS;
   for (;;) {
-    if (tryPublishConfigLock(lockPath, token)) return token;
+    if (tryPublishLock(lockPath, { pid: process.pid, token })) return token;
     const text = readLockText(lockPath);
     const owner = parseLockContent(text);
     if (text !== null && isAbandonedConfigLock(owner) && tryReclaimLock(lockPath, text)) continue;
     if (Date.now() >= deadline) {
       const holder = owner ? `process ${owner.pid}` : "an unreadable record";
+      const remedy = owner
+        ? "The lock is reclaimed only once its recorded process is gone; retry, or remove the lock file by hand if that process is not fvtt-world-cli"
+        : "A lock without a readable record is never reclaimed automatically; remove the lock file by hand if no fvtt-world-cli process is saving the config";
       const guard = reclaimGuardPath(lockPath);
       throw new CliConfigError(
-        `The CLI config lock ${lockPath} stayed held by ${holder} for longer than ${CONFIG_LOCK_WAIT_MS}ms. The lock is reclaimed only once its recorded process is gone; retry, or remove the lock file by hand if that process is not fvtt-world-cli${existsSync(guard) ? `. The reclaim guard ${guard} was left behind by an interrupted reclaim and also has to be removed by hand` : ""}.`
+        `The CLI config lock ${lockPath} stayed held by ${holder} for longer than ${CONFIG_LOCK_WAIT_MS}ms. ${remedy}${existsSync(guard) ? `. The reclaim guard ${guard} was left behind by an interrupted reclaim and also has to be removed by hand` : ""}.`
       );
     }
     pauseSync(CONFIG_LOCK_POLL_MS);
