@@ -183,7 +183,8 @@ HTTP 400. A wrong or missing token answers every path under `/pair/` with the sa
 as an unknown route. A POST body is the closed `{ code }` object with an 8-character code, so an
 empty body cannot approve a sole pending request. A POST with an `Origin` other than the page's own
 or with `Sec-Fetch-Site: cross-site` gets HTTP 403 and `UNAUTHORIZED`. Ten decisions per minute are
-allowed per token; more get HTTP 429 with `BRIDGE_BUSY` and `details.reason: "rate_limited"`.
+allowed per token; more get HTTP 429 with `RATE_LIMITED`, whose `details` carry `limit` and
+`windowMs`.
 Operation failures return HTTP 409, or 400 for `INVALID_PARAMS`, in the `{ error }` shape. Every
 response carries `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`,
 and `X-Content-Type-Options: nosniff`; the page adds a content security policy that allows only its
@@ -418,6 +419,7 @@ the log path where one exists), and
 `DAEMON_STOP_TIMEOUT`. A connection closed by a stopping daemon surfaces as `DAEMON_UNAVAILABLE`
 with `details.daemonStop` carrying the instance id and reason from the close frame.
 `PAIRING_OPEN_FAILED` reports that `auth.open` could not hand the pairing page to a browser.
+`RATE_LIMITED` refuses a pairing page decision over the per-minute limit.
 
 ## Approval flow
 

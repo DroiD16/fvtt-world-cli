@@ -49,6 +49,7 @@ const invalid = () => {
   say("This page link is no longer valid. Ask your agent to open the pairing page again.", "error");
 };
 const failure = (action, error) => {
+  if (error.code === "RATE_LIMITED") return "Too many decisions in a short time. Wait a minute, then try again.";
   if (error.code === "PAIRING_EXPIRED") return "This request expired and was not approved. Click Pair in Foundry to send a new one.";
   if (error.code === "PAIRING_NOT_FOUND")
     return "This request is no longer waiting: it expired, Foundry closed it, or the same browser sent a newer one. Nothing was " + (action === "approve" ? "approved." : "denied.");
@@ -281,13 +282,9 @@ export function createPairingPage(backend: PairingPageBackend) {
         response.setHeader("retry-after", String(Math.ceil(PAIRING_ATTEMPT_WINDOW_MS / 1000)));
         sendHttpError(response, {
           status: 429,
-          code: ERROR_CODES.BRIDGE_BUSY,
+          code: ERROR_CODES.RATE_LIMITED,
           message: `Too many pairing decisions; wait a minute before trying again`,
-          details: {
-            reason: "rate_limited",
-            limit: PAIRING_ATTEMPT_LIMIT,
-            windowMs: PAIRING_ATTEMPT_WINDOW_MS
-          }
+          details: { limit: PAIRING_ATTEMPT_LIMIT, windowMs: PAIRING_ATTEMPT_WINDOW_MS }
         });
         return;
       }

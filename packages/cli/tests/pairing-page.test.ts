@@ -396,8 +396,8 @@ describe("pairing page routes", () => {
     const limited = await decide();
     expect(limited.status).toBe(429);
     expect(limited.json.error).toMatchObject({
-      code: ERROR_CODES.BRIDGE_BUSY,
-      details: { reason: "rate_limited" }
+      code: ERROR_CODES.RATE_LIMITED,
+      details: { limit: PAIRING_ATTEMPT_LIMIT }
     });
     expect((await page(daemon, `/pair/${token}/api/pending`)).status).toBe(200);
     expect((await page(daemon, "/pair/not-the-token/api/deny", { method: "POST", body: {} })).status).toBe(
