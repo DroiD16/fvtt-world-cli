@@ -2,7 +2,7 @@ import { ERROR_CODES, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 
 import { DaemonTransportError } from "../transport-util.js";
 import { readDaemonInfo, type DaemonControlOptions, type DaemonInfo } from "./http-client.js";
-import { probeDaemon } from "./probe.js";
+import { DAEMON_PROBE_TIMEOUT_MS, probeDaemon } from "./probe.js";
 
 export interface DaemonInspection {
   daemon: DaemonInfo;
@@ -29,7 +29,7 @@ export async function inspectDaemon(options: DaemonControlOptions): Promise<Daem
     const probe = await probeDaemon({
       daemonUrl: options.daemonUrl,
       deviceCredential: options.deviceCredential,
-      ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {})
+      timeoutMs: Math.min(options.timeoutMs ?? DAEMON_PROBE_TIMEOUT_MS, DAEMON_PROBE_TIMEOUT_MS)
     });
     if (probe.status === "mismatch") {
       throw new DaemonTransportError(
