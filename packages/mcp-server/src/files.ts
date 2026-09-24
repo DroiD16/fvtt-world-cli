@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -82,7 +82,7 @@ export async function createLocalFiles(directories: readonly string[]): Promise<
   } catch (error) {
     fileError(error);
   }
-  const cursorKey = randomBytes(32);
+  const instance = randomUUID();
 
   async function checkedPath(path: string): Promise<{ path: string; identity: Stats }> {
     const canonical = await realpath(resolve(path));
@@ -101,8 +101,7 @@ export async function createLocalFiles(directories: readonly string[]): Promise<
   }
 
   function encodeCursor(scope: string, index: number): string {
-    const body = Buffer.from(JSON.stringify({ scope, index })).toString("base64url");
-    return `${body}.${createHmac("sha256", cursorKey).update(body).digest("base64url")}`;
+    return Buffer.from(JSON.stringify({ instance, scope, index })).toString("base64url");
   }
 
   function decodeCursor(cursor: string | undefined, scope: string): number {
@@ -112,18 +111,20 @@ export async function createLocalFiles(directories: readonly string[]): Promise<
         "LOCAL_LIST_CURSOR_INVALID",
         "Restart local_file_list without a cursor; this cursor is invalid, belongs to another directory, or was lost when MCP restarted."
       );
+    let parsed: { instance?: unknown; scope?: unknown; index?: unknown } | null = null;
     try {
-      const parts = cursor.split(".");
-      if (parts.length !== 2) throw invalid();
-      const expected = createHmac("sha256", cursorKey).update(parts[0]).digest();
-      const actual = Buffer.from(parts[1], "base64url");
-      if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw invalid();
-      const parsed = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
-      if (parsed.scope !== scope || !Number.isSafeInteger(parsed.index) || parsed.index < 0) throw invalid();
-      return parsed.index;
+      parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
     } catch {
       throw invalid();
     }
+    if (
+      parsed?.instance !== instance ||
+      parsed.scope !== scope ||
+      !Number.isSafeInteger(parsed.index) ||
+      (parsed.index as number) < 0
+    )
+      throw invalid();
+    return parsed.index as number;
   }
 
   async function validateDestination(destinationPath: string): Promise<string> {
