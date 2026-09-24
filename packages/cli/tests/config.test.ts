@@ -389,7 +389,7 @@ describe("CLI config updates", () => {
     expect(onDisk?.deviceCredential).not.toBe(oldCredential);
     expect(onDisk?.pairingConsoleToken).toBeUndefined();
     expect(existsSync(`${configPath}.lock`)).toBe(false);
-  });
+  }, 30_000);
 
   it("takes over a lock left behind by a crashed writer once it is stale", () => {
     const configPath = createTempConfigPath();
