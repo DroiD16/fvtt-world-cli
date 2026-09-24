@@ -1,12 +1,20 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { DAEMON_OPERATION_DEFINITIONS, ERROR_CODES, validateSchema } from "@fvtt-world-cli/protocol";
+import {
+  DAEMON_OPERATION_DEFINITIONS,
+  ERROR_CODES,
+  PROTOCOL_COMPONENTS,
+  PROTOCOL_HANDSHAKES,
+  PROTOCOL_VERSION,
+  validateSchema
+} from "@fvtt-world-cli/protocol";
 
 import { equalSecret, readJsonBody, sendHttpError, sendJsonResponse } from "./daemon-http.js";
 
 export const PAIRING_PATH_PREFIX = "/pair/";
 export const PAIRING_ATTEMPT_LIMIT = 10;
+export const PAIRING_VERSION_HEADER = "x-protocol-version";
 const PAIRING_ATTEMPT_WINDOW_MS = 60_000;
 
 const LOOPBACK_HOST_NAMES = ["127.0.0.1", "localhost", "[::1]"];
@@ -29,6 +37,7 @@ button { font: inherit; padding: .4rem 1rem; margin-right: .5rem; cursor: pointe
 
 const PAGE_SCRIPT = `
 const base = location.pathname;
+const version = ${JSON.stringify(PROTOCOL_VERSION)};
 const list = document.getElementById("requests");
 const status = document.getElementById("status");
 let shown = null;
@@ -50,6 +59,17 @@ const invalid = () => {
   list.replaceChildren();
   say("This page link is no longer valid. Ask your agent to open the pairing page again.", "error");
 };
+const stale = () => {
+  stopped = true;
+  list.replaceChildren();
+  say("This page comes from another release of the local helper. Reload the page to continue.", "error");
+};
+const api = (path, init) =>
+  fetch(base + "/api/" + path, {
+    ...init,
+    cache: "no-store",
+    headers: { ...(init && init.headers), "${PAIRING_VERSION_HEADER}": version }
+  });
 const failure = (action, error) => {
   if (error.code === "RATE_LIMITED") return "Too many decisions in a short time. Wait a minute, then try again.";
   if (error.code === "PAIRING_EXPIRED") return "This request expired and was not approved. Click Pair in Foundry to send a new one.";
@@ -62,14 +82,14 @@ const decide = async (action, request) => {
   deciding = true;
   say(action === "approve" ? "Approving..." : "Denying...");
   try {
-    const response = await fetch(base + "/api/" + action, {
+    const response = await api(action, {
       method: "POST",
-      cache: "no-store",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code: request.code })
     });
     if (response.status === 404) return invalid();
     const body = await response.json();
+    if (body.error && body.error.code === "UNSUPPORTED_PROTOCOL_VERSION") return stale();
     if (!response.ok) say(failure(action, body.error), "error");
     else if (action === "deny") say("Denied the request from " + request.label + ". Foundry shows that pairing failed.", "done");
     else if (body.replaced) say("Approved " + request.label + " for " + request.worldTitle + ". The previous pairing of this browser was replaced. Foundry connects on its own.", "done");
@@ -120,9 +140,10 @@ const render = (pending) => {
 const poll = async () => {
   if (stopped) return;
   try {
-    const response = await fetch(base + "/api/pending", { cache: "no-store" });
+    const response = await api("pending");
     if (response.status === 404) return invalid();
     const body = await response.json();
+    if (body.error && body.error.code === "UNSUPPORTED_PROTOCOL_VERSION") return stale();
     if (status.textContent === waiting) say("");
     const snapshot = JSON.stringify(body.pending);
     if (snapshot !== shown) {
@@ -274,6 +295,21 @@ export function createPairingPage(backend: PairingPageBackend) {
           connection: "close"
         });
         response.end(html);
+        return;
+      }
+      const pageVersion = request.headers[PAIRING_VERSION_HEADER];
+      if (pageVersion !== PROTOCOL_VERSION) {
+        sendHttpError(response, {
+          status: 409,
+          code: ERROR_CODES.UNSUPPORTED_PROTOCOL_VERSION,
+          message: `This pairing page belongs to another fvtt-world-cli release (${String(pageVersion)}, the daemon runs ${PROTOCOL_VERSION}); reload the page`,
+          details: {
+            expectedVersion: PROTOCOL_VERSION,
+            actualVersion: pageVersion ?? null,
+            staleComponent: PROTOCOL_COMPONENTS.UNKNOWN,
+            handshake: PROTOCOL_HANDSHAKES.UNKNOWN
+          }
+        });
         return;
       }
       if (route === "/api/pending") {

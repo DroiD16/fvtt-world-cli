@@ -42,6 +42,10 @@ players.
   time and answers a wrong token exactly like an unknown route. `auth rotate-client` discards it,
   so a leaked page address stops working together with the old CLI credential. A decision request
   that was already open during the rotation is checked again before it runs and fails too.
+- The page token outlives a daemon restart, so a page loaded from one release could otherwise
+  approve requests on the daemon of the next. Every page API call carries the protocol version of
+  the daemon that served the page, and the daemon refuses any other version with
+  `UNSUPPORTED_PROTOCOL_VERSION` until the page is reloaded.
 - The page accepts only `127.0.0.1`, `localhost`, or `[::1]` with the daemon's port as `Host`, which
   blocks DNS rebinding. A decision request must come from the page's own origin or carry no
   `Origin`, and `Sec-Fetch-Site: cross-site` is refused, so another web page cannot approve a

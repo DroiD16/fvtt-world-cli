@@ -13,7 +13,7 @@ import WebSocket from "ws";
 
 import type { BrowserOpenOutcome, BrowserOpener } from "../src/bridge/browser-opener.js";
 import { createBridgeDaemon } from "../src/bridge/daemon.js";
-import { PAIRING_ATTEMPT_LIMIT } from "../src/bridge/pairing-page.js";
+import { PAIRING_ATTEMPT_LIMIT, PAIRING_VERSION_HEADER } from "../src/bridge/pairing-page.js";
 import { createCliConfigStore, createEmptyConfig } from "../src/config.js";
 import { recordSkillInstalls } from "../src/skill.js";
 import { createInMemoryConfigStore, runCommandWithBaseArgs } from "./helpers/cli-harness.js";
@@ -144,12 +144,14 @@ function page(
     method = "GET",
     headers = {},
     body,
-    bodySent
+    bodySent,
+    version = PROTOCOL_VERSION
   }: {
     method?: string;
     headers?: Record<string, string>;
     body?: unknown;
     bodySent?: Promise<unknown>;
+    version?: string | null;
   } = {}
 ) {
   const { port } = new URL(daemon.daemonUrl);
@@ -164,6 +166,7 @@ function page(
           method,
           headers: {
             host: `127.0.0.1:${port}`,
+            ...(version === null ? {} : { [PAIRING_VERSION_HEADER]: version }),
             ...(payload === undefined ? {} : { "content-type": "application/json" }),
             ...headers
           }
@@ -256,7 +259,10 @@ function fakeElement(tag: string): FakeElement {
 
 function runPageScript(
   script: string,
-  answer: (path: string, init?: { method?: string }) => { status: number; body: unknown }
+  answer: (
+    path: string,
+    init?: { method?: string; headers?: Record<string, string> }
+  ) => { status: number; body: unknown }
 ) {
   const list = fakeElement("div");
   const status = fakeElement("p");
@@ -286,7 +292,7 @@ function runPageScript(
         return fakeElement(tag);
       }
     },
-    fetch: async (path: string, init?: { method?: string }) => {
+    fetch: async (path: string, init?: { method?: string; headers?: Record<string, string> }) => {
       const { status: code, body } = answer(path, init);
       return { status: code, ok: code < 400, json: async () => body };
     },
@@ -349,6 +355,35 @@ describe("pairing page routes", () => {
       });
     }
     expect(beforeToken.json.error).toMatchObject({ code: ERROR_CODES.INVALID_MESSAGE });
+  });
+
+  it("refuses page API calls without the serving protocol version after the token check", async () => {
+    const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const { pending } = await requestPairing(daemon);
+    const wrongToken = await page(daemon, "/pair/not-the-token/api/pending");
+
+    for (const version of [null, "0.0.1"]) {
+      for (const [path, init] of [
+        [`/pair/${token}/api/pending`, {}],
+        [`/pair/${token}/api/approve`, { method: "POST", body: { code: pending.code } }]
+      ] as const) {
+        const response = await page(daemon, path, { ...init, version });
+        expect(response.status, `${path} ${version}`).toBe(409);
+        expect(response.json.error).toMatchObject({
+          code: ERROR_CODES.UNSUPPORTED_PROTOCOL_VERSION,
+          details: { expectedVersion: PROTOCOL_VERSION, actualVersion: version }
+        });
+      }
+      const missingToken = await page(daemon, "/pair/not-the-token/api/pending", { version });
+      expect({ status: missingToken.status, text: missingToken.text }).toEqual({
+        status: 404,
+        text: wrongToken.text
+      });
+    }
+    expect((await page(daemon, `/pair/${token}`, { version: null })).status).toBe(200);
+    expect(daemon.config.pairings).toHaveLength(0);
+    expect(daemon.pendingPairings.has(pending.code)).toBe(true);
   });
 
   it("accepts only loopback host names on the daemon's port", async () => {
@@ -503,6 +538,33 @@ describe("pairing page routes", () => {
     expect(approvals).toBe(1);
     expect(pageRun.status.textContent).toContain("Approved Zen Browser");
     expect(pageRun.status.className).toBe("done");
+  });
+
+  it("sends the protocol version on every call and asks for a reload when it no longer matches", async () => {
+    const daemon = await startDaemon({ openBrowser: recordingOpener().opener });
+    const token = await openedToken(daemon);
+    const script = /<script>([\s\S]*)<\/script>/.exec((await page(daemon, `/pair/${token}`)).text)![1];
+    const versions: Array<string | undefined> = [];
+    let mismatch = false;
+    const pageRun = runPageScript(script, (path, init) => {
+      versions.push(init?.headers?.[PAIRING_VERSION_HEADER]);
+      if (mismatch)
+        return {
+          status: 409,
+          body: { error: { code: "UNSUPPORTED_PROTOCOL_VERSION", message: "reload", details: {} } }
+        };
+      if (path.endsWith("/api/pending")) return { status: 200, body: { pending: [pendingEntry()] } };
+      return { status: 200, body: { replaced: false, pairing: {} } };
+    });
+
+    await vi.waitFor(() => expect(pageRun.list.children).toHaveLength(1));
+    mismatch = true;
+    pageRun.buttons()[0].click();
+    await vi.waitFor(() => expect(pageRun.status.textContent).toContain("Reload the page"));
+    expect(pageRun.status.className).toBe("error");
+    expect(pageRun.list.children).toHaveLength(0);
+    expect(versions.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(versions)).toEqual(new Set([PROTOCOL_VERSION]));
   });
 
   it("clears the waiting status once a poll after a failed one succeeds", async () => {

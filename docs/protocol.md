@@ -18,7 +18,8 @@ The one exception is the pair of [process control routes](#process-control-route
 and stop the local daemon process, carry no protocol version, and keep one contract across
 releases, so a newer CLI can inspect and replace an older daemon. They reach no world command.
 The [pairing page routes](#pairing-page-routes) are not part of that exception: they belong to one
-release, like the control operations they call.
+release, like the control operations they call, and their API calls carry the page's protocol
+version.
 
 ## Transport model
 
@@ -183,9 +184,19 @@ the local config:
 `Host` must be `127.0.0.1`, `localhost`, or `[::1]` with the daemon's port; any other value gets
 HTTP 400. A wrong or missing token answers every path under `/pair/` with the same HTTP 404 body
 as an unknown route. The daemon checks the token again after reading a decision body, so a decision
-sent before `auth.rotate-client` but finished after it gets the same 404. A POST body is the closed
-`{ code }` object with an 8-character code, so an empty body cannot approve a sole pending request. A POST with an `Origin` other than the page's own
-or with `Sec-Fetch-Site: cross-site` gets HTTP 403 and `UNAUTHORIZED`. Ten decisions per minute are
+sent before `auth.rotate-client` but finished after it gets the same 404.
+
+The page embeds the protocol version of the daemon that served it and sends it in an
+`X-Protocol-Version` header on every `/api/` call. A call with a missing or different version gets
+HTTP 409 and `UNSUPPORTED_PROTOCOL_VERSION`, whose `details` carry `expectedVersion`,
+`actualVersion` (`null` when the header is missing), and `staleComponent` and `handshake`, both
+`unknown`. The page then stops and asks for a reload, which fetches the page of the running daemon.
+The token check comes first, so a wrong token still gets the 404 above. The page route itself needs
+no header.
+
+A POST body is the closed `{ code }` object with an 8-character code, so an empty body cannot
+approve a sole pending request. A POST with an `Origin` other than the page's own or with
+`Sec-Fetch-Site: cross-site` gets HTTP 403 and `UNAUTHORIZED`. Ten decisions per minute are
 allowed per token; more get HTTP 429 with `RATE_LIMITED`, whose `details` carry `limit` and
 `windowMs`.
 Operation failures return HTTP 409, or 400 for `INVALID_PARAMS`, in the `{ error }` shape. Every
