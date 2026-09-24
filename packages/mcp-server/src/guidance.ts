@@ -19,7 +19,7 @@ export const USER_GUIDANCE = {
 } as const;
 
 export function guidanceForError(code: string, details?: Record<string, unknown>) {
-  if (details?.daemonStop || details?.reason === "stopped") return USER_GUIDANCE.stopped;
+  if (details?.daemonStop) return USER_GUIDANCE.stopped;
   if (code === "DAEMON_VERSION_MISMATCH" || code === "UNSUPPORTED_PROTOCOL_VERSION")
     return USER_GUIDANCE.mismatch;
   if (code === "BRIDGE_NOT_READY" || code === "BRIDGE_DISCONNECTED") return USER_GUIDANCE.disconnected;
