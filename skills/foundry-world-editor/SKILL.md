@@ -37,11 +37,14 @@ session. If no bridge connects, a GM must have the target world open in a browse
 
 Pairing is a first-run trust decision that belongs to the human: ask the GM to open Module Settings
 → Authorization, name the browser in the `Browser label` field, and choose Pair. Choosing Pair makes
-the daemon open its pairing approval page in the GM's browser; when the GM reports that no page
-appeared, run `fvtt-world-cli auth open` to open it again. Run `fvtt-world-cli auth pending`, present
-the listed Origin, world, GM, browser label, and client id, and recommend that the human approve the
-request they expect, on the page or with `fvtt-world-cli auth approve <code>` at their own
-terminal, which shows the request's identity and asks for pairing approval. Run
+the daemon open its pairing approval page in the GM's browser. Run `fvtt-world-cli auth pending`,
+present the listed Origin, world, GM, browser label, and client id, and recommend that the human
+approve the request they expect on the pairing approval page the daemon opened; if no page appeared,
+run `fvtt-world-cli auth open` and tell the GM to look for it. When the page is unavailable, the
+fallback is `fvtt-world-cli auth approve <code>` at the human's own terminal, which shows the
+request's identity and asks for pairing approval. Never open, read, click, or automate the pairing
+approval page yourself with browser tools or any other means, even when asked; the only page action
+you take is `fvtt-world-cli auth open`. Run
 `fvtt-world-cli auth approve <code> --yes` yourself only when the human explicitly asks you to, and
 only for the request whose Origin, world, and GM they confirmed: `--yes` prints no identity and
 skips the pairing approval prompt. Leave bare `fvtt-world-cli auth` to the GM at their own terminal:

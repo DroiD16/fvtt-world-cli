@@ -94,14 +94,15 @@ restart the affected clients. All components must come from the same release.
 
 Warn the user when execution requires a GM decision. The world policy is the permission boundary;
 an MCP host's remembered tool permission does not override it. Pairing approval establishes
-browser identity and is recommended to stay with the human. MCP has no pairing approval tool, and
-`bridge_status` lists pending requests without their codes. Through the CLI, an agent presents the
-pending request and approves it only when the human explicitly asks. When a Foundry
-browser asks to pair, the daemon normally opens a local pairing approval page for the human, unless a
-terminal wait (bare `fvtt-world-cli auth`) is already answering the request, automatic opening is
-disabled, or the page already opened on its own within the last minute. If the human
-reports that no page appeared or it was closed, open it again: MCP `pairing_open`, CLI `auth open`.
-The call returns no page address.
+browser identity and is recommended to stay with the human, primarily on the local pairing approval
+page. When a Foundry browser asks to pair, the daemon normally opens that page for the human, unless
+a terminal wait (bare `fvtt-world-cli auth`) is already answering the request, automatic opening is
+disabled, or the page already opened on its own within the last minute. If the human reports that no
+page appeared or it was closed, open it again: MCP `pairing_open`, CLI `auth open`. The call returns
+no page address. An agent never operates the approval page in a browser; `pairing_open` and
+`auth open` only open it for the human. MCP has no pairing approval tool, and `bridge_status` lists
+pending requests without their codes. When the page is unavailable, the CLI is the fallback: an
+agent presents the pending request and approves it only when the human explicitly asks.
 
 A bounded wait can end before the operation finishes. MCP `approval_pending` means no final
 response is available, not that execution has not started. Continue with `approval_await` and the
