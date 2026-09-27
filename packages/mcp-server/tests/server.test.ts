@@ -6,7 +6,7 @@ import {
   getCommandDefinition,
   isReadOnlyCommand
 } from "@fvtt-world-cli/protocol";
-import { localErrorEnvelope, localSuccessEnvelope } from "fvtt-world-cli/lib";
+import { DaemonTransportError, localErrorEnvelope, localSuccessEnvelope } from "fvtt-world-cli/lib";
 import { createMcpServer } from "../src/server.js";
 import { USER_GUIDANCE } from "../src/guidance.js";
 import type { McpConnection } from "../src/connection.js";
@@ -25,7 +25,6 @@ async function harness(
   const requestControl = vi.fn(async () => localSuccessEnvelope({ opened: true }));
   const connection = {
     start: vi.fn(),
-    settled: async () => true,
     client: async () => ({ send, requestControl }),
     info: async () => ({
       protocolVersion: "1.1.2",
@@ -221,13 +220,27 @@ describe("MCP tools", () => {
   });
 
   it("reports a daemon start that outlasts the call deadline as starting instead of unavailable", async () => {
-    const info = vi.fn();
-    const { call } = await harness(undefined, undefined, { settled: async () => false, info });
+    const starting = async () => {
+      throw new DaemonTransportError("DAEMON_UNAVAILABLE", "The local helper is still starting", {
+        starting: true,
+        delivery: "not_sent"
+      });
+    };
+    const stop = vi.fn(starting);
+    const { call } = await harness(undefined, undefined, { info: starting, stop });
     expect((await call("bridge_status")).data).toMatchObject({
       daemon: { available: false, starting: true },
       userGuidance: USER_GUIDANCE.starting
     });
-    expect(info).not.toHaveBeenCalled();
+    expect((await call("command_describe", { name: "actor.update" })).data.policy).toEqual({
+      applied: false,
+      reason: "DAEMON_UNAVAILABLE"
+    });
+    expect((await call("bridge_stop")).data).toMatchObject({
+      error: { code: "DAEMON_UNAVAILABLE", details: { starting: true } },
+      userGuidance: USER_GUIDANCE.starting
+    });
+    expect(stop).toHaveBeenCalledWith({ deadlineAt: expect.any(Number), signal: expect.any(AbortSignal) });
   });
 
   it("opens pairing through the control adapter without exposing daemon data", async () => {

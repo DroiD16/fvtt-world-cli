@@ -5,6 +5,7 @@ import {
   isReadOnlyCommand
 } from "@fvtt-world-cli/protocol";
 import { z } from "zod";
+import type { CallScope } from "../approval.js";
 import type { McpConnection } from "../connection.js";
 import { McpAdapterError, serializeMcpError } from "../errors.js";
 import type { ToolRegistry } from "../server.js";
@@ -16,9 +17,9 @@ export interface WorldPolicy {
   reason?: string;
 }
 
-export async function readWorldPolicy(connection: McpConnection): Promise<WorldPolicy> {
+export async function readWorldPolicy(connection: McpConnection, scope: CallScope): Promise<WorldPolicy> {
   try {
-    const info = await connection.info();
+    const info = await connection.info(scope);
     if (!info.bridge.connected)
       return { applied: false, approve: [], deny: [], reason: "bridge_not_connected" };
     const response = await (
@@ -58,8 +59,8 @@ export function registerCommandTools(registry: ToolRegistry) {
     'List available command names, descriptions and current world policy. Example: {"family":"actor"}. Without a connected world policy is unknown; presence never grants permission.',
     z.object({ family: z.string().optional() }).strict(),
     { readOnly: true },
-    async (args) => {
-      const policy = await readWorldPolicy(registry.connection);
+    async (args, scope) => {
+      const policy = await readWorldPolicy(registry.connection, scope);
       return registry.value("command_list", {
         commands: DISCOVERABLE_COMMAND_NAMES.filter(
           (name) => !args.family || name.startsWith(`${args.family}.`)
@@ -84,9 +85,9 @@ export function registerCommandTools(registry: ToolRegistry) {
     'Read the exact request schema and effects before an unfamiliar command. Example: {"name":"actor.update"}. Policy is checked again when a command runs.',
     z.object({ name: z.string() }).strict(),
     { readOnly: true },
-    async (args) => {
+    async (args, scope) => {
       requireCommand(args.name);
-      const policy = await readWorldPolicy(registry.connection);
+      const policy = await readWorldPolicy(registry.connection, scope);
       return registry.value("command_describe", {
         ...getCommandMetadata(args.name),
         paramsSchema: getCommandDefinition(args.name)!.paramsSchema,

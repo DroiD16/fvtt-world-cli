@@ -17,6 +17,8 @@ const linkedExtension = join(root, "linked extension");
 const folders = ["My Maps", "Карты и токены", "odd;name:,'&(1)"].map((name) => join(root, name));
 const shared = { configHome: join(root, "xdg"), daemonUrl: "" };
 const cold = { configHome: join(root, "xdg-cold"), daemonUrl: "" };
+const coldStop = { configHome: join(root, "xdg-cold-stop"), daemonUrl: "" };
+const coldDescribe = { configHome: join(root, "xdg-cold-describe"), daemonUrl: "" };
 let manifest: any;
 
 beforeAll(async () => {
@@ -27,11 +29,12 @@ beforeAll(async () => {
   for (const folder of folders) mkdirSync(folder);
   manifest = JSON.parse(readFileSync(join(extension, "manifest.json"), "utf8"));
   shared.daemonUrl = `ws://127.0.0.1:${await freePort()}/bridge`;
-  cold.daemonUrl = `ws://127.0.0.1:${await freePort()}/bridge`;
+  for (const home of [cold, coldStop, coldDescribe])
+    home.daemonUrl = `ws://127.0.0.1:${await freePort()}/bridge`;
 }, 60000);
 
 afterAll(async () => {
-  for (const { configHome, daemonUrl } of [shared, cold]) {
+  for (const { configHome, daemonUrl } of [shared, cold, coldStop, coldDescribe]) {
     const config = createCliConfigStore(
       getDefaultCliConfigPath({ env: { ...process.env, XDG_CONFIG_HOME: configHome } })
     ).readConfig();
@@ -51,6 +54,19 @@ function serverEnv({ configHome, daemonUrl } = shared) {
       FVTT_WORLD_CLI_DAEMON_URL: daemonUrl
     }).filter((entry): entry is [string, string] => entry[1] !== undefined)
   );
+}
+
+async function coldClient(home: typeof shared) {
+  const client = new Client({ name: "mcpb-cold", version: "0" });
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: await hostArgs(),
+      env: serverEnv(home),
+      stderr: "pipe"
+    })
+  );
+  return client;
 }
 
 async function hostArgs(userConfig?: Record<string, string[]>) {
@@ -170,5 +186,38 @@ describe("MCPB bundle", () => {
       },
       userGuidance: USER_GUIDANCE.noWorld
     });
+  }, 30000);
+
+  it("stops its managed daemon on the first bridge_stop after a cold start", async () => {
+    const client = await coldClient(coldStop);
+    try {
+      const stopped = await client.callTool({ name: "bridge_stop", arguments: {} });
+      expect(stopped.isError).not.toBe(true);
+      expect((stopped.structuredContent as any).data).toMatchObject({ stopped: true, managed: true });
+      const status = await client.callTool({ name: "bridge_status", arguments: {} });
+      expect((status.structuredContent as any).data).toMatchObject({
+        daemon: { available: false },
+        userGuidance: USER_GUIDANCE.stopped
+      });
+    } finally {
+      await client.close();
+    }
+  }, 30000);
+
+  it("reports the world policy as not connected on the first command_describe after a cold start", async () => {
+    const client = await coldClient(coldDescribe);
+    try {
+      const described = await client.callTool({
+        name: "command_describe",
+        arguments: { name: "actor.update" }
+      });
+      expect((described.structuredContent as any).data.policy).toEqual({
+        applied: false,
+        reason: "bridge_not_connected"
+      });
+      await client.callTool({ name: "bridge_stop", arguments: {} });
+    } finally {
+      await client.close();
+    }
   }, 30000);
 });

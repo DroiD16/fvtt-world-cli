@@ -242,7 +242,7 @@ export function createApprovalManager(
         try {
           const client = await connection.client(call.signal);
           const info = await untilAborted(
-            connection.info().catch(() => null),
+            connection.info(call).catch(() => null),
             call.signal
           );
           if (info)

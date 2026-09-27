@@ -14,22 +14,15 @@ export function registerServerTools(registry: ToolRegistry) {
     empty,
     { readOnly: true },
     async (_args, scope) => {
-      if (!(await registry.connection.settled(scope.deadlineAt, scope.signal)))
-        return registry.value("bridge_status", {
-          daemon: { available: false, starting: true },
-          world: { known: false },
-          policy: { known: false },
-          pairing: { known: false },
-          allowedDirectories: registry.allowedDirectories,
-          userGuidance: USER_GUIDANCE.starting
-        });
       let info;
       try {
-        info = await registry.connection.info();
+        info = await registry.connection.info(scope);
       } catch (error) {
-        const failure = serializeMcpError(registry.connection.error ?? error);
+        const thrown = serializeMcpError(error);
+        const starting = thrown.details?.starting === true;
+        const failure = starting ? thrown : serializeMcpError(registry.connection.error ?? error);
         return registry.value("bridge_status", {
-          daemon: { available: false, error: failure },
+          daemon: starting ? { available: false, starting } : { available: false, error: failure },
           world: { known: false },
           policy: { known: false },
           pairing: { known: false },
@@ -85,7 +78,7 @@ export function registerServerTools(registry: ToolRegistry) {
             const world = await client.send({ command: "system.info", params: {}, timeoutMs: 5000 });
             if (world.ok) status.world = { known: true, ...(world.result as object) };
             else status.world = { known: false, error: world.error };
-            status.policy = await readWorldPolicy(registry.connection);
+            status.policy = await readWorldPolicy(registry.connection, scope);
           } else if (!status.userGuidance)
             status.userGuidance = info.bridge.worldId ? USER_GUIDANCE.disconnected : USER_GUIDANCE.noWorld;
         } catch (error) {
@@ -168,6 +161,6 @@ export function registerServerTools(registry: ToolRegistry) {
     "Stop the shared managed local helper ONLY when the user directly asks. Other MCP/CLI clients lose their connections. This works through authenticated HTTP even when world protocol versions differ.",
     empty,
     { readOnly: false },
-    async () => registry.value("bridge_stop", await registry.connection.stop())
+    async (_args, scope) => registry.value("bridge_stop", await registry.connection.stop(scope))
   );
 }
