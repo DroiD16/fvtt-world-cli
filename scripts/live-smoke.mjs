@@ -14,7 +14,7 @@ import {
 } from "../packages/protocol/src/index.js";
 
 import {
-  APPROVAL_WINDOW_SCRIPT,
+  APPROVAL_REQUEST_SCRIPT,
   POLICY_SETTING_KEY,
   POLICY_STORAGE_VERSION,
   approvalClickScript,
@@ -832,7 +832,7 @@ async function runFoundryctlAutoApproving(args, command, gmControlUrl) {
   let autoApproved = false;
   let approvalError = null;
   while (!exited && Date.now() < deadline) {
-    const view = await evaluateInGmPage(gmControlUrl, APPROVAL_WINDOW_SCRIPT).catch((error) => {
+    const view = await evaluateInGmPage(gmControlUrl, APPROVAL_REQUEST_SCRIPT).catch((error) => {
       approvalError = error instanceof Error ? error.message : String(error);
       return null;
     });
@@ -858,7 +858,7 @@ async function waitForApprovalWindow(gmControlUrl, command, handledApprovalIds) 
   const deadline = Date.now() + APPROVAL_WINDOW_WAIT_MS;
 
   for (;;) {
-    const view = await evaluateInGmPage(gmControlUrl, APPROVAL_WINDOW_SCRIPT);
+    const view = await evaluateInGmPage(gmControlUrl, APPROVAL_REQUEST_SCRIPT);
     if (
       view &&
       view.command === command &&
@@ -901,7 +901,7 @@ async function waitForEmptyApprovalWindow(gmControlUrl) {
   const deadline = Date.now() + APPROVAL_WINDOW_WAIT_MS;
 
   for (;;) {
-    const view = await evaluateInGmPage(gmControlUrl, APPROVAL_WINDOW_SCRIPT);
+    const view = await evaluateInGmPage(gmControlUrl, APPROVAL_REQUEST_SCRIPT);
     if (!view) {
       return true;
     }
@@ -924,7 +924,7 @@ function deniedCommands(run) {
 async function approvalWindowCleared(summary, gmControlUrl, handledApprovalIds, step) {
   const cleared = await waitForEmptyApprovalWindow(gmControlUrl);
   if (!cleared) {
-    const survivor = await evaluateInGmPage(gmControlUrl, APPROVAL_WINDOW_SCRIPT).catch(() => null);
+    const survivor = await evaluateInGmPage(gmControlUrl, APPROVAL_REQUEST_SCRIPT).catch(() => null);
     if (survivor) {
       handledApprovalIds.add(survivor.approvalId);
     }
@@ -1301,7 +1301,7 @@ async function runPolicySegment(summary, options, { stamp, coverage }) {
       POLICY_PREVIEW_WAIT_MS
     );
     const previewResult = previewRun.response?.result || null;
-    const previewWindow = await evaluateInGmPage(gmControlUrl, APPROVAL_WINDOW_SCRIPT);
+    const previewWindow = await evaluateInGmPage(gmControlUrl, APPROVAL_REQUEST_SCRIPT);
     if (previewWindow) {
       handledApprovalIds.add(previewWindow.approvalId);
     }

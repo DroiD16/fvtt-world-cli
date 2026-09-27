@@ -18,18 +18,6 @@ const GM_CONTROL_TIMEOUT_MS = 30_000;
 const GM_CLIENT_READY_WAIT_MS = 240_000;
 const GM_CLIENT_STOP_WAIT_MS = 10_000;
 
-export const APPROVAL_WINDOW_SCRIPT = `
-const root = document.querySelector(".fvtt-world-cli-approval-window");
-const button = root ? root.querySelector('button[data-action="allow"]') : null;
-if (!button) return null;
-const name = root.querySelector(".fvtt-world-cli-approval-command-name");
-return {
-  approvalId: button.dataset.approvalId || null,
-  command: name ? name.textContent.trim() : null,
-  executing: button.disabled === true
-};
-`;
-
 export const APPROVAL_REQUEST_SCRIPT = `
 const root = document.querySelector(".fvtt-world-cli-approval-window");
 const button = root ? root.querySelector('button[data-action="allow"]') : null;
