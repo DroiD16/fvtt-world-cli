@@ -175,7 +175,12 @@ async function openMcp(allowedDirectories) {
   const client = new Client({ name: "fvtt-world-cli-mcp-smoke", version: "0" });
   const transportErrors = [];
   client.onerror = (error) => transportErrors.push(error instanceof Error ? error.message : String(error));
-  await client.connect(transport);
+  try {
+    await client.connect(transport);
+  } catch (error) {
+    await client.close().catch(() => {});
+    throw error;
+  }
   return { client, transportErrors, stderr: () => stderr };
 }
 
@@ -311,6 +316,7 @@ async function main(options) {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const localDirectory = mkdtempSync(join(tmpdir(), "fvtt-world-cli mcp smoke Ünïcode "));
   const created = { journals: [] };
+  const sessions = [];
   let session = null;
   let policy = null;
   let daemonManaged = false;
@@ -321,8 +327,15 @@ async function main(options) {
       return summary;
 
     const bare = await openMcp([]);
-    const bareTools = (await bare.client.listTools()).tools.map((tool) => tool.name).sort();
+    sessions.push(bare);
     const first = (await readFullResult(bare, await call(bare, "bridge_status"))).value;
+    daemonManaged = first?.daemon?.managed === true;
+    summary.environment.daemon = {
+      managed: daemonManaged,
+      protocolVersion: first?.daemon?.protocolVersion ?? null,
+      pid: first?.daemon?.pid ?? null
+    };
+    const bareTools = (await bare.client.listTools()).tools.map((tool) => tool.name).sort();
     await bare.client.close();
     step(
       summary,
@@ -333,6 +346,7 @@ async function main(options) {
     );
 
     session = await openMcp([localDirectory]);
+    sessions.push(session);
     summary.environment.mcpProtocolVersion = session.client.getNegotiatedProtocolVersion();
     const tools = (await session.client.listTools()).tools.map((tool) => tool.name).sort();
     step(
@@ -344,12 +358,6 @@ async function main(options) {
       }
     );
 
-    daemonManaged = first?.daemon?.managed === true;
-    summary.environment.daemon = {
-      managed: daemonManaged,
-      protocolVersion: first?.daemon?.protocolVersion ?? null,
-      pid: first?.daemon?.pid ?? null
-    };
     if (
       !step(
         summary,
@@ -752,11 +760,14 @@ async function main(options) {
     return summary;
   } finally {
     watchdog.cleanupPhase = true;
-    let cleanup = session;
-    if (session && interruption.signal.aborted && (created.journals.length > 0 || daemonManaged)) {
+    let cleanup = interruption.signal.aborted ? null : session;
+    if (!cleanup && (created.journals.length > 0 || daemonManaged)) {
       cleanup = await openMcp([]).catch(() => null);
+      if (cleanup) sessions.push(cleanup);
       summary.notes.push(
-        "The run was interrupted, so cleanup used a new MCP session: an interrupt from the terminal also stops the first server."
+        session
+          ? "The run was interrupted, so cleanup used a new MCP session: an interrupt from the terminal also stops the first server."
+          : "The main MCP session never opened, so cleanup used a new MCP session."
       );
     }
     for (const journalId of created.journals) {
@@ -789,6 +800,10 @@ async function main(options) {
       step(summary, "bridge_stop(managed daemon stopped)", stopped?.stopped === true, {
         stopped: stopped ?? null
       });
+    } else if (daemonManaged) {
+      step(summary, "bridge_stop(managed daemon stopped)", false, {
+        reason: "no MCP session could be opened for cleanup, so the managed daemon may still run"
+      });
     } else if (cleanup) {
       skip(
         summary,
@@ -796,17 +811,16 @@ async function main(options) {
         "the daemon was not started as a managed daemon, so the run leaves it running"
       );
     }
-    if (session) {
-      const transportErrors = [
-        ...session.transportErrors,
-        ...(cleanup && cleanup !== session ? cleanup.transportErrors : [])
-      ];
+    if (sessions.length > 0) {
+      const transportErrors = sessions.flatMap((entry) => entry.transportErrors);
       step(summary, "mcp.stdout(only JSON-RPC messages)", transportErrors.length === 0, {
         transportErrors: transportErrors.slice(0, 5)
       });
-      await session.client.close().catch(() => {});
-      if (cleanup && cleanup !== session) await cleanup.client.close().catch(() => {});
-      summary.environment.serverStderr = session.stderr().trim().split("\n").filter(Boolean).slice(-10);
+      for (const entry of sessions) await entry.client.close().catch(() => {});
+      summary.environment.serverStderr = sessions
+        .flatMap((entry) => entry.stderr().trim().split("\n"))
+        .filter(Boolean)
+        .slice(-10);
     }
     await stopGmClient();
     rmSync(localDirectory, { recursive: true, force: true });
