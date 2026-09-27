@@ -40,11 +40,12 @@ Pairing is a first-run trust decision that belongs to the human: ask the GM to o
 the daemon open its pairing approval page in the GM's browser; when the GM reports that no page
 appeared, run `fvtt-world-cli auth open` to open it again. Run `fvtt-world-cli auth pending`, present
 the listed Origin, world, GM, browser label, and client id, and recommend that the human approve the
-request they expect, on the page or with `fvtt-world-cli auth approve <code> --yes` at their own
-terminal. Run `auth approve` yourself only when the human explicitly asks you to, and only for the
-request whose Origin, world, and GM they confirmed: `--yes` prints no identity and skips the
-confirmation prompt. Leave bare `fvtt-world-cli auth` to the GM at their own terminal: it is the
-human's one-command pairing wait, it blocks until a request arrives or Ctrl+C ends it, it refuses
+request they expect, on the page or with `fvtt-world-cli auth approve <code>` at their own
+terminal, which shows the request's identity and asks for confirmation. Run
+`fvtt-world-cli auth approve <code> --yes` yourself only when the human explicitly asks you to, and
+only for the request whose Origin, world, and GM they confirmed: `--yes` prints no identity and
+skips the confirmation prompt. Leave bare `fvtt-world-cli auth` to the GM at their own terminal:
+it is the human's one-command pairing wait, it blocks until a request arrives or Ctrl+C ends it, it refuses
 `--json`, and while it waits the page does not open on its own. A pairing belongs to one browser, so
 the same GM on the same world can hold several records, and the label is chosen in the browser and
 fixed once paired. Labels are not unique and can render as nothing, so the client id is what tells

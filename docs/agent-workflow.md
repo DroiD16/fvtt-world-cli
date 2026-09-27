@@ -94,8 +94,9 @@ restart the affected clients. All components must come from the same release.
 
 Warn the user when execution requires a GM decision. The world policy is the permission boundary;
 an MCP host's remembered tool permission does not override it. Pairing approval establishes
-browser identity and is recommended to stay with the human; an agent presents the pending request
-and approves it only when the human explicitly asks. When a Foundry
+browser identity and is recommended to stay with the human. MCP has no pairing approval tool, and
+`bridge_status` lists pending requests without their codes. Through the CLI, an agent presents the
+pending request and approves it only when the human explicitly asks. When a Foundry
 browser asks to pair, the daemon opens a local pairing approval page for the human. If the human
 reports that no page appeared or it was closed, open it again: MCP `pairing_open`, CLI `auth open`.
 The call returns no page address.
