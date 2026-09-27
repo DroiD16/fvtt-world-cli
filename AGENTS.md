@@ -28,10 +28,17 @@ files.
 
 ## Repository and Runtime Boundaries
 
-Keep the CLI, protocol, and Foundry module in this monorepo so their contracts evolve together.
+Keep the CLI, protocol, MCP server, and Foundry module in this monorepo so their contracts evolve
+together.
 
-- `packages/protocol` owns command names, request schemas, result types, constants, and error codes.
+- `packages/protocol` owns command names, command descriptions and effect metadata, request schemas,
+  result types, constants, and error codes. CLI help and MCP discovery read descriptions from the
+  registry; neither keeps its own copy.
 - `packages/cli` owns the user-facing CLI, local daemon, configuration, transport, and output.
+- `packages/mcp-server` owns the MCP tools, their adapters (approval continuations, result cache,
+  local files), and the stdio entry shared by `mcp serve` and the Claude Desktop extension. It
+  reaches daemon code only through the internal barrel `packages/cli/src/lib.ts`.
+- The MCP process writes only MCP messages to stdout; logs and diagnostics go to stderr.
 - `packages/foundry-module` owns Foundry-side validation, serialization, capability checks, and
   execution through Foundry APIs.
 - The daemon owns loopback routing, credential authentication, the pairing registry, and active
@@ -157,6 +164,9 @@ in repository-scoped memory or version control.
   preparation, sanitization, capability, confirmation, and dispatch behavior
 - `packages/foundry-module/tests/`: runtime and regression contracts
 - `scripts/live-smoke.mjs`: live coverage and cleanup behavior
+- `scripts/mcp-live-smoke.mjs`: live MCP tool behavior over stdio and its cleanup
+- `scripts/build-mcpb.mjs` and `packages/mcp-server/mcpb/manifest.template.json`: Claude Desktop
+  extension bundle and manifest
 - `scripts/build-release-artifacts.mjs`: release artifact assembly and version-consistency checks
 - `.github/workflows/release.yml` and `scripts/publish-foundry-release.mjs`: the tag-triggered
   publish pipeline (GitHub release, npm, Foundry package registry)
