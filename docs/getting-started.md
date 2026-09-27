@@ -46,21 +46,31 @@ pairing code, and the daemon opens its pairing approval page in your default bro
 
 ![The Authorization window before pairing](images/authorization-window.png)
 
+The daemon on this computer serves that page, not Foundry. The Foundry page that asked to pair
+cannot learn the page's address, show the page inside itself, or approve on it. Any web page can
+send a pairing request, so a request deserves approval only when its Foundry address and code
+match what your Foundry shows.
+
 The page lists the request with its code, world, GM, browser label, client id, and Foundry address.
 Check that the code matches the one Foundry shows, that the Foundry address is the one you open
 Foundry at, and that the rest describes the browser you just paired, then choose *Approve*. If the
 tab did not appear or you closed it, `fvtt-world-cli auth open` opens it again. The page works only
-while the daemon runs, and its address is private to this computer.
+while the daemon runs, and its address is private to this computer. It is the main way to approve
+pairing, whether the daemon runs under `bridge serve` or was started by the MCP server.
 
-You can answer in the terminal instead. In your second terminal, run:
+The terminal is the fallback. `fvtt-world-cli auth pending` lists waiting requests and
+`fvtt-world-cli auth approve <code>` approves one. To wait for a request in the terminal instead,
+run this in your second terminal before choosing *Pair*:
 
 ```bash
 fvtt-world-cli auth
 ```
 
-The command shows the requesting origin, world, GM, browser label, and client id. Check that
-these match the browser you just paired. At `Approve pairing request <code>? [y/N]`, type `y`
-and press Enter to approve. Any other answer denies the request.
+While this command waits, the daemon does not open the approval page for the request, because the
+terminal answers it. `fvtt-world-cli auth open` still opens the page on demand. The command shows
+the requesting origin, world, GM, browser label, and client id. Check that these match the browser
+you just paired. At `Approve pairing request <code>? [y/N]`, type `y` and press Enter to approve.
+Any other answer denies the request.
 
 Pairing is saved for this browser, world, and GM; you do not repeat it on each use.
 
@@ -139,9 +149,9 @@ serve
 The server starts or reuses the local daemon. Keep the target world open as GM with the matching
 Foundry module enabled. Ask the agent to check `bridge_status` and follow its readiness guidance.
 Pairing works without a terminal. When you choose *Pair* in Foundry's Authorization window, the
-daemon opens the pairing approval page in your default browser; approve the request there after
-checking that its code matches the one Foundry shows and that its Foundry address is yours. If the
-page did not open or you closed it, ask the agent to open it again; the agent calls `pairing_open` but cannot approve anything itself.
+daemon opens the [pairing approval page](#2-pair-the-foundry-gm-client) in your default browser.
+The daemon serves that page, not Foundry; approve the request there after checking that its code
+matches the one Foundry shows and that its Foundry address is yours. If the page did not open or you closed it, ask the agent to open it again; the agent calls `pairing_open` but cannot approve anything itself.
 If the world was open before the MCP server started the daemon, choose *Connect* in the World CLI
 scene controls or in Authorization once the agent reports that the daemon is running.
 

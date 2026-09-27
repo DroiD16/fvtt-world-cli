@@ -1184,8 +1184,9 @@ export class BridgeDaemon {
       code,
       expiresAt: new Date(expiresAt).toISOString()
     });
+    const terminalWaiting = this.awaitWaiters.size > 0;
     this.resolveAwaitWaiters(entry);
-    this.autoOpenPairingPage();
+    if (!terminalWaiting) this.autoOpenPairingPage();
   }
 
   publicPairing(entry: PersistedCliConfigV3["pairings"][number]) {

@@ -173,7 +173,7 @@ const PAGE_HTML = `<!doctype html>
 </head>
 <body>
 <h1>World CLI pairing approval</h1>
-<p>A Foundry browser asks to connect to the local World CLI helper on this computer. Approve it only if you started the pairing yourself and the details match.</p>
+<p>A Foundry browser asks to connect to the local World CLI helper on this computer. This page comes from that helper, not from Foundry. Approve it only if you started the pairing yourself and the details match.</p>
 <p id="status" role="status"></p>
 <div id="requests"></div>
 <script>${PAGE_SCRIPT}</script>

@@ -121,8 +121,12 @@ in the default browser when Foundry sends a pairing request. The page calls the 
 of pairing rules. A secret path token from the per-user config replaces the device credential for
 the page: a browser cannot send a bearer header on a link, and the token grants only pairing
 decisions. Agents reopen the page through `auth.open`; the daemon builds the address itself, so an
-agent never sees it and cannot approve on the human's behalf. Automatic opening happens at most
-once a minute, and nothing reopens the page without a new pairing request or an explicit call.
+agent never sees it and cannot approve through the page on the human's behalf. Automatic opening
+happens at most once a minute, and nothing reopens the page without a new pairing request or an
+explicit call.
+The page is the primary path for `bridge serve` as well, with the terminal commands as the
+fallback. A request that a waiting bare `auth` answers opens no page, so the human who chose the
+terminal is not asked twice.
 
 The bridge does not poll for a late daemon. When Foundry loaded the world before the daemon ran,
 the bridge stops and the module tells the GM to choose *Connect*. A background retry would leave a
