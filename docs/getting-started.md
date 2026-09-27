@@ -21,7 +21,7 @@ Each kind of agent app has one recommended path:
 
 | Agent app | Path |
 |---|---|
-| Claude Desktop | [The Claude Desktop extension](#claude-desktop) |
+| Claude Desktop on Windows or macOS | [The Claude Desktop extension](#claude-desktop) |
 | Codex app and other apps with a form for a local stdio MCP server | [`mcp serve` through npx](#codex-app-and-other-stdio-apps) |
 | Claude Code, Codex CLI, and other terminal agents | [The CLI and its skill](#terminal-agents) |
 
@@ -33,7 +33,10 @@ records what has been checked.
 The extension is the file `fvtt-world-cli.mcpb`, attached to every
 [release](https://github.com/DroiD16/fvtt-world-cli/releases/latest). It contains the MCP server,
 the local helper (the daemon), and their dependencies, and runs on the Node.js that Claude Desktop
-provides for extensions. Node.js, npm, and a terminal are not needed.
+provides for extensions. Node.js, npm, and a terminal are not needed. The extension's manifest
+declares Windows and macOS only, so this release offers no extension for Claude Desktop on Linux.
+Whether the Claude Desktop beta for Linux accepts a local stdio server has not been checked;
+[Compatibility](compatibility.md#agent-apps) records what is known.
 
 Claude Desktop's documentation describes the installation of a local extension: *Settings →
 Extensions → Advanced settings → Install Extension…*, then the file and the app's prompts. This
