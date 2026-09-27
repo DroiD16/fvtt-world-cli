@@ -158,6 +158,44 @@ describe("MCP approval continuation", () => {
     await expect(restarted.await(id, scope())).rejects.toMatchObject({ code: "MCP_OPERATION_CONTEXT_LOST" });
     expect(vi.getTimerCount()).toBe(0);
   });
+  it("keeps a pending download continuation pending while the daemon is starting", async () => {
+    vi.useFakeTimers();
+    const send = vi.fn(async ({ command }) =>
+      command === "file.read"
+        ? {
+            ...localErrorEnvelope("APPROVAL_PENDING", "wait", {
+              approvalId,
+              expiresAt: Date.now() + 60000,
+              command: "file.read",
+              createdForRequest: true
+            }),
+            id: "read-request"
+          }
+        : localSuccessEnvelope({ status: "pending" })
+    );
+    let starting = false;
+    const client = vi.fn(async () => {
+      if (starting)
+        throw new DaemonTransportError("DAEMON_UNAVAILABLE", "The local helper is still starting", {
+          starting: true,
+          delivery: "not_sent"
+        });
+      return { send };
+    });
+    const finalize = vi.fn();
+    const manager = createApprovalManager({ ...harness(send), client } as unknown as McpConnection);
+    const first = manager.execute("file.read", {}, scope(20), { tool: "file_download", finalize });
+    await vi.advanceTimersByTimeAsync(20);
+    const id = (await first).operation.approvalId as string;
+    expect(id).toMatch(/^mcp-download-/);
+    starting = true;
+    client.mockClear();
+    const awaited = manager.await(id, scope(100));
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await awaited).data).toMatchObject({ status: "approval_pending", approvalId: id });
+    expect(client).toHaveBeenCalled();
+    expect(finalize).not.toHaveBeenCalled();
+  });
   it("rethrows a cancelled cancel call and reports an unreachable daemon as an unconfirmed cancellation", async () => {
     const send = vi.fn();
     const client = vi.fn(async (callScope?: { signal?: AbortSignal }) => {

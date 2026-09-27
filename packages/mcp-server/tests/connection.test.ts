@@ -1,4 +1,5 @@
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
@@ -146,13 +147,17 @@ describe("MCP connection ownership", () => {
       error: { code: "DAEMON_UNAVAILABLE", details: { starting: true, delivery: "not_sent" } },
       userGuidance: USER_GUIDANCE.starting
     };
-    const [status, list, describe, read, write, upload, pairing, stop, cancel] = await Promise.all([
+    const [status, list, describe, read, write, upload, download, pairing, stop, cancel] = await Promise.all([
       data("bridge_status"),
       data("command_list", { family: "actor" }),
       data("command_describe", { name: "actor.update" }),
       data("command_read", { name: "system.info", params: {} }),
       data("command_write", { name: "actor.update", params: { id: "a", data: {} } }),
       data("file_upload", { sourcePath: "missing.png", path: "worlds/w/missing.png" }),
+      data("file_download", {
+        path: "worlds/w/missing.png",
+        destinationPath: join(tmpdir(), "fvtt-world-cli-missing-download.png")
+      }),
       data("pairing_open"),
       data("bridge_stop"),
       data("approval_cancel", { approvalId: "B".repeat(22) })
@@ -163,7 +168,8 @@ describe("MCP connection ownership", () => {
     });
     expect(list.policy).toEqual({ applied: false, reason: "starting" });
     expect(describe.policy).toEqual({ applied: false, reason: "starting" });
-    for (const result of [read, write, upload, pairing, stop, cancel]) expect(result).toMatchObject(starting);
+    for (const result of [read, write, upload, download, pairing, stop, cancel])
+      expect(result).toMatchObject(starting);
     expect(clientFactory).not.toHaveBeenCalled();
     expect(readDaemonInfo).not.toHaveBeenCalled();
     expect(stopDaemon).not.toHaveBeenCalled();
