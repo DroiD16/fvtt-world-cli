@@ -246,7 +246,8 @@ error code instead of reporting success.
 When Foundry sends a pairing request, the daemon opens the page in the default browser through
 `xdg-open`, `open`, or `cmd /c start`. It does this at most once per minute, so a burst of requests
 opens one tab. `bridge serve --no-auto-open-pairing` or `"pairingAutoOpen": false` in the config file
-turns this off. `auth open` opens the page on request at any time, including while no request is
+turns this off. A request that arrives while bare `auth` is waiting does not open the page, because
+the terminal is already answering it. `auth open` opens the page on request at any time, including while no request is
 pending; it ignores the once-per-minute limit, and concurrent calls share one opener attempt.
 Success means the system opener accepted the address. It does not prove that a tab is visible.
 When the opener is missing or fails, or the daemon cannot save the page token to the config file,

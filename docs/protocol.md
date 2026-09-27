@@ -89,7 +89,8 @@ the foreground, so a later exit says nothing about the page. `auth.approve` retu
 `auth.await` returns the earliest live pending request in the public `auth.pending` entry shape, without
 credentials. With no pending request, it parks until one arrives or a bounded wait expires with an
 empty result. `timeoutMs` can shorten but not exceed the daemon's poll cap. A new request answers
-all parked waiters; socket closure removes that client's waiter.
+all parked waiters; socket closure removes that client's waiter. A request that answers at least
+one parked waiter does not open the pairing page automatically; `auth.open` is unaffected.
 
 `auth.prune` accepts a non-negative `olderThanDays`, defaulting to 30. It removes records older than
 the cutoff according to `lastSeenAt`, excluding the active pairing and a live reconnect-lease

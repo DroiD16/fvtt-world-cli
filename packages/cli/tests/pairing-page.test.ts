@@ -910,6 +910,59 @@ describe("pairing page opening", () => {
     expect(quiet.opener).not.toHaveBeenCalled();
   });
 
+  it("leaves the page closed while a terminal wait is parked and opens it once the wait ends", async () => {
+    const { opener } = recordingOpener();
+    const daemon = await startDaemon({ openBrowser: opener });
+    const waiting = await cli(daemon);
+    const other = await cli(daemon);
+
+    const parked = control(waiting, "auth.await", { timeoutMs: 10_000 });
+    await vi.waitFor(() => expect(daemon.awaitWaiters.size).toBe(1));
+    await requestPairing(daemon);
+    expect((await parked).result.request).toMatchObject({ label: "Zen Browser" });
+    expect(opener).not.toHaveBeenCalled();
+    expect((await control(other, "auth.pending")).result).toMatchObject({ lastPageOpen: null });
+
+    await requestPairing(daemon, { clientId: SECOND_CLIENT_ID });
+    await vi.waitFor(() => expect(opener).toHaveBeenCalledTimes(1));
+    expect((await control(other, "auth.pending")).result.lastPageOpen).toMatchObject({
+      trigger: "automatic",
+      opened: true
+    });
+  });
+
+  it("opens the page on explicit request during a terminal wait", async () => {
+    const { opener } = recordingOpener();
+    const daemon = await startDaemon({ openBrowser: opener });
+    const waiting = await cli(daemon);
+    const other = await cli(daemon);
+
+    void control(waiting, "auth.await", { timeoutMs: 10_000 });
+    await vi.waitFor(() => expect(daemon.awaitWaiters.size).toBe(1));
+
+    expect(await control(other, "auth.open")).toMatchObject({ ok: true, result: { opened: true } });
+    expect(opener).toHaveBeenCalledTimes(1);
+    expect(daemon.awaitWaiters.size).toBe(1);
+  });
+
+  it("opens the page again after a terminal wait disconnects or times out", async () => {
+    const { opener } = recordingOpener();
+    const daemon = await startDaemon({ openBrowser: opener });
+    const leaving = await cli(daemon);
+    void control(leaving, "auth.await", { timeoutMs: 10_000 }).catch(() => {});
+    await vi.waitFor(() => expect(daemon.awaitWaiters.size).toBe(1));
+    leaving.terminate();
+    await vi.waitFor(() => expect(daemon.awaitWaiters.size).toBe(0));
+
+    const waiting = await cli(daemon);
+    expect(await control(waiting, "auth.await", { timeoutMs: 20 })).toMatchObject({
+      ok: true,
+      result: { request: null }
+    });
+    await requestPairing(daemon);
+    await vi.waitFor(() => expect(opener).toHaveBeenCalledTimes(1));
+  });
+
   it("opens the page on explicit request without a bridge and returns no secret", async () => {
     const { opener } = recordingOpener();
     const daemon = await startDaemon({ openBrowser: opener });

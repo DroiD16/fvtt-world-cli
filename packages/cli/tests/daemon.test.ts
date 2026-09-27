@@ -26,6 +26,7 @@ import pino from "pino";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 
+import type { BrowserOpener } from "../src/bridge/browser-opener.js";
 import { createBridgeDaemon } from "../src/bridge/daemon.js";
 import { DEFAULT_CLIENT_TIMEOUT_MS } from "../src/bridge/session-store.js";
 import { AWAIT_CLIENT_TIMEOUT_FLOOR_MS, AWAIT_EMPTY_POLL_DELAY_MS } from "../src/commands/auth.js";
@@ -383,11 +384,12 @@ async function startPrunableDaemon(config: ReturnType<typeof createEmptyConfig>)
   return { daemon, writes, writesAfterStart };
 }
 
-async function startPairingDaemon() {
+async function startPairingDaemon({ openBrowser }: { openBrowser?: BrowserOpener } = {}) {
   const daemon = createBridgeDaemon({
     daemonUrl: `ws://127.0.0.1:${await freePort()}`,
     config: createEmptyConfig(),
-    logger: pino({ level: "silent" })
+    logger: pino({ level: "silent" }),
+    ...(openBrowser ? { openBrowser } : {})
   });
   daemons.push(daemon);
   await daemon.start();
@@ -2207,6 +2209,21 @@ describe("authorization daemon", () => {
     expect(await paired).toMatchObject({ type: MESSAGE_TYPES.PAIRING_RESULT, ok: true });
     expect(daemon.config.pairings).toHaveLength(1);
     expect(daemon.config.pairings[0].clientId).toBe(SECOND_CLIENT_ID);
+  });
+
+  it("leaves the pairing page closed for a request that bare auth is waiting for", async () => {
+    const opener = vi.fn<BrowserOpener>(async () => ({ opened: true }));
+    const daemon = await startPairingDaemon({ openBrowser: opener });
+    const run = runAuthCli(daemon, ["auth"], { answer: "y" });
+    await waitFor(() => daemon.awaitWaiters.size === 1);
+
+    const requested = await requestPairing(daemon, { clientId: SECOND_CLIENT_ID, label: "Zen Browser" });
+    const finished = await run;
+
+    expect(finished.error).toBeNull();
+    expect(finished.output).toContain(`Code: ${requested.pending.code}`);
+    expect(daemon.config.pairings).toHaveLength(1);
+    expect(opener).not.toHaveBeenCalled();
   });
 
   it("renders the earliest already-pending request without waiting and leaves a later one pending", async () => {
