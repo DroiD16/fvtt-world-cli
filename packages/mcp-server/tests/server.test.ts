@@ -243,6 +243,21 @@ describe("MCP tools", () => {
     expect(stop).toHaveBeenCalledWith({ deadlineAt: expect.any(Number), signal: expect.any(AbortSignal) });
   });
 
+  it("reports a failed bridge_stop with the connection failure that bridge_status reports", async () => {
+    const occupied = new DaemonTransportError("DAEMON_PORT_OCCUPIED", "Something else listens on the port", {
+      reason: "occupied"
+    });
+    const stop = async () => {
+      throw new DaemonTransportError("INVALID_MESSAGE", "Daemon control response has an unexpected shape");
+    };
+    const { call } = await harness(undefined, undefined, { info: stop, stop, error: occupied });
+    expect((await call("bridge_status")).data.daemon.error).toMatchObject({ code: "DAEMON_PORT_OCCUPIED" });
+    expect((await call("bridge_stop")).data).toMatchObject({
+      error: { code: "DAEMON_PORT_OCCUPIED", details: { reason: "occupied" } },
+      userGuidance: USER_GUIDANCE.unavailable
+    });
+  });
+
   it("opens pairing through the control adapter without exposing daemon data", async () => {
     const { call, requestControl } = await harness();
     requestControl.mockResolvedValueOnce(

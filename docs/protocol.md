@@ -542,7 +542,9 @@ being made when a call's inline wait ends, every tool that needs the daemon retu
 `DAEMON_UNAVAILABLE` with `details.starting: true` and `details.delivery: not_sent`. Nothing
 reached the daemon, so the same request can be sent again. `bridge_status` reports this state as
 `daemon: {available: false, starting: true}`, and `command_list` and `command_describe` report the
-policy as `{applied: false, reason: "starting"}`.
+policy as `{applied: false, reason: "starting"}`. When a `bridge_stop` fails after the connection
+has already failed, it returns the error that `bridge_status` reports for that connection, such as
+`DAEMON_PORT_OCCUPIED` or the intentional stop.
 
 `status: approval_pending` includes the known `approvalId`, expiry, and continuation tool.
 An idempotency key is present only when supplied for the original operation. The status means

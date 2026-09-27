@@ -188,7 +188,7 @@ describe("MCPB bundle", () => {
     });
   }, 30000);
 
-  it("stops its managed daemon on the first bridge_stop after a cold start", async () => {
+  it("stops its managed daemon on the first bridge_stop after a cold start and reports a later stop as intentional", async () => {
     const client = await coldClient(coldStop);
     try {
       const stopped = await client.callTool({ name: "bridge_stop", arguments: {} });
@@ -197,6 +197,11 @@ describe("MCPB bundle", () => {
       const status = await client.callTool({ name: "bridge_status", arguments: {} });
       expect((status.structuredContent as any).data).toMatchObject({
         daemon: { available: false },
+        userGuidance: USER_GUIDANCE.stopped
+      });
+      const again = await client.callTool({ name: "bridge_stop", arguments: {} });
+      expect((again.structuredContent as any).data).toMatchObject({
+        error: { code: "DAEMON_UNAVAILABLE", details: { daemonStop: { reason: "explicit" } } },
         userGuidance: USER_GUIDANCE.stopped
       });
     } finally {

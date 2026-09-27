@@ -161,6 +161,13 @@ export function registerServerTools(registry: ToolRegistry) {
     "Stop the shared managed local helper ONLY when the user directly asks. Other MCP/CLI clients lose their connections. This works through authenticated HTTP even when world protocol versions differ.",
     empty,
     { readOnly: false },
-    async (_args, scope) => registry.value("bridge_stop", await registry.connection.stop(scope))
+    async (_args, scope) => {
+      try {
+        return registry.value("bridge_stop", await registry.connection.stop(scope));
+      } catch (error) {
+        if (serializeMcpError(error).details?.delivery === "not_sent") throw error;
+        throw registry.connection.error ?? error;
+      }
+    }
   );
 }
