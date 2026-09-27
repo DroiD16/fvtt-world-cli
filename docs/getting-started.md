@@ -220,12 +220,16 @@ at that moment exits by itself after its idle grace, 10 minutes by default, once
 request, or protected result holds it; an open GM browser does not keep it alive.
 
 The daemon, not the CLI, changes pairings in the file, so the `auth` commands need a running
-daemon and otherwise fail with `DAEMON_UNAVAILABLE`. One is running while the extension or
-`mcp serve` is still connected, and `fvtt-world-cli bridge serve` in a second terminal starts one
-at any other time. `fvtt-world-cli auth list` shows the pairings and their ids,
+daemon and otherwise fail with `DAEMON_UNAVAILABLE`. The extension and `mcp serve` start one when
+their server starts and start it again after an unexpected exit, but not after a daemon was stopped
+on purpose. `fvtt-world-cli bridge serve` in a second terminal starts one when none runs.
+`fvtt-world-cli auth list` shows the pairings and their ids,
 `fvtt-world-cli auth revoke <pairingId>` deletes one, and `fvtt-world-cli auth prune` deletes
-pairings idle for 30 days or a chosen number of days. Without the CLI installed, each of these
-commands, `bridge serve` included, runs through `npx -y fvtt-world-cli@latest`. Deleting the
+pairings idle for 30 days or a chosen number of days. Without the CLI installed,
+`npx -y fvtt-world-cli@<version>` runs each of these commands, `bridge serve` included. The daemon
+refuses `auth` commands from another release with `UNSUPPORTED_PROTOCOL_VERSION`, so for them
+`<version>` is the release of the running daemon. `bridge status` shows that version, also for a
+daemon of another release. Deleting the
 `fvtt-world-cli` configuration directory needs no daemon. It removes everything, and every
 browser then pairs again. The browser side keeps its credential until *Forget local* in the
 Authorization window removes it.
