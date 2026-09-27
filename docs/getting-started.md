@@ -175,8 +175,9 @@ After pairing approval, the *World CLI* icon in the scene controls turns green. 
 from the same group to see the connection details. No reload is needed after pairing. In an MCP
 app, the agent's `bridge_status` call reports the connected world.
 
-On later runs, starting the agent app or the daemon before opening the world lets the browser
-reconnect automatically, unless *Connect automatically* is disabled in the module settings.
+On later runs, a world that opens while the daemon runs reconnects by itself, unless *Connect
+automatically* is disabled in the module settings. The daemon runs once `bridge serve` or the MCP
+server of an agent app has started it.
 
 ## Updating
 
@@ -185,8 +186,9 @@ different releases refuse to connect, even when their command lists look the sam
 
 - Foundry module: *World CLI for Foundry VTT* updates from Foundry's module management screen,
   followed by a reload of the GM client.
-- Claude Desktop: a newer `fvtt-world-cli.mcpb` installs over the old one, as described under
-  [Claude Desktop](#claude-desktop).
+- Claude Desktop: a newer `fvtt-world-cli.mcpb` is expected to install over the old one; this has
+  not been checked in Claude Desktop yet. [Claude Desktop](#claude-desktop) describes how the new
+  version takes over from a running daemon.
 - `mcp serve` through npx: `@latest` resolves the new release when the app restarts the MCP
   connection. An MCP process that is already running keeps its old version until then.
 - CLI: `npm install -g fvtt-world-cli@latest` installs the new release while the daemon is
