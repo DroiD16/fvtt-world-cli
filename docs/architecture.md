@@ -154,8 +154,24 @@ lifetime. Dedicated adapters handle policy snapshots, approval continuations, lo
 and bounded result caching. World command names and schemas come from the protocol registry.
 The workflow guide is shared with the installed CLI skill.
 
-The library entry never imports Commander. Build order is protocol, CLI library and declarations,
-MCP server, then CLI application. Build-time workspace dependencies are bundled, so the installed
-CLI does not need a separately published MCP package. Source resolution points at library source;
-installed consumers use the built package exports. stdout carries MCP messages and diagnostics
-use stderr.
+The library barrel never imports Commander. Build order is protocol, MCP server, then CLI
+application. Build-time workspace dependencies are bundled, so the installed CLI does not need a
+separately published MCP package, and the barrel always resolves to its source inside the
+repository. stdout carries MCP messages and diagnostics use stderr.
+
+The server ships in two forms that share this code. `mcp serve` runs inside the npm package and
+starts a managed daemon as `bridge serve --managed` from the same executable. The Claude Desktop
+extension, `fvtt-world-cli.mcpb`, is one ESM file built from the stdio entry with every dependency
+inlined, including the daemon, pino, and ws; a `createRequire` banner lets their CommonJS code load
+inside the ESM bundle, and the build fails if Commander or any import other than a Node.js
+built-in remains. That file starts its managed daemon by running itself with `daemon --managed`,
+so the extension needs neither npm nor the CLI. Both forms use the same per-user configuration,
+lock, and lifecycle rules, so a daemon started by one serves the other when their releases match.
+
+The extension manifest passes the *File folders* setting after a final `--allow-dirs` argument,
+one folder per argument. The setting defaults to an empty list, because MCPB's reference configuration code keeps an
+unset optional placeholder as literal text; an empty list reaches the server as no folders.
+The release workflow builds the extension together with the module archive and npm package, checks
+that the packed manifest carries the release version, and attaches it to the GitHub release.
+Updating or removing the extension changes only the server files. The configuration, pairings,
+and any running daemon stay; the daemon follows the idle and replacement rules above.

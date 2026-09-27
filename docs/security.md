@@ -315,3 +315,26 @@ Download creation uses exclusive file creation followed by parent and target rev
 writing content. A concurrent replacement of the destination parent can still leave an empty
 file outside the allowed directory. The server writes no downloaded content there and does not
 attempt cleanup of an arbitrary external path. Existing destination files are not overwritten.
+
+### Claude Desktop extension
+
+The extension runs its server and its managed daemon as processes of the signed-in user, with
+the same trust boundary as `mcp serve`: loopback transport, the device credential from the
+per-user configuration, the world's command policy, and GM approval. The *File folders* setting
+is the only source of allowed directories for the extension; with no folders, the local file
+tools are not registered. Tool permissions that Claude Desktop remembers, such as *Always allow*,
+cover calling a tool and never replace the command policy or a GM decision in Foundry.
+
+This release does not sign the extension. Its integrity rests on downloading
+`fvtt-world-cli.mcpb` from the project's GitHub releases, and Claude Desktop cannot attest who
+built the file. Signing is planned as a separate step once the extension has been checked on real
+installations.
+
+Updating or removing the extension replaces or deletes only its own files. The configuration,
+the device credential, the pairing page token, the pairings, and `logs/daemon.log` stay in the
+per-user configuration directory, shared with the CLI and `mcp serve`, so a reinstall pairs
+nothing again. A daemon that was running exits after its idle grace once nothing holds it, and a
+newer release replaces an idle one of an older release under the rules in
+[Daemon lifecycle](#daemon-lifecycle). Cleanup is manual: `auth revoke <pairingId>` and
+`auth prune` remove pairings, and deleting the configuration directory removes all local state;
+[Getting started](getting-started.md#removing-the-local-state) lists the paths.
