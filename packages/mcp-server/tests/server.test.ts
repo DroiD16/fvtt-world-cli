@@ -226,8 +226,9 @@ describe("MCP tools", () => {
         delivery: "not_sent"
       });
     };
+    const info = vi.fn(starting);
     const stop = vi.fn(starting);
-    const { call } = await harness(undefined, undefined, { info: starting, stop });
+    const { call } = await harness(undefined, undefined, { info, stop });
     expect((await call("bridge_status")).data).toMatchObject({
       daemon: { available: false, starting: true },
       userGuidance: USER_GUIDANCE.starting
@@ -240,7 +241,11 @@ describe("MCP tools", () => {
       error: { code: "DAEMON_UNAVAILABLE", details: { starting: true } },
       userGuidance: USER_GUIDANCE.starting
     });
-    expect(stop).toHaveBeenCalledWith({ deadlineAt: expect.any(Number), signal: expect.any(AbortSignal) });
+    expect(info).toHaveBeenLastCalledWith({
+      deadlineAt: expect.any(Number),
+      signal: expect.any(AbortSignal)
+    });
+    expect(stop).not.toHaveBeenCalled();
   });
 
   it("reports a failed bridge_stop with the connection failure that bridge_status reports", async () => {
@@ -256,6 +261,30 @@ describe("MCP tools", () => {
       error: { code: "DAEMON_PORT_OCCUPIED", details: { reason: "occupied" } },
       userGuidance: USER_GUIDANCE.unavailable
     });
+  });
+
+  it("reports a failed bridge_stop with the error of the daemon it reached", async () => {
+    const mismatch = new DaemonTransportError("DAEMON_VERSION_MISMATCH", "A busy daemon of another release", {
+      replacement: "refused",
+      reason: "DAEMON_BUSY",
+      pid: 4242
+    });
+    const stop = vi.fn(async () => {
+      throw new DaemonTransportError(
+        "DAEMON_STOP_TIMEOUT",
+        "Daemon instance old (pid 4242) was still bound",
+        {
+          reason: "stop_timeout",
+          instanceId: "old",
+          pid: 4242
+        }
+      );
+    });
+    const { call } = await harness(undefined, undefined, { stop, error: mismatch });
+    expect((await call("bridge_stop")).data).toMatchObject({
+      error: { code: "DAEMON_STOP_TIMEOUT", details: { reason: "stop_timeout", pid: 4242 } }
+    });
+    expect(stop).toHaveBeenCalledOnce();
   });
 
   it("opens pairing through the control adapter without exposing daemon data", async () => {

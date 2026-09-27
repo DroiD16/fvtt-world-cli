@@ -163,11 +163,12 @@ export function registerServerTools(registry: ToolRegistry) {
     { readOnly: false },
     async (_args, scope) => {
       try {
-        return registry.value("bridge_stop", await registry.connection.stop(scope));
+        await registry.connection.info(scope);
       } catch (error) {
         if (serializeMcpError(error).details?.delivery === "not_sent") throw error;
         throw registry.connection.error ?? error;
       }
+      return registry.value("bridge_stop", await registry.connection.stop(scope));
     }
   );
 }

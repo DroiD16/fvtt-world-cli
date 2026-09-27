@@ -546,9 +546,10 @@ being made when a call's inline wait ends, `command_read`, `command_write`, the 
 remade. `command_list` and `command_describe` report the policy as `{applied: false, reason:
 "starting"}`. Continuations keep their own meaning: `approval_await` still reports
 `approval_pending`, and `approval_cancel` reports an unconfirmed cancellation (`APPROVAL_UNKNOWN`)
-once its cancel request times out. When a `bridge_stop` fails after the connection has already
-failed, it returns the error that `bridge_status` reports for that connection, such as
-`DAEMON_PORT_OCCUPIED` or the intentional stop.
+once its cancel request times out. When `bridge_stop` cannot read the daemon's info, it returns
+the error that `bridge_status` reports for that connection, such as `DAEMON_PORT_OCCUPIED` or the
+intentional stop. Once the daemon has answered, a failed stop returns the daemon's own error, such
+as `DAEMON_STOP_TIMEOUT` with its pid.
 
 `status: approval_pending` includes the known `approvalId`, expiry, and continuation tool.
 An idempotency key is present only when supplied for the original operation. The status means
