@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
@@ -20,6 +20,43 @@ const fail = (message) => {
 
 const { version } = JSON.parse(readFileSync(join(packageDirectory, "package.json"), "utf8"));
 const template = JSON.parse(readFileSync(join(packageDirectory, "mcpb", "manifest.template.json"), "utf8"));
+
+const zodVersion = (path) =>
+  JSON.parse(
+    readFileSync(
+      join(
+        path.slice(0, path.lastIndexOf(`node_modules${sep}zod${sep}`)),
+        "node_modules",
+        "zod",
+        "package.json"
+      ),
+      "utf8"
+    )
+  ).version;
+const sharedZod = {
+  name: "shared-zod",
+  setup(pluginBuild) {
+    pluginBuild.onResolve({ filter: /^zod(\/|$)/ }, async (args) => {
+      if (
+        args.pluginData === sharedZod ||
+        !/[/\\]node_modules[/\\]@modelcontextprotocol[/\\]/.test(args.importer)
+      )
+        return undefined;
+      const options = { kind: args.kind, pluginData: sharedZod };
+      const own = await pluginBuild.resolve(args.path, { ...options, resolveDir: args.resolveDir });
+      const shared = await pluginBuild.resolve(args.path, { ...options, resolveDir: packageDirectory });
+      if (zodVersion(own.path) !== zodVersion(shared.path))
+        return {
+          errors: [
+            {
+              text: `${args.importer} resolves zod ${zodVersion(own.path)}, but packages/mcp-server pins ${zodVersion(shared.path)}; align the pin so the bundle carries one zod copy`
+            }
+          ]
+        };
+      return shared;
+    });
+  }
+};
 
 rmSync(bundleDirectory, { recursive: true, force: true });
 rmSync(archivePath, { force: true });
@@ -41,6 +78,7 @@ const result = await build({
   banner: {
     js: 'import { createRequire as __fvttCreateRequire } from "node:module";\nconst require = __fvttCreateRequire(import.meta.url);'
   },
+  plugins: [sharedZod],
   metafile: true,
   logLevel: "warning"
 });
