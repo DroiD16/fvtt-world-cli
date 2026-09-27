@@ -536,6 +536,14 @@ original `code`, `message`, and `details`, and set MCP `isError`. The MCP adapte
 identity, bounded waits, local save outcomes, and cached-result metadata without changing the
 underlying mutation outcome.
 
+When the MCP server launches, it connects to the daemon and starts a managed one if none is
+running, and it reconnects the same way after an unexpected disconnect. If that connection is still
+being made when a call's inline wait ends, every tool that needs the daemon returns
+`DAEMON_UNAVAILABLE` with `details.starting: true` and `details.delivery: not_sent`. Nothing
+reached the daemon, so the same request can be sent again. `bridge_status` reports this state as
+`daemon: {available: false, starting: true}`, and `command_list` and `command_describe` report the
+policy as `{applied: false, reason: "starting"}`.
+
 `status: approval_pending` includes the known `approvalId`, expiry, and continuation tool.
 An idempotency key is present only when supplied for the original operation. The status means
 no final response is available; approval may already have been granted. Waiting deadlines do

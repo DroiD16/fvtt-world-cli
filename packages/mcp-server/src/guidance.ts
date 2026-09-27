@@ -1,5 +1,5 @@
 export const USER_GUIDANCE = {
-  starting: "The local helper is starting. Retry bridge_status in a moment.",
+  starting: "The local helper is still starting, so nothing was sent. Retry the request in a moment.",
   unavailable:
     "The local helper could not start. Check the reported reason and daemon log, then restart the MCP connection in your app.",
   disconnected:

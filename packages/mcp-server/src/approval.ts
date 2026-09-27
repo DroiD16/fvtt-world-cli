@@ -73,7 +73,10 @@ export function createApprovalManager(
     params: Record<string, unknown>;
     timeoutMs: number;
     signal?: AbortSignal;
-  }) => (await connection.client(request.signal)).send(request);
+  }) =>
+    (await connection.client({ deadlineAt: Date.now() + request.timeoutMs, signal: request.signal })).send(
+      request
+    );
 
   function prune() {
     for (const [id, context] of contexts)
@@ -240,7 +243,7 @@ export function createApprovalManager(
       let dispatched = false;
       return withCall(scope, async (call) => {
         try {
-          const client = await connection.client(call.signal);
+          const client = await connection.client(scope);
           const info = await untilAborted(
             connection.info(call).catch(() => null),
             call.signal

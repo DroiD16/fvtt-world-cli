@@ -23,7 +23,7 @@ export async function readWorldPolicy(connection: McpConnection, scope: CallScop
     if (!info.bridge.connected)
       return { applied: false, approve: [], deny: [], reason: "bridge_not_connected" };
     const response = await (
-      await connection.client()
+      await connection.client(scope)
     ).send({ command: "policy.snapshot", params: {}, timeoutMs: 5000 });
     if (response.ok) {
       const policy = response.result as { approve: string[]; deny: string[] };
@@ -31,7 +31,13 @@ export async function readWorldPolicy(connection: McpConnection, scope: CallScop
     }
     return { applied: false, approve: [], deny: [], reason: response.error?.code ?? "unknown" };
   } catch (error) {
-    return { applied: false, approve: [], deny: [], reason: serializeMcpError(error).code };
+    const failure = serializeMcpError(error);
+    return {
+      applied: false,
+      approve: [],
+      deny: [],
+      reason: failure.details?.starting === true ? "starting" : failure.code
+    };
   }
 }
 

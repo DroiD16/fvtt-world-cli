@@ -234,7 +234,7 @@ describe("MCP tools", () => {
     });
     expect((await call("command_describe", { name: "actor.update" })).data.policy).toEqual({
       applied: false,
-      reason: "DAEMON_UNAVAILABLE"
+      reason: "starting"
     });
     expect((await call("bridge_stop")).data).toMatchObject({
       error: { code: "DAEMON_UNAVAILABLE", details: { starting: true } },

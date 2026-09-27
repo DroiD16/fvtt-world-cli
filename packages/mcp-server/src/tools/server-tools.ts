@@ -41,7 +41,7 @@ export function registerServerTools(registry: ToolRegistry) {
       if (!compatible) status.userGuidance = USER_GUIDANCE.mismatch;
       else {
         try {
-          const client = await registry.connection.client();
+          const client = await registry.connection.client(scope);
           const pending = await client.requestControl({
             operation: "auth.pending",
             params: {},
@@ -96,9 +96,9 @@ export function registerServerTools(registry: ToolRegistry) {
     "Ask the local helper to open the human pairing approval page in the browser. Use again if the page was lost. This never approves a pairing and returns no secret URL.",
     empty,
     { readOnly: false, destructive: false },
-    async () => {
+    async (_args, scope) => {
       const result = await (
-        await registry.connection.client()
+        await registry.connection.client(scope)
       ).requestControl({ operation: "auth.open", params: {}, timeoutMs: 5000 });
       if (!result.ok)
         throw new McpAdapterError(result.error!.code, result.error!.message, result.error!.details);

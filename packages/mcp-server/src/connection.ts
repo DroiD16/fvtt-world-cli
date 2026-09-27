@@ -21,7 +21,7 @@ import type { CallScope } from "./approval.js";
 
 export interface McpConnection {
   start(): void;
-  client(signal?: AbortSignal): Promise<PersistentDaemonClient>;
+  client(scope?: CallScope): Promise<PersistentDaemonClient>;
   info(scope: CallScope): Promise<DaemonInfo>;
   stop(scope: CallScope): Promise<StopDaemonResult>;
   close(): Promise<void>;
@@ -157,15 +157,9 @@ export function createMcpConnection({
     start() {
       schedule();
     },
-    async client(signal) {
-      if (signal?.aborted) throw cancelled();
-      if (connecting) {
-        if (!signal) await connecting;
-        else {
-          await untilAborted(connecting, signal);
-          if (signal.aborted) throw cancelled();
-        }
-      }
+    async client(scope) {
+      if (scope) await started(scope);
+      else await connecting;
       if (!client)
         throw (
           failure ??
