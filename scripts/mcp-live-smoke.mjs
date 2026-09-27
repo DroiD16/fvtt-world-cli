@@ -74,7 +74,7 @@ class InterruptError extends Error {}
 const startedAt = Date.now();
 const watchdog = { deadlineMs: Infinity, cleanupPhase: false };
 const interruption = new AbortController();
-const dispatched = new Set();
+const requestedCommands = new Set();
 
 function parseArgs(argv) {
   const options = {
@@ -187,7 +187,7 @@ async function openMcp(allowedDirectories) {
 async function call(session, name, args = {}) {
   assertWatchdog();
   const command = name === "command_read" || name === "command_write" ? args.name : TOOL_COMMANDS[name];
-  if (command) dispatched.add(command);
+  if (command) requestedCommands.add(command);
   try {
     const result = await session.client.callTool(
       { name, arguments: args },
@@ -427,8 +427,8 @@ async function main(options) {
     const scratch = scratchPolicy();
     const writePolicy = (value) =>
       evaluateInGmPage(options.gmControlUrl, moduleSettingWriteScript(POLICY_SETTING_KEY, value));
-    await writePolicy(scratch);
     policy = { restore: () => writePolicy(storedPolicy) };
+    await writePolicy(scratch);
     step(summary, "policy.scratch", true, { overrides: scratch.overrides });
 
     const listing = await call(session, "command_list");
@@ -786,10 +786,15 @@ async function main(options) {
           "The stored command policy was NOT restored; restore Module Settings → Command permissions by hand."
         );
       }
-      const unlisted = [...dispatched].filter((command) => !SMOKE_COMMANDS.includes(command));
-      step(summary, "policy.scratch(names every command the run dispatched)", unlisted.length === 0, {
-        unlisted
-      });
+      const unlisted = [...requestedCommands].filter((command) => !SMOKE_COMMANDS.includes(command));
+      step(
+        summary,
+        "policy.scratch(lists every command named by the run's tool calls)",
+        unlisted.length === 0,
+        {
+          unlisted
+        }
+      );
     }
     if (cleanup && daemonManaged) {
       const stopped = dataOf(await call(cleanup, "bridge_stop"));
