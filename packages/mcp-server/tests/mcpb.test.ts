@@ -65,6 +65,10 @@ describe("MCPB bundle", () => {
     const template = JSON.parse(readFileSync("packages/mcp-server/mcpb/manifest.template.json", "utf8"));
     const { version } = JSON.parse(readFileSync("packages/mcp-server/package.json", "utf8"));
     expect(manifest).toEqual({ ...template, version });
+    expect(JSON.parse(readFileSync(join(extension, "package.json"), "utf8"))).toMatchObject({
+      version,
+      type: "module"
+    });
     expect(manifest.server.mcp_config.args).toEqual([
       "${__dirname}/server/index.js",
       "--allow-dirs",
@@ -126,7 +130,7 @@ describe("MCPB bundle", () => {
     30000
   );
 
-  it("writes only JSON-RPC messages to stdout and starts its managed daemon from the same file", async () => {
+  it("writes only JSON-RPC messages to stdout and starts its managed daemon of the same release from the same file", async () => {
     const child = spawn(process.execPath, await hostArgs({ file_directories: folders }), {
       env: serverEnv(),
       stdio: ["pipe", "pipe", "ignore"]
@@ -147,8 +151,8 @@ describe("MCPB bundle", () => {
     });
     await waitForLines(1);
     send({ jsonrpc: "2.0", method: "notifications/initialized" });
-    let managed = false;
-    for (let attempt = 2; attempt < 40 && !managed; attempt++) {
+    let daemon: { managed?: boolean; productVersion?: string } | undefined;
+    for (let attempt = 2; attempt < 40 && daemon?.managed !== true; attempt++) {
       send({
         jsonrpc: "2.0",
         id: attempt,
@@ -156,13 +160,16 @@ describe("MCPB bundle", () => {
         params: { name: "bridge_status", arguments: {} }
       });
       await waitForLines(attempt);
-      managed = JSON.parse(lines().at(-1)!).result?.structuredContent?.data?.daemon?.managed === true;
-      if (!managed) await new Promise((resolveWait) => setTimeout(resolveWait, 250));
+      daemon = JSON.parse(lines().at(-1)!).result?.structuredContent?.data?.daemon;
+      if (daemon?.managed !== true) await new Promise((resolveWait) => setTimeout(resolveWait, 250));
     }
     const exited = new Promise((resolveExit) => child.on("exit", resolveExit));
     child.stdin.end();
     expect(await exited).toBe(0);
-    expect(managed).toBe(true);
+    expect(daemon).toMatchObject({
+      managed: true,
+      productVersion: JSON.parse(readFileSync("packages/mcp-server/package.json", "utf8")).version
+    });
     for (const line of lines()) expect(JSON.parse(line)).toMatchObject({ jsonrpc: "2.0" });
   }, 30000);
 });

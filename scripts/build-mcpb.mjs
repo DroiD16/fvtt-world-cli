@@ -67,6 +67,10 @@ cpSync(
 );
 copyFileSync(join(repositoryRoot, "LICENSE"), join(bundleDirectory, "LICENSE"));
 writeFileSync(
+  join(bundleDirectory, "package.json"),
+  `${JSON.stringify({ name: "fvtt-world-cli", version, private: true, type: "module" }, null, 2)}\n`
+);
+writeFileSync(
   join(bundleDirectory, "manifest.json"),
   `${JSON.stringify({ ...template, version }, null, 2)}\n`
 );
