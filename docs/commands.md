@@ -352,6 +352,11 @@ No directories means no local listing, upload, or download tools. Paths containi
 Unicode stay single arguments. `--inline-result-bytes <bytes>` sets the inline response budget;
 `--idle-minutes <minutes>` sets the managed daemon's idle grace when starting it.
 
+The Claude Desktop extension runs the same server and tools from its bundle. Its *File folders*
+setting takes the place of `--allow-dir`, and an empty setting means no local file tools. The
+extension starts its managed daemon from the bundle instead of through `bridge serve`, with the
+default idle grace and inline budget.
+
 The tools are:
 
 | Tool | Use |

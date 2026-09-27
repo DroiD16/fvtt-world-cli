@@ -1,4 +1,4 @@
-# Foundry compatibility
+# Compatibility
 
 The bridge supports Foundry VTT v13 and v14. Check your connected version with
 `fvtt-world-cli system info --json`.
@@ -12,6 +12,32 @@ The bridge supports Foundry VTT v13 and v14. Check your connected version with
 
 Scene placeable fields and available region behavior types also differ. Read the target document
 before preparing a patch; valid data from one version is not automatically valid on the other.
+
+## Agent apps
+
+Each cell records whether the path was checked with a real app on that operating system: *works*,
+*does not work* (checked and failed), or *not verified*. A cell changes only after a check with a
+released artifact, and a successful installation alone does not count as a checked workflow. No
+agent app has been checked with this release yet.
+
+| App and path | Windows | macOS |
+|---|---|---|
+| Claude Desktop, Chat tab, extension | Not verified | Not verified |
+| Claude Desktop, Code tab, extension | Not verified | Not verified |
+| Claude Desktop, Cowork tab, extension | Not verified | Not verified |
+| Codex app, `mcp serve` through npx | Not verified | Not verified |
+
+Claude Desktop documents that local extensions reach local Cowork sessions and that cloud
+sessions cannot see local servers, so the Cowork row is expected to depend on the session type.
+
+LM Studio, Jan, Cherry Studio, 5ire, AnythingLLM, Raycast (macOS only), and Perplexity (macOS
+only) accept a local stdio server and are candidates for `npx -y fvtt-world-cli@latest mcp serve`.
+None of them has been verified. Linux builds of Claude Desktop and of the OpenAI desktop app with
+Codex exist, and this release has not been verified on them.
+
+The CLI path has no app-specific parts. The repository's live smoke runs the CLI and the MCP
+server against both supported Foundry versions on Linux; that exercises the commands, not any
+agent app.
 
 ## When an operation is unavailable
 
