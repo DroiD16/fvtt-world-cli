@@ -10,7 +10,6 @@ import {
   DENIED_BY_DEFAULT_COMMANDS,
   DISCOVERABLE_COMMAND_NAMES,
   ERROR_CODES,
-  defaultProfile,
   getCommandDefinition
 } from "../packages/protocol/src/index.js";
 
@@ -26,6 +25,8 @@ import {
   launchGmClient,
   moduleSettingReadScript,
   moduleSettingWriteScript,
+  overlayPolicy,
+  policyBehavior,
   sourceRevision,
   stopGmClient
 } from "./smoke-helpers.mjs";
@@ -102,8 +103,9 @@ function parseArgs(argv) {
           "",
           "Drives the MCP server (`mcp serve` from source) with the SDK client over stdio against the",
           "live test world, using the isolated config under .local/testing/xdg-config. The GM control",
-          "endpoint sets a scratch command policy for the run, answers the approval window, and",
-          "restores the stored policy afterwards; --gm-client-cmd starts a GM client that owns one.",
+          "endpoint sets the behaviour of the commands the run calls on top of the stored command",
+          "policy, answers the approval window, and restores the stored policy afterwards;",
+          "--gm-client-cmd starts a GM client that owns one.",
           `--max-minutes aborts a longer run (default ${WATCHDOG_DEFAULT_MINUTES}); cleanup still executes.`,
           ""
         ].join("\n")
@@ -228,26 +230,17 @@ async function allowPendingApproval(gmControlUrl, command) {
   return { clicked: false, windowApprovalId: null };
 }
 
-function scratchPolicy() {
+function scratchPolicy(storedPolicy) {
   const denied = SMOKE_COMMANDS.filter(
     (command) => command !== DENY_COMMAND && DENIED_BY_DEFAULT_COMMANDS.includes(command)
   );
   if (denied.length > 0) {
     throw new Error(`The MCP smoke must not allow deny-by-default commands: ${denied.join(", ")}`);
   }
-  const overrides = Object.fromEntries(
-    SMOKE_COMMANDS.filter((command) => defaultProfile(command) !== "allow").map((command) => [
-      command,
-      "allow"
-    ])
-  );
+  const overrides = Object.fromEntries(SMOKE_COMMANDS.map((command) => [command, "allow"]));
   for (const command of APPROVE_COMMANDS) overrides[command] = "approve";
   overrides[DENY_COMMAND] = "deny";
-  return { version: POLICY_STORAGE_VERSION, overrides };
-}
-
-function expectedBehavior(policy, command) {
-  return policy.overrides[command] ?? defaultProfile(command);
+  return overlayPolicy(storedPolicy, overrides);
 }
 
 async function pollStatus(session, accept, waitMs) {
@@ -415,12 +408,12 @@ async function main(options) {
       options.gmControlUrl,
       moduleSettingReadScript(POLICY_SETTING_KEY)
     );
-    const scratch = scratchPolicy();
+    const scratch = scratchPolicy(storedPolicy);
     const writePolicy = (value) =>
       evaluateInGmPage(options.gmControlUrl, moduleSettingWriteScript(POLICY_SETTING_KEY, value));
     policy = { restore: () => writePolicy(storedPolicy) };
     await writePolicy(scratch);
-    step(summary, "policy.scratch", true, { overrides: scratch.overrides });
+    step(summary, "policy.scratch", true, { stored: storedPolicy, overrides: scratch.overrides });
 
     const listing = await call(session, "command_list");
     const full = await readFullResult(session, listing);
@@ -432,7 +425,7 @@ async function main(options) {
       { count: listed.length, expected: DISCOVERABLE_COMMAND_NAMES.length }
     );
     const policyMismatches = listed
-      .filter((entry) => entry.policy !== expectedBehavior(scratch, entry.command))
+      .filter((entry) => entry.policy !== policyBehavior(scratch, entry.command))
       .map((entry) => ({ command: entry.command, policy: entry.policy ?? null }));
     step(
       summary,
