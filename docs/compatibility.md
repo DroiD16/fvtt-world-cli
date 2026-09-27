@@ -41,7 +41,8 @@ None of them has been verified.
 or later and Debian 12 or later, with the Chat, Cowork and Code tabs. The
 [ChatGPT desktop app for Linux](https://learn.chatgpt.com/docs/linux/linux-app), which works with
 Codex, is in preview. Neither page mentions local MCP servers or extensions on Linux, and this
-release has not been checked in either app.
+release has not been checked in either app. The extension manifest declares only the Windows
+and macOS platforms, so on Linux the paths are `mcp serve` and the CLI.
 
 The CLI path has no app-specific parts. The repository's live smoke runs the CLI and the MCP
 server against both supported Foundry versions on Linux; that exercises the commands, not any

@@ -50,7 +50,7 @@ Everything else happens in the agent app, and each kind of app has one recommend
 
 | Agent app | Recommended path |
 |---|---|
-| Claude Desktop | The `fvtt-world-cli.mcpb` extension from the [latest release](https://github.com/DroiD16/fvtt-world-cli/releases/latest). It carries its own server and runs on the Node.js built into Claude Desktop, so it needs no Node.js, npm, or terminal. |
+| Claude Desktop | The `fvtt-world-cli.mcpb` extension from the [latest release](https://github.com/DroiD16/fvtt-world-cli/releases/latest). It carries its own server and runs on the Node.js built into Claude Desktop, so it needs no Node.js, npm, or terminal. Its manifest declares Windows and macOS only, so on Linux the paths are `mcp serve` and the CLI, as [Compatibility](docs/compatibility.md#agent-apps) notes. |
 | Codex app and other apps with a form for a local stdio MCP server | Node.js 20 or newer, installed once, and the command `npx -y fvtt-world-cli@latest mcp serve` entered in the app's server form. |
 | Claude Code, Codex CLI, and other terminal agents | The CLI and its packaged skill, described under [Terminal agents](#terminal-agents). |
 
