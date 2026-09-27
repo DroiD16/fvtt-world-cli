@@ -165,7 +165,9 @@ extension, `fvtt-world-cli.mcpb`, is one ESM file built from the stdio entry wit
 inlined, including the daemon, pino, and ws; a `createRequire` banner lets their CommonJS code load
 inside the ESM bundle, and the build fails if Commander or any import other than a Node.js
 built-in remains. That file starts its managed daemon by running itself with `daemon --managed`,
-so the extension needs neither npm nor the CLI. Both forms use the same per-user configuration,
+so the extension needs neither npm nor the CLI. A `package.json` at the bundle root declares the
+ES module type, without which Node.js 20.0 refuses to load the file, and supplies the product
+version that the daemon reports. Both forms use the same per-user configuration,
 lock, and lifecycle rules, so a daemon started by one serves the other when their releases match.
 
 The extension manifest passes the *File folders* setting after a final `--allow-dirs` argument,
