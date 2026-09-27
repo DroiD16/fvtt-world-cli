@@ -110,8 +110,8 @@ instructions survive updates.
 You control which browser connects and which commands the agent may run. The main safeguards are:
 
 - The daemon accepts connections only from your machine, with no internet-facing mode.
-- Nothing connects without your approval: every browser pairs once through an explicit yes at your
-  terminal, and no secrets are printed along the way.
+- Nothing connects without your approval: every browser pairs once through an explicit yes on the
+  local approval page or at your terminal, and no secrets are printed along the way.
 - Foundry remains the authority: every change runs through the same Document APIs and validation
   the UI uses, under the GM's permissions.
 - Any change can be previewed before it happens: a global `--dry-run` flag runs the same

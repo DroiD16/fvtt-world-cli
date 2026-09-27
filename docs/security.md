@@ -51,6 +51,14 @@ players.
   must come from the page's own origin or carry no `Origin`, and `Sec-Fetch-Site: cross-site` is
   refused, so another web page cannot approve a request even if it guesses a pending code.
   Decisions are limited to ten per minute per token.
+- The daemon serves the page, not Foundry. A Foundry page, or any other web page, that sends a
+  pairing request learns its code. It cannot learn the page address, frame the page, or submit a
+  decision. Approval therefore rests on the human, who approves only a request whose Foundry
+  address and code match what their own Foundry shows. The page is the primary approval path for
+  both the MCP-managed daemon and `bridge serve`. The terminal path, `auth pending` with
+  `auth approve` or the waiting bare `auth`, is the fallback. While bare `auth` waits, a new
+  request does not open the page automatically, because the human chose to answer in the
+  terminal. `auth open` still opens it on demand.
 - The page loads no external resource. Its content security policy allows only its own inline
   script and style by hash and requests to its own origin, forbids framing, and the responses
   send `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. World titles, GM names,
