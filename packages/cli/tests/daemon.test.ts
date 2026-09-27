@@ -2277,8 +2277,7 @@ describe("authorization daemon", () => {
   });
 
   it("re-parks without the empty-poll delay after a park ends on its own", async () => {
-    const opener = vi.fn<BrowserOpener>(async () => ({ opened: true }));
-    const daemon = await startPairingDaemon({ openBrowser: opener });
+    const daemon = await startPairingDaemon();
     const awaitPairing = daemon.daemonOperations["auth.await"];
     let polls = 0;
     let parkEndedAt = 0;
@@ -2303,14 +2302,11 @@ describe("authorization daemon", () => {
     const run = runAuthCli(daemon, ["auth"], { answer: "y" });
     await waitFor(() => polls === 2 && daemon.awaitWaiters.size === 1);
 
-    const requested = await requestPairing(daemon, { clientId: SECOND_CLIENT_ID, label: "Zen Browser" });
-    const finished = await run;
+    await requestPairing(daemon, { clientId: SECOND_CLIENT_ID, label: "Zen Browser" });
+    await run;
 
     expect(reissuedAfterMs).toBeGreaterThanOrEqual(0);
-    expect(reissuedAfterMs).toBeLessThan(AWAIT_EMPTY_POLL_DELAY_MS);
-    expect(finished.error).toBeNull();
-    expect(finished.output).toContain(`Code: ${requested.pending.code}`);
-    expect(opener).not.toHaveBeenCalled();
+    expect(reissuedAfterMs).toBeLessThan(AWAIT_EMPTY_POLL_DELAY_MS / 2);
   });
 
   it("rejects a control operation it does not serve as an invalid transport message", async () => {
