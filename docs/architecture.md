@@ -161,8 +161,8 @@ repository. stdout carries MCP messages and diagnostics use stderr.
 
 The server ships in two forms that share this code. `mcp serve` runs inside the npm package and
 starts a managed daemon as `bridge serve --managed` from the same executable. The Claude Desktop
-extension, `fvtt-world-cli.mcpb`, is one ESM file built from `packages/mcp-server/src/entry.ts`,
-the only module that starts the server when it is run. The bundle inlines every dependency,
+extension, `fvtt-world-cli.mcpb`, is one ESM file built from its entry module,
+`packages/mcp-server/src/entry.ts`. The bundle inlines every dependency,
 including the daemon, pino, and ws; a `createRequire` banner lets their CommonJS code load
 inside the ESM bundle, and the build fails if Commander or any import other than a Node.js
 built-in remains. That file starts its managed daemon by running itself with `daemon --managed`,
