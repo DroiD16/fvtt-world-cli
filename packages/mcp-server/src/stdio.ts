@@ -108,9 +108,23 @@ async function main() {
   });
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+export function runMain() {
   main().catch((error) => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
   });
 }
+
+declare const FVTT_WORLD_CLI_MCPB_ENTRY: boolean | undefined;
+
+function launchedDirectly() {
+  // Bundled modules share one import.meta.url, so the MCPB entry turns this check off.
+  if (typeof FVTT_WORLD_CLI_MCPB_ENTRY !== "undefined" || !process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+}
+
+if (launchedDirectly()) runMain();

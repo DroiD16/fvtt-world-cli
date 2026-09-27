@@ -25,7 +25,7 @@ rmSync(bundleDirectory, { recursive: true, force: true });
 rmSync(archivePath, { force: true });
 
 const result = await build({
-  entryPoints: [join(packageDirectory, "src", "stdio.ts")],
+  entryPoints: [join(packageDirectory, "src", "mcpb-entry.ts")],
   outfile: join(bundleDirectory, "server", "index.js"),
   bundle: true,
   platform: "node",
@@ -34,6 +34,7 @@ const result = await build({
   tsconfigRaw: { compilerOptions: {} },
   conditions: ["fvtt-source"],
   define: {
+    FVTT_WORLD_CLI_MCPB_ENTRY: "true",
     "process.env.WS_NO_BUFFER_UTIL": '"1"',
     "process.env.WS_NO_UTF_8_VALIDATE": '"1"'
   },
