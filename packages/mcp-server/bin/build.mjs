@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
 
 const result = await build({
-  entryPoints: ["src/index.ts", "src/entry.ts"],
+  entryPoints: ["src/index.ts"],
   bundle: true,
   platform: "node",
   format: "esm",
