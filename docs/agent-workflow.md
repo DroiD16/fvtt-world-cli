@@ -97,7 +97,9 @@ an MCP host's remembered tool permission does not override it. Pairing approval 
 browser identity and is recommended to stay with the human. MCP has no pairing approval tool, and
 `bridge_status` lists pending requests without their codes. Through the CLI, an agent presents the
 pending request and approves it only when the human explicitly asks. When a Foundry
-browser asks to pair, the daemon opens a local pairing approval page for the human. If the human
+browser asks to pair, the daemon normally opens a local pairing approval page for the human, unless a
+terminal wait (bare `fvtt-world-cli auth`) is already answering the request, automatic opening is
+disabled, or the page already opened on its own within the last minute. If the human
 reports that no page appeared or it was closed, open it again: MCP `pairing_open`, CLI `auth open`.
 The call returns no page address.
 
