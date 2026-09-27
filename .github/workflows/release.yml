@@ -43,6 +43,7 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" \
               dist/release/fvtt-world-cli.zip \
+              dist/release/fvtt-world-cli.mcpb \
               dist/release/module.json \
               --verify-tag \
               --title "$GITHUB_REF_NAME" \

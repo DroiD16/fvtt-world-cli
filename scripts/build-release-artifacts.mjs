@@ -96,6 +96,16 @@ try {
   rmSync(stagingDirectory, { recursive: true, force: true });
 }
 
+execFileSync(process.execPath, [join(repositoryRoot, "scripts", "build-mcpb.mjs")], { stdio: "inherit" });
+const mcpbArchive = join(repositoryRoot, "dist", "fvtt-world-cli.mcpb");
+const mcpbVersion = JSON.parse(
+  execFileSync("unzip", ["-p", mcpbArchive, "manifest.json"], { encoding: "utf8" })
+).version;
+if (mcpbVersion !== version) {
+  fail(`Version metadata is inconsistent:\n  - MCPB manifest version is ${mcpbVersion}, expected ${version}`);
+}
+copyFileSync(mcpbArchive, join(outputDirectory, "fvtt-world-cli.mcpb"));
+
 copyFileSync(join(moduleDirectory, "module.json"), join(outputDirectory, "module.json"));
 writeFileSync(join(outputDirectory, "release-notes.md"), releaseNotes);
 
@@ -108,7 +118,13 @@ if (!existsSync(join(outputDirectory, tarballName))) {
   fail(`npm pack did not produce ${tarballName}.`);
 }
 
-for (const name of ["fvtt-world-cli.zip", "module.json", tarballName, "release-notes.md"]) {
+for (const name of [
+  "fvtt-world-cli.zip",
+  "fvtt-world-cli.mcpb",
+  "module.json",
+  tarballName,
+  "release-notes.md"
+]) {
   const filePath = join(outputDirectory, name);
   const digest = createHash("sha256").update(readFileSync(filePath)).digest("hex");
   console.log(`${digest}  ${name} (${statSync(filePath).size} bytes)`);
