@@ -67,4 +67,27 @@ describe("MCP connection ownership", () => {
     finish();
     await connection.close();
   });
+
+  it("settles after the daemon start in flight finishes, or reports it unsettled at the deadline", async () => {
+    let finish!: () => void;
+    vi.mocked(ensureDaemon).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = () => resolve(undefined as never)))
+    );
+    const connection = createMcpConnection({
+      spawn: vi.fn(),
+      env: {},
+      configStore: {
+        getConfigPath: () => "config.json",
+        readConfig: () => createEmptyConfig(),
+        update: () => createEmptyConfig()
+      },
+      clientFactory: vi.fn(async () => ({ close: async () => {} }) as unknown as PersistentDaemonClient)
+    });
+    connection.start();
+    expect(await connection.settled(Date.now() + 20)).toBe(false);
+    const settled = connection.settled(Date.now() + 10000);
+    finish();
+    expect(await settled).toBe(true);
+    await connection.close();
+  });
 });

@@ -21,6 +21,7 @@ import { untilAborted } from "./abort.js";
 export interface McpConnection {
   start(): void;
   client(signal?: AbortSignal): Promise<PersistentDaemonClient>;
+  settled(deadlineAt: number, signal?: AbortSignal): Promise<boolean>;
   info(): Promise<DaemonInfo>;
   stop(): Promise<StopDaemonResult>;
   close(): Promise<void>;
@@ -153,6 +154,18 @@ export function createMcpConnection({
           })
         );
       return client;
+    },
+    async settled(deadlineAt, signal) {
+      if (connecting) {
+        let timer: NodeJS.Timeout | undefined;
+        const expired = new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, Math.max(0, deadlineAt - Date.now()));
+        });
+        const work = Promise.race([connecting, expired]);
+        await (signal ? untilAborted(work, signal) : work);
+        clearTimeout(timer);
+      }
+      return connecting === null;
     },
     info() {
       return readDaemonInfo(control());

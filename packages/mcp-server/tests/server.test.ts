@@ -18,12 +18,14 @@ afterEach(async () => {
 });
 async function harness(
   inlineResultBytes = 1024 * 1024,
-  revision: "2026-07-28" | "2025-11-25" = "2025-11-25"
+  revision: "2026-07-28" | "2025-11-25" = "2025-11-25",
+  overrides: Partial<McpConnection> = {}
 ) {
   const send = vi.fn(async () => localSuccessEnvelope({ value: true }));
   const requestControl = vi.fn(async () => localSuccessEnvelope({ opened: true }));
   const connection = {
     start: vi.fn(),
+    settled: async () => true,
     client: async () => ({ send, requestControl }),
     info: async () => ({
       protocolVersion: "1.1.2",
@@ -32,7 +34,8 @@ async function harness(
     }),
     close: async () => {},
     stop: async () => ({ stopped: true }),
-    error: null
+    error: null,
+    ...overrides
   } as unknown as McpConnection;
   const server = await createMcpServer({
     connection,
@@ -215,6 +218,16 @@ describe("MCP tools", () => {
       error: { code: "PAIRING_OPEN_FAILED", details: { reason: "opener_failed" } },
       userGuidance: USER_GUIDANCE.pairingFailed
     });
+  });
+
+  it("reports a daemon start that outlasts the call deadline as starting instead of unavailable", async () => {
+    const info = vi.fn();
+    const { call } = await harness(undefined, undefined, { settled: async () => false, info });
+    expect((await call("bridge_status")).data).toMatchObject({
+      daemon: { available: false, starting: true },
+      userGuidance: USER_GUIDANCE.starting
+    });
+    expect(info).not.toHaveBeenCalled();
   });
 
   it("opens pairing through the control adapter without exposing daemon data", async () => {

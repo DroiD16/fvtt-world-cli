@@ -13,7 +13,16 @@ export function registerServerTools(registry: ToolRegistry) {
     "Check daemon availability, connected world, policy, pairing requests and allowed local folders before world work. State is diagnostic; this does not undo an intentional stop.",
     empty,
     { readOnly: true },
-    async () => {
+    async (_args, scope) => {
+      if (!(await registry.connection.settled(scope.deadlineAt, scope.signal)))
+        return registry.value("bridge_status", {
+          daemon: { available: false, starting: true },
+          world: { known: false },
+          policy: { known: false },
+          pairing: { known: false },
+          allowedDirectories: registry.allowedDirectories,
+          userGuidance: USER_GUIDANCE.starting
+        });
       let info;
       try {
         info = await registry.connection.info();

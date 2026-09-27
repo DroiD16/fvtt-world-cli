@@ -8,14 +8,15 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { createCliConfigStore, getDefaultCliConfigPath, stopDaemon } from "fvtt-world-cli/lib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freePort } from "../../cli/tests/helpers/daemon-harness.js";
+import { USER_GUIDANCE } from "../src/guidance.js";
 
 const FILE_TOOLS = ["local_file_list", "file_upload", "file_download"];
 const root = mkdtempSync(join(tmpdir(), "world-mcpb-"));
 const extension = join(root, "extension");
 const linkedExtension = join(root, "linked extension");
-const configHome = join(root, "xdg");
 const folders = ["My Maps", "Карты и токены", "odd;name:,'&(1)"].map((name) => join(root, name));
-let daemonUrl: string;
+const shared = { configHome: join(root, "xdg"), daemonUrl: "" };
+const cold = { configHome: join(root, "xdg-cold"), daemonUrl: "" };
 let manifest: any;
 
 beforeAll(async () => {
@@ -25,21 +26,24 @@ beforeAll(async () => {
   symlinkSync(extension, linkedExtension, "dir");
   for (const folder of folders) mkdirSync(folder);
   manifest = JSON.parse(readFileSync(join(extension, "manifest.json"), "utf8"));
-  daemonUrl = `ws://127.0.0.1:${await freePort()}/bridge`;
+  shared.daemonUrl = `ws://127.0.0.1:${await freePort()}/bridge`;
+  cold.daemonUrl = `ws://127.0.0.1:${await freePort()}/bridge`;
 }, 60000);
 
 afterAll(async () => {
-  const config = createCliConfigStore(
-    getDefaultCliConfigPath({ env: { ...process.env, XDG_CONFIG_HOME: configHome } })
-  ).readConfig();
-  if (config?.deviceCredential)
-    await stopDaemon({ daemonUrl, deviceCredential: config.deviceCredential, mode: "explicit" }).catch(
-      () => {}
-    );
+  for (const { configHome, daemonUrl } of [shared, cold]) {
+    const config = createCliConfigStore(
+      getDefaultCliConfigPath({ env: { ...process.env, XDG_CONFIG_HOME: configHome } })
+    ).readConfig();
+    if (config?.deviceCredential)
+      await stopDaemon({ daemonUrl, deviceCredential: config.deviceCredential, mode: "explicit" }).catch(
+        () => {}
+      );
+  }
   rmSync(root, { recursive: true, force: true });
 });
 
-function serverEnv() {
+function serverEnv({ configHome, daemonUrl } = shared) {
   return Object.fromEntries(
     Object.entries({
       ...process.env,
@@ -130,9 +134,9 @@ describe("MCPB bundle", () => {
     30000
   );
 
-  it("writes only JSON-RPC messages to stdout and starts its managed daemon of the same release from the same file", async () => {
+  it("writes only JSON-RPC messages to stdout and reports its managed daemon on the first status call after a cold start", async () => {
     const child = spawn(process.execPath, await hostArgs({ file_directories: folders }), {
-      env: serverEnv(),
+      env: serverEnv(cold),
       stdio: ["pipe", "pipe", "ignore"]
     });
     let stdout = "";
@@ -140,7 +144,7 @@ describe("MCPB bundle", () => {
     const send = (message: unknown) => child.stdin.write(`${JSON.stringify(message)}\n`);
     const lines = () => stdout.split("\n").filter(Boolean);
     const waitForLines = async (count: number) => {
-      for (let attempt = 0; attempt < 100 && lines().length < count; attempt++)
+      for (let attempt = 0; attempt < 300 && lines().length < count; attempt++)
         await new Promise((resolveWait) => setTimeout(resolveWait, 100));
     };
     send({
@@ -151,25 +155,20 @@ describe("MCPB bundle", () => {
     });
     await waitForLines(1);
     send({ jsonrpc: "2.0", method: "notifications/initialized" });
-    let daemon: { managed?: boolean; productVersion?: string } | undefined;
-    for (let attempt = 2; attempt < 40 && daemon?.managed !== true; attempt++) {
-      send({
-        jsonrpc: "2.0",
-        id: attempt,
-        method: "tools/call",
-        params: { name: "bridge_status", arguments: {} }
-      });
-      await waitForLines(attempt);
-      daemon = JSON.parse(lines().at(-1)!).result?.structuredContent?.data?.daemon;
-      if (daemon?.managed !== true) await new Promise((resolveWait) => setTimeout(resolveWait, 250));
-    }
+    send({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "bridge_status", arguments: {} } });
+    await waitForLines(2);
     const exited = new Promise((resolveExit) => child.on("exit", resolveExit));
     child.stdin.end();
     expect(await exited).toBe(0);
-    expect(daemon).toMatchObject({
-      managed: true,
-      productVersion: JSON.parse(readFileSync("packages/mcp-server/package.json", "utf8")).version
-    });
+    expect(lines()).toHaveLength(2);
     for (const line of lines()) expect(JSON.parse(line)).toMatchObject({ jsonrpc: "2.0" });
+    expect(JSON.parse(lines()[1]).result.structuredContent.data).toMatchObject({
+      daemon: {
+        available: true,
+        managed: true,
+        productVersion: JSON.parse(readFileSync("packages/mcp-server/package.json", "utf8")).version
+      },
+      userGuidance: USER_GUIDANCE.noWorld
+    });
   }, 30000);
 });
