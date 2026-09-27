@@ -48,7 +48,7 @@ describe("stdio protocol negotiation", () => {
           "--conditions=fvtt-source",
           "--import",
           "tsx/esm",
-          resolve("packages/mcp-server/src/stdio.ts"),
+          resolve("packages/mcp-server/src/entry.ts"),
           "--daemon-url",
           daemonUrl
         ],

@@ -1,5 +1,3 @@
-import { realpathSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
   createCliConfigStore,
@@ -14,27 +12,16 @@ export interface StdioOptions {
   allowedDirectories?: string[];
   inlineResultBytes?: number;
   idleMinutes?: number;
-  daemonCommand?: { command: string; args: string[] };
+  daemonCommand: { command: string; args: string[] };
   configStore?: CliConfigStore;
   env?: NodeJS.ProcessEnv;
   daemonUrl?: string;
 }
 
-export async function startStdio(options: StdioOptions = {}) {
+export async function startStdio(options: StdioOptions) {
   const env = options.env ?? process.env;
   const configStore = options.configStore ?? createCliConfigStore();
-  const command = options.daemonCommand ?? {
-    command: process.execPath,
-    args: [
-      ...process.execArgv,
-      fileURLToPath(import.meta.url),
-      "daemon",
-      "--managed",
-      ...(options.daemonUrl === undefined ? [] : ["--daemon-url", options.daemonUrl]),
-      ...(options.idleMinutes === undefined ? [] : ["--idle-minutes", String(options.idleMinutes)])
-    ]
-  };
-  const spawn = createDetachedDaemonSpawner({ ...command, env });
+  const spawn = createDetachedDaemonSpawner({ ...options.daemonCommand, env });
   let server: Awaited<ReturnType<typeof createMcpServer>> | undefined;
   let closing: Promise<void> | undefined;
   let resolveClosed: () => void = () => {};
@@ -66,8 +53,10 @@ export async function startStdio(options: StdioOptions = {}) {
   await closed;
 }
 
-export function parseStdioArgs(argv: string[]): StdioOptions & { daemon?: boolean } {
-  const options: StdioOptions & { daemon?: boolean } = { allowedDirectories: [] };
+type StdioArgs = Omit<StdioOptions, "daemonCommand"> & { daemon?: boolean };
+
+export function parseStdioArgs(argv: string[]): StdioArgs {
+  const options: StdioArgs = { allowedDirectories: [] };
   let index = 0;
   if (argv[0] === "daemon") {
     options.daemon = true;
@@ -95,9 +84,23 @@ export function parseStdioArgs(argv: string[]): StdioOptions & { daemon?: boolea
   return options;
 }
 
-async function main() {
+async function main(entry: string) {
   const options = parseStdioArgs(process.argv.slice(2));
-  if (!options.daemon) return startStdio(options);
+  if (!options.daemon)
+    return startStdio({
+      ...options,
+      daemonCommand: {
+        command: process.execPath,
+        args: [
+          ...process.execArgv,
+          entry,
+          "daemon",
+          "--managed",
+          ...(options.daemonUrl === undefined ? [] : ["--daemon-url", options.daemonUrl]),
+          ...(options.idleMinutes === undefined ? [] : ["--idle-minutes", String(options.idleMinutes)])
+        ]
+      }
+    });
   await runManagedDaemon({
     configStore: createCliConfigStore(),
     env: process.env,
@@ -108,23 +111,9 @@ async function main() {
   });
 }
 
-export function runMain() {
-  main().catch((error) => {
+export function runMain(entry: string) {
+  main(entry).catch((error) => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
   });
 }
-
-declare const FVTT_WORLD_CLI_MCPB_ENTRY: boolean | undefined;
-
-function launchedDirectly() {
-  // Bundled modules share one import.meta.url, so the MCPB entry turns this check off.
-  if (typeof FVTT_WORLD_CLI_MCPB_ENTRY !== "undefined" || !process.argv[1]) return false;
-  try {
-    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
-if (launchedDirectly()) runMain();
