@@ -51,6 +51,7 @@ const CALL_TIMEOUT_MS = 90_000;
 const BRIDGE_WAIT_MS = 180_000;
 const APPROVAL_WINDOW_WAIT_MS = 30_000;
 const POLL_INTERVAL_MS = 500;
+const OWNERSHIP_PROBE_MS = 30_000;
 const WATCHDOG_DEFAULT_MINUTES = 30;
 const APPROVE_COMMANDS = ["journal.update", "file.read"];
 const DENY_COMMAND = "chat.flush";
@@ -258,6 +259,28 @@ function scratchPolicy(storedPolicy) {
   return overlayPolicy(storedPolicy, overrides);
 }
 
+function daemonOwnership(status) {
+  const daemon = status?.daemon;
+  return daemon?.available === true && typeof daemon.managed === "boolean" ? daemon.managed : null;
+}
+
+async function probeDaemonOwnership(session) {
+  const deadline = Date.now() + OWNERSHIP_PROBE_MS;
+  for (;;) {
+    const result = await call(session, "bridge_status");
+    const status = (await readFullResult(session, result)).value;
+    const managed = daemonOwnership(status);
+    if (managed !== null || Date.now() >= deadline) {
+      return {
+        managed,
+        daemon: status?.daemon ?? null,
+        error: status ? null : (dataOf(result)?.error ?? result.thrown ?? null)
+      };
+    }
+    await delayMs(POLL_INTERVAL_MS);
+  }
+}
+
 async function pollStatus(session, accept, waitMs) {
   const deadline = Date.now() + waitMs;
   let status = null;
@@ -327,7 +350,7 @@ async function main(options) {
   const sessions = [];
   let session = null;
   let policy = null;
-  let daemonManaged = false;
+  let daemonManaged = null;
   installInterruptCleanup();
 
   try {
@@ -337,7 +360,8 @@ async function main(options) {
     const bare = await openMcp([]);
     sessions.push(bare);
     const first = (await readFullResult(bare, await call(bare, "bridge_status"))).value;
-    daemonManaged = first?.daemon?.managed === true;
+    assertWatchdog();
+    daemonManaged = daemonOwnership(first);
     summary.environment.daemon = {
       managed: daemonManaged,
       protocolVersion: first?.daemon?.protocolVersion ?? null,
@@ -756,11 +780,11 @@ async function main(options) {
   } finally {
     watchdog.cleanupPhase = true;
     let cleanup = interruption.signal.aborted ? null : session;
-    if (!cleanup && (created.journals.length > 0 || created.files.length > 0 || daemonManaged)) {
+    if (!cleanup && (created.journals.length > 0 || created.files.length > 0 || daemonManaged !== false)) {
       cleanup = await openMcp([]).catch(() => null);
       if (cleanup) sessions.push(cleanup);
       summary.notes.push(
-        session
+        interruption.signal.aborted
           ? "The run was interrupted, so cleanup used a new MCP session: an interrupt from the terminal also stops the first server."
           : "The main MCP session never opened, so cleanup used a new MCP session."
       );
@@ -846,16 +870,35 @@ async function main(options) {
         }
       );
     }
-    if (cleanup && daemonManaged) {
+    if (cleanup && daemonManaged === null) {
+      const probe = await probeDaemonOwnership(cleanup);
+      daemonManaged = probe.managed;
+      step(
+        summary,
+        "bridge_status(cleanup reads the daemon ownership the run never learned)",
+        probe.managed !== null,
+        {
+          ...probe,
+          reason:
+            probe.managed === null
+              ? "no bridge_status answer named the daemon's ownership, so a managed daemon may still run"
+              : null
+        }
+      );
+    }
+    if (cleanup && daemonManaged === true) {
       const stopped = dataOf(await call(cleanup, "bridge_stop"));
       step(summary, "bridge_stop(managed daemon stopped)", stopped?.stopped === true, {
         stopped: stopped ?? null
       });
-    } else if (daemonManaged) {
+    } else if (!cleanup && daemonManaged !== false) {
       step(summary, "bridge_stop(managed daemon stopped)", false, {
-        reason: "no MCP session could be opened for cleanup, so the managed daemon may still run"
+        reason:
+          daemonManaged === true
+            ? "no MCP session could be opened for cleanup, so the managed daemon may still run"
+            : "no MCP session could be opened for cleanup and the run never learned whether the daemon is managed, so a managed daemon may still run"
       });
-    } else if (cleanup) {
+    } else if (cleanup && daemonManaged === false) {
       skip(
         summary,
         "bridge_stop",
