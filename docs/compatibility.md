@@ -27,13 +27,21 @@ agent app has been checked with this release yet.
 | Claude Desktop, Cowork tab, extension | Not verified | Not verified |
 | Codex app, `mcp serve` through npx | Not verified | Not verified |
 
-Claude Desktop documents that local extensions reach local Cowork sessions and that cloud
-sessions cannot see local servers, so the Cowork row is expected to depend on the session type.
+Anthropic's [Cowork architecture overview](https://support.claude.com/en/articles/14479288-claude-cowork-architecture-overview)
+says that a local Cowork session runs local plugin MCP servers on the device, that the Desktop
+setting which blocks MCPB extension servers also applies to local sessions, and that local MCP
+servers don't run in cloud sessions. The Cowork row is therefore expected to depend on the session
+type. Whether this extension reaches a local Cowork session has not been checked.
 
 LM Studio, Jan, Cherry Studio, 5ire, AnythingLLM, Raycast (macOS only), and Perplexity (macOS
 only) accept a local stdio server and are candidates for `npx -y fvtt-world-cli@latest mcp serve`.
-None of them has been verified. Linux builds of Claude Desktop and of the OpenAI desktop app with
-Codex exist, and this release has not been verified on them.
+None of them has been verified.
+
+[Claude Desktop on Linux](https://code.claude.com/docs/en/desktop-linux) is in beta for Ubuntu 22.04
+or later and Debian 12 or later, with the Chat, Cowork and Code tabs. The
+[ChatGPT desktop app for Linux](https://learn.chatgpt.com/docs/linux/linux-app), which works with
+Codex, is in preview. Neither page mentions local MCP servers or extensions on Linux, and this
+release has not been checked in either app.
 
 The CLI path has no app-specific parts. The repository's live smoke runs the CLI and the MCP
 server against both supported Foundry versions on Linux; that exercises the commands, not any
