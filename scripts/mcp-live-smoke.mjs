@@ -107,6 +107,8 @@ function parseArgs(argv) {
           "endpoint sets the behaviour of the commands the run calls on top of the stored command",
           "policy, answers the approval window for the run's own requests, and restores the stored",
           "policy afterwards; --gm-client-cmd starts a GM client that owns one.",
+          "The run deletes everything it creates except Foundry files, which the supported Foundry",
+          "versions cannot delete; the summary lists their exact paths under leftovers.",
           `--max-minutes aborts a longer run (default ${WATCHDOG_DEFAULT_MINUTES}); cleanup still executes.`,
           ""
         ].join("\n")
@@ -315,7 +317,7 @@ async function main(options) {
   };
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const localDirectory = mkdtempSync(join(tmpdir(), "fvtt-world-cli mcp smoke Ünïcode "));
-  const created = { journals: [] };
+  const created = { journals: [], files: [] };
   const sessions = [];
   let session = null;
   let policy = null;
@@ -653,6 +655,7 @@ async function main(options) {
       `worlds/${worldId}/fvtt-world-cli/smoke`,
       smokeDirectory
     ]) {
+      if (path === smokeDirectory) created.files.push({ kind: "managed directory", path });
       const made = await call(session, "command_write", { name: "file.mkdir", params: { path } });
       step(
         summary,
@@ -664,12 +667,12 @@ async function main(options) {
       );
     }
     const remotePath = `${smokeDirectory}/roundtrip.txt`;
+    created.files.push({ kind: "managed file", path: remotePath });
     const upload = await call(session, "file_upload", {
       sourcePath: sourceEntry?.path ?? join(localDirectory, sourceName),
       path: remotePath
     });
     const uploaded = !upload.isError && upload.content?.operation?.status === "succeeded";
-    if (uploaded) summary.leftovers.push({ kind: "managed file", path: remotePath });
     step(summary, "file_upload(from the listed path)", uploaded, {
       operation: upload.content?.operation ?? null,
       error: dataOf(upload)?.error ?? upload.thrown ?? null
@@ -706,24 +709,6 @@ async function main(options) {
       "local files removed",
       !existsSync(join(localDirectory, sourceName)) && !existsSync(destination)
     );
-    if (uploaded) {
-      const removed = await call(session, "command_write", {
-        name: "file.delete",
-        params: { path: remotePath }
-      });
-      if (!removed.isError) summary.leftovers.pop();
-      else if (errorCodeOf(removed) === ERROR_CODES.UNSUPPORTED_OPERATION)
-        summary.notes.push(
-          `file.delete answers UNSUPPORTED_OPERATION on this Foundry version, so the uploaded file stays at ${remotePath}.`
-        );
-      step(
-        summary,
-        "file.delete(removes the upload or reports UNSUPPORTED_OPERATION)",
-        !removed.isError || errorCodeOf(removed) === ERROR_CODES.UNSUPPORTED_OPERATION,
-        { code: errorCodeOf(removed) }
-      );
-    }
-
     const bulkDelete = await call(session, "command_write", {
       name: "journal.delete-many",
       params: { ids: created.journals }
@@ -761,7 +746,7 @@ async function main(options) {
   } finally {
     watchdog.cleanupPhase = true;
     let cleanup = interruption.signal.aborted ? null : session;
-    if (!cleanup && (created.journals.length > 0 || daemonManaged)) {
+    if (!cleanup && (created.journals.length > 0 || created.files.length > 0 || daemonManaged)) {
       cleanup = await openMcp([]).catch(() => null);
       if (cleanup) sessions.push(cleanup);
       summary.notes.push(
@@ -774,6 +759,36 @@ async function main(options) {
       const removed = await call(cleanup, "command_write", { name: "journal.delete", params: { journalId } });
       step(summary, "journal.delete(cleanup)", !removed.isError, { journalId, code: errorCodeOf(removed) });
       if (removed.isError) summary.leftovers.push({ kind: "journal", id: journalId });
+    }
+    for (const artifact of created.files) {
+      if (artifact.kind === "managed directory") {
+        summary.leftovers.push({ ...artifact, status: "skipped: unsupported" });
+        continue;
+      }
+      if (!cleanup) {
+        summary.leftovers.push({ ...artifact, status: "not attempted: no MCP session" });
+        continue;
+      }
+      const removed = await call(cleanup, "command_write", {
+        name: "file.delete",
+        params: { path: artifact.path }
+      });
+      const code = errorCodeOf(removed);
+      if (removed.isError && code === ERROR_CODES.UNSUPPORTED_OPERATION) {
+        summary.leftovers.push({ ...artifact, status: "skipped: unsupported" });
+        continue;
+      }
+      step(summary, "file.delete(cleanup)", !removed.isError, { path: artifact.path, code });
+      if (removed.isError)
+        summary.leftovers.push({ ...artifact, status: `failed: ${code ?? removed.thrown}` });
+    }
+    const unsupported = summary.leftovers.filter((entry) => entry.status === "skipped: unsupported");
+    if (unsupported.length > 0) {
+      skip(
+        summary,
+        "Foundry file cleanup",
+        `skipped: unsupported; this Foundry version cannot delete managed files or directories, so these stay: ${unsupported.map((entry) => entry.path).join(", ")}`
+      );
     }
     if (policy) {
       try {
@@ -835,6 +850,10 @@ else {
   for (const entry of summary.steps)
     process.stdout.write(`${entry.passed ? "ok  " : "FAIL"} ${entry.name}\n`);
   for (const entry of summary.skipped) process.stdout.write(`skip ${entry.branch}: ${entry.reason}\n`);
+  for (const entry of summary.leftovers)
+    process.stdout.write(
+      `left ${entry.kind} ${entry.path ?? entry.id}${entry.status ? ` (${entry.status})` : ""}\n`
+    );
   for (const note of summary.notes) process.stdout.write(`note ${note}\n`);
   process.stdout.write(
     `${summary.ok ? "MCP smoke passed" : "MCP smoke FAILED"} (${summary.steps.length} steps)\n`
