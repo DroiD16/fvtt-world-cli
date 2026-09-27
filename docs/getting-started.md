@@ -202,11 +202,16 @@ file that the CLI, `mcp serve`, and the Claude Desktop extension share:
 
 Removing the extension or the npm package leaves this file alone. A managed daemon still running
 at that moment exits by itself after its idle grace, 10 minutes by default, once no client,
-request, or protected result holds it; an open GM browser does not keep it alive. The CLI removes
-pairings from the file: `fvtt-world-cli auth revoke <pairingId>` deletes one, and
-`fvtt-world-cli auth prune` deletes pairings idle for 30 days or a chosen number of days.
-Without the CLI installed, `npx -y fvtt-world-cli@latest auth revoke <pairingId>` runs the same
-command. Deleting the `fvtt-world-cli` configuration directory removes everything, and every
+request, or protected result holds it; an open GM browser does not keep it alive.
+
+The daemon, not the CLI, changes pairings in the file, so the `auth` commands need a running
+daemon and otherwise fail with `DAEMON_UNAVAILABLE`. One is running while the extension or
+`mcp serve` is still connected, and `fvtt-world-cli bridge serve` in a second terminal starts one
+at any other time. `fvtt-world-cli auth list` shows the pairings and their ids,
+`fvtt-world-cli auth revoke <pairingId>` deletes one, and `fvtt-world-cli auth prune` deletes
+pairings idle for 30 days or a chosen number of days. Without the CLI installed, each of these
+commands, `bridge serve` included, runs through `npx -y fvtt-world-cli@latest`. Deleting the
+`fvtt-world-cli` configuration directory needs no daemon. It removes everything, and every
 browser then pairs again. The browser side keeps its credential until *Forget local* in the
 Authorization window removes it.
 

@@ -330,11 +330,14 @@ This release does not sign the extension. Its integrity rests on downloading
 built the file. Signing is planned as a separate step once the extension has been checked on real
 installations.
 
-Updating or removing the extension replaces or deletes only its own files. The configuration,
-the device credential, the pairing page token, the pairings, and `logs/daemon.log` stay in the
-per-user configuration directory, shared with the CLI and `mcp serve`, so a reinstall pairs
-nothing again. A daemon that was running exits after its idle grace once nothing holds it, and a
-newer release replaces an idle one of an older release under the rules in
-[Daemon lifecycle](#daemon-lifecycle). Cleanup is manual: `auth revoke <pairingId>` and
-`auth prune` remove pairings, and deleting the configuration directory removes all local state;
-[Getting started](getting-started.md#removing-the-local-state) lists the paths.
+The extension's files hold no local state. The configuration, the device credential, the pairing
+page token, the pairings, and `logs/daemon.log` live in the per-user configuration directory,
+shared with the CLI and `mcp serve`. Updating or removing the extension is therefore expected to
+leave them in place, so a reinstall reuses the existing pairings; how Claude Desktop updates and
+removes an extension has not been checked yet. A daemon that was running exits after its idle
+grace once nothing holds it, and a newer release replaces an idle one of an older release under
+the rules in [Daemon lifecycle](#daemon-lifecycle). Cleanup is manual. The daemon performs
+`auth list`, `auth revoke <pairingId>`, and `auth prune`, so these commands work only while a
+daemon runs; deleting the configuration directory removes all local state without one.
+[Getting started](getting-started.md#removing-the-local-state) lists the paths and how to run a
+daemon for cleanup.
