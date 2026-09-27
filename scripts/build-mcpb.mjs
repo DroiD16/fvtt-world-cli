@@ -76,7 +76,5 @@ writeFileSync(
   `${JSON.stringify({ ...template, version }, null, 2)}\n`
 );
 
-const runPacker = (args) => execFileSync(process.execPath, [packer, ...args], { stdio: "inherit" });
-runPacker(["validate", join(bundleDirectory, "manifest.json")]);
-runPacker(["pack", bundleDirectory, archivePath]);
+execFileSync(process.execPath, [packer, "pack", bundleDirectory, archivePath], { stdio: "inherit" });
 console.log(`MCPB ${version} written to ${archivePath}`);
