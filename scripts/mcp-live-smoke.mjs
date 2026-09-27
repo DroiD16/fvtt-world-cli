@@ -16,7 +16,6 @@ import {
 import {
   APPROVAL_REQUEST_SCRIPT,
   POLICY_SETTING_KEY,
-  POLICY_STORAGE_VERSION,
   approvalClickScript,
   approvalRequestMatches,
   delayMs,

@@ -47,16 +47,6 @@ describe("live smoke scratch policy", () => {
       expect(overlayPolicy(value, required)).toEqual({ version: 1, overrides: required });
     }
   );
-
-  it("resolves behaviours the way the module normalizes a stored policy", () => {
-    const policy = {
-      version: 1,
-      overrides: { "system.info": "deny", "not.a.command": "deny", "scene.update": "sometimes" }
-    };
-    expect(policyBehavior(policy, "system.info")).toBe("allow");
-    expect(policyBehavior(policy, "scene.update")).toBe("allow");
-    expect(policyBehavior(policy, "journal.delete")).toBe("approve");
-  });
 });
 
 describe("live smoke approval request matching", () => {

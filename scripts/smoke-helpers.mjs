@@ -3,12 +3,10 @@ import { existsSync, lstatSync, realpathSync, rmdirSync, statSync, unlinkSync } 
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import {
-  COMMAND_NAMES,
-  MODULE_ID,
-  POLICY_BEHAVIORS,
-  POLICY_EXEMPT_COMMANDS,
-  defaultProfile
-} from "../packages/protocol/src/index.js";
+  normalizeStoredPolicy,
+  resolveCommandPolicy
+} from "../packages/foundry-module/scripts/lib/policy.js";
+import { MODULE_ID } from "../packages/protocol/src/index.js";
 
 export const POLICY_SETTING_KEY = "commandPolicy";
 
@@ -67,27 +65,15 @@ export function moduleSettingWriteScript(key, value) {
 return true;`;
 }
 
-function storedOverrides(policy) {
-  const valid =
-    typeof policy === "object" &&
-    policy !== null &&
-    policy.version === POLICY_STORAGE_VERSION &&
-    typeof policy.overrides === "object" &&
-    policy.overrides !== null &&
-    !Array.isArray(policy.overrides);
-  return valid ? policy.overrides : {};
-}
-
 export function overlayPolicy(storedPolicy, overrides) {
-  return { version: POLICY_STORAGE_VERSION, overrides: { ...storedOverrides(storedPolicy), ...overrides } };
+  return {
+    version: POLICY_STORAGE_VERSION,
+    overrides: { ...normalizeStoredPolicy(storedPolicy).overrides, ...overrides }
+  };
 }
 
 export function policyBehavior(policy, command) {
-  if (POLICY_EXEMPT_COMMANDS.includes(command)) return "allow";
-  const behavior = storedOverrides(policy)[command];
-  if (COMMAND_NAMES.includes(command) && POLICY_BEHAVIORS.includes(behavior)) return behavior;
-  const profile = defaultProfile(command);
-  return profile !== undefined && POLICY_BEHAVIORS.includes(profile) ? profile : "deny";
+  return resolveCommandPolicy(policy, command).baseBehavior;
 }
 
 export function relativePathToDiskPath(foundryDataDir, relativePath) {
