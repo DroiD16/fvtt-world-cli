@@ -201,13 +201,18 @@ After both sides match, *Connect* or a reload of the GM client brings the bridge
 ## Removing the local state
 
 Pairings, the device credential, and the approval page token live in one per-user configuration
-file that the CLI, `mcp serve`, and the Claude Desktop extension share:
+file that the CLI, `mcp serve`, and the Claude Desktop extension share. If set, `XDG_CONFIG_HOME`
+places it at `$XDG_CONFIG_HOME/fvtt-world-cli/config.json` on every platform. Otherwise:
 
-- Linux: `~/.config/fvtt-world-cli/config.json`, or `$XDG_CONFIG_HOME/fvtt-world-cli/config.json`.
+- Linux: `~/.config/fvtt-world-cli/config.json`.
 - macOS: `~/Library/Application Support/fvtt-world-cli/config.json`.
 - Windows: `%APPDATA%\fvtt-world-cli\config.json`.
 
-Removing the extension or the npm package leaves this file alone. A managed daemon still running
+Each process reads `XDG_CONFIG_HOME` from its own environment. The CLI and an agent app use the
+same file only when both resolve to the same directory.
+
+Removing the npm package leaves this file alone. Removing the extension is expected to leave it
+too; Claude Desktop's removal has not been checked yet. A managed daemon still running
 at that moment exits by itself after its idle grace, 10 minutes by default, once no client,
 request, or protected result holds it; an open GM browser does not keep it alive.
 

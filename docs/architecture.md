@@ -179,5 +179,7 @@ one folder per argument. The setting defaults to an empty list, because MCPB's r
 unset optional placeholder as literal text; an empty list reaches the server as no folders.
 The release workflow builds the extension together with the module archive and npm package, checks
 that the packed manifest carries the release version, and attaches it to the GitHub release.
-Updating or removing the extension changes only the server files. The configuration, pairings,
-and any running daemon stay; the daemon follows the idle and replacement rules above.
+The extension's files hold no configuration, pairings, or logs, so updating or removing the
+extension is expected to leave those in place. How Claude Desktop updates and removes an
+extension has not been checked yet. A daemon that is still running follows the idle and
+replacement rules above.
