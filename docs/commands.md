@@ -403,9 +403,11 @@ The shared [agent workflow](agent-workflow.md) describes targeting, previews, re
 
 When readiness fails, follow `bridge_status.userGuidance`. Confirm that the module is enabled in
 the intended world and ask the GM to connect the bridge. An explicitly stopped daemon requires
-restarting the MCP connection. A daemon that is still starting when a call's wait ends returns
-`details.starting: true`; nothing was sent, and the request can be repeated. Pairing approval
-belongs to the human; agents can request opening the page but cannot approve it. The daemon opens
+restarting the MCP connection. A call that ends its wait while the daemon is still starting returns
+`details.starting: true`; nothing was sent, and the request can be repeated. `bridge_status` shows
+this as `daemon.starting`, `command_list` and `command_describe` show the policy reason `starting`,
+and `approval_await` keeps returning `approval_pending`. Pairing approval belongs to the human;
+agents can request opening the page but cannot approve it. The daemon opens
 the [pairing approval page](#pairing-approval-page) when Foundry sends a request; `pairing_open`
 opens it again when the tab did not appear or was closed. `bridge_status` reports waiting requests
 without their codes, together with the outcome of the last attempt to open the page.

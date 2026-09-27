@@ -310,6 +310,11 @@ export function createApprovalManager(
           "The local write has started and cannot be cancelled. Use approval_await to check its outcome.",
           { approvalId, indeterminate: true }
         );
+      try {
+        await connection.client(scope);
+      } catch (error) {
+        if (serializeMcpError(error).details?.starting === true || scope.signal?.aborted) throw error;
+      }
       const response = await context.wait!.cancel();
       if (response.error?.details?.cancellation === "unconfirmed") return settle({ ...context }, response);
       return withCall(scope, (call) => finish(context, response, call));

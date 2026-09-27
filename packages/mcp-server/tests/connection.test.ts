@@ -146,7 +146,7 @@ describe("MCP connection ownership", () => {
       error: { code: "DAEMON_UNAVAILABLE", details: { starting: true, delivery: "not_sent" } },
       userGuidance: USER_GUIDANCE.starting
     };
-    const [status, list, describe, read, write, upload, pairing, stop] = await Promise.all([
+    const [status, list, describe, read, write, upload, pairing, stop, cancel] = await Promise.all([
       data("bridge_status"),
       data("command_list", { family: "actor" }),
       data("command_describe", { name: "actor.update" }),
@@ -154,7 +154,8 @@ describe("MCP connection ownership", () => {
       data("command_write", { name: "actor.update", params: { id: "a", data: {} } }),
       data("file_upload", { sourcePath: "missing.png", path: "worlds/w/missing.png" }),
       data("pairing_open"),
-      data("bridge_stop")
+      data("bridge_stop"),
+      data("approval_cancel", { approvalId: "B".repeat(22) })
     ]);
     expect(status).toMatchObject({
       daemon: { available: false, starting: true },
@@ -162,7 +163,7 @@ describe("MCP connection ownership", () => {
     });
     expect(list.policy).toEqual({ applied: false, reason: "starting" });
     expect(describe.policy).toEqual({ applied: false, reason: "starting" });
-    for (const result of [read, write, upload, pairing, stop]) expect(result).toMatchObject(starting);
+    for (const result of [read, write, upload, pairing, stop, cancel]) expect(result).toMatchObject(starting);
     expect(clientFactory).not.toHaveBeenCalled();
     expect(readDaemonInfo).not.toHaveBeenCalled();
     expect(stopDaemon).not.toHaveBeenCalled();
