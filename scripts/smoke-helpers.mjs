@@ -1,4 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
+import { existsSync, lstatSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import {
   COMMAND_NAMES,
@@ -98,6 +100,126 @@ export function policyBehavior(policy, command) {
   if (COMMAND_NAMES.includes(command) && POLICY_BEHAVIORS.includes(behavior)) return behavior;
   const profile = defaultProfile(command);
   return profile !== undefined && POLICY_BEHAVIORS.includes(profile) ? profile : "deny";
+}
+
+export function relativePathToDiskPath(foundryDataDir, relativePath) {
+  return resolve(foundryDataDir, ...relativePath.split("/"));
+}
+
+const SMOKE_RUN_DIRECTORY = /^mcp-[0-9A-Za-z-]+$/;
+
+function isInside(parent, child) {
+  const path = relative(parent, child);
+  return path !== "" && path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
+function isMissing(error) {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+}
+
+function lstatOrNull(path) {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+}
+
+function realpathOfExisting(path) {
+  const missing = [];
+  let head = path;
+  for (;;) {
+    try {
+      return join(realpathSync(head), ...missing);
+    } catch (error) {
+      const parent = dirname(head);
+      if (!isMissing(error) || parent === head) throw error;
+      missing.unshift(basename(head));
+      head = parent;
+    }
+  }
+}
+
+export function resolveSmokeRunPaths(foundryDataDir, worldId, runDirectory, paths) {
+  if (typeof worldId !== "string" || !/^[^/\\]+$/.test(worldId) || worldId === "." || worldId === "..") {
+    throw new Error(`refused: world id ${JSON.stringify(worldId)} is not a single path segment`);
+  }
+  const worldRoot = resolve(foundryDataDir, "worlds", worldId);
+  if (!existsSync(worldRoot) || !statSync(worldRoot).isDirectory()) {
+    throw new Error(`refused: ${worldRoot} is not a world directory in the given Foundry Data directory`);
+  }
+  const smokeRoot = resolve(worldRoot, "fvtt-world-cli", "smoke");
+  const runPath = relativePathToDiskPath(foundryDataDir, runDirectory);
+  if (dirname(runPath) !== smokeRoot || !SMOKE_RUN_DIRECTORY.test(basename(runPath))) {
+    throw new Error(`refused: ${runDirectory} is not a run directory directly under ${smokeRoot}`);
+  }
+  const realSmokeRoot = realpathOfExisting(smokeRoot);
+  const realRun = realpathOfExisting(runPath);
+  if (relative(realSmokeRoot, realRun) !== basename(runPath)) {
+    throw new Error(`refused: ${runPath} resolves to ${realRun}, outside ${realSmokeRoot}`);
+  }
+  return paths.map((path) => {
+    const diskPath = relativePathToDiskPath(foundryDataDir, path);
+    if (diskPath !== runPath && !isInside(runPath, diskPath)) {
+      throw new Error(`refused: ${path} is outside the run directory ${runDirectory}`);
+    }
+    if (lstatOrNull(diskPath)?.isSymbolicLink()) {
+      throw new Error(`refused: ${diskPath} is a symbolic link`);
+    }
+    const realPath = realpathOfExisting(diskPath);
+    if (realPath !== realRun && !isInside(realRun, realPath)) {
+      throw new Error(`refused: ${diskPath} resolves to ${realPath}, outside ${realRun}`);
+    }
+    return diskPath;
+  });
+}
+
+export function removeSmokeRunFiles(foundryDataDir, worldId, runDirectory, artifacts) {
+  /** @type {{ ok: boolean, reason: string | null, removed: string[], absent: string[], remaining: string[] }} */
+  const outcome = { ok: false, reason: null, removed: [], absent: [], remaining: [] };
+  let diskPaths;
+  try {
+    diskPaths = resolveSmokeRunPaths(
+      foundryDataDir,
+      worldId,
+      runDirectory,
+      artifacts.map((artifact) => artifact.path)
+    );
+  } catch (error) {
+    outcome.reason = error instanceof Error ? error.message : String(error);
+    outcome.remaining = artifacts.map((artifact) => artifact.path);
+    return outcome;
+  }
+  const entries = artifacts
+    .map((artifact, index) => ({ ...artifact, diskPath: diskPaths[index] }))
+    .sort((left, right) => right.diskPath.length - left.diskPath.length);
+  try {
+    for (const entry of entries) {
+      const stat = lstatOrNull(entry.diskPath);
+      if (!stat) {
+        if (entry.confirmed) {
+          throw new Error(
+            `${entry.diskPath} was created by the run but is not on disk; --foundry-data-dir may name another Foundry instance`
+          );
+        }
+        outcome.absent.push(entry.path);
+        continue;
+      }
+      if (stat.isDirectory()) rmdirSync(entry.diskPath);
+      else unlinkSync(entry.diskPath);
+      outcome.removed.push(entry.path);
+    }
+    outcome.ok = true;
+  } catch (error) {
+    outcome.reason = error instanceof Error ? error.message : String(error);
+  }
+  outcome.remaining = entries.filter((entry) => lstatOrNull(entry.diskPath)).map((entry) => entry.path);
+  if (outcome.remaining.length > 0 && outcome.ok) {
+    outcome.ok = false;
+    outcome.reason = "files are still on disk after removal";
+  }
+  return outcome;
 }
 
 export function sourceRevision(cwd) {

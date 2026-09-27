@@ -24,6 +24,7 @@ import {
   launchGmClient,
   moduleSettingReadScript,
   moduleSettingWriteScript,
+  relativePathToDiskPath,
   sourceRevision,
   stopGmClient
 } from "./smoke-helpers.mjs";
@@ -264,10 +265,6 @@ function printHelp() {
 
 function sha256(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
-}
-
-function relativePathToDiskPath(foundryDataDir, relativePath) {
-  return resolve(foundryDataDir, ...relativePath.split("/"));
 }
 
 function commandLabel(args) {

@@ -28,6 +28,7 @@ import {
   moduleSettingWriteScript,
   overlayPolicy,
   policyBehavior,
+  removeSmokeRunFiles,
   sourceRevision,
   stopGmClient
 } from "./smoke-helpers.mjs";
@@ -84,12 +85,14 @@ function parseArgs(argv) {
     actorId: process.env.FVTT_WORLD_CLI_TEST_ACTOR_ID || null,
     gmControlUrl: process.env.FVTT_WORLD_CLI_TEST_GM_CONTROL || null,
     gmClientCommand: process.env.FVTT_WORLD_CLI_TEST_GM_CLIENT_CMD || null,
+    foundryDataDir: process.env.FVTT_WORLD_CLI_TEST_FOUNDRY_DATA_DIR || null,
     maxMinutes: Number(process.env.FVTT_WORLD_CLI_TEST_MAX_MINUTES) || WATCHDOG_DEFAULT_MINUTES
   };
   const valued = {
     "--actor-id": "actorId",
     "--gm-control": "gmControlUrl",
-    "--gm-client-cmd": "gmClientCommand"
+    "--gm-client-cmd": "gmClientCommand",
+    "--foundry-data-dir": "foundryDataDir"
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -100,15 +103,17 @@ function parseArgs(argv) {
       process.stdout.write(
         [
           "Usage: npm run smoke:mcp -- --actor-id <id> (--gm-client-cmd <shell command> | --gm-control <url>)",
-          "                          [--max-minutes <n>] [--json]",
+          "                          [--foundry-data-dir <path>] [--max-minutes <n>] [--json]",
           "",
           "Drives the MCP server (`mcp serve` from source) with the SDK client over stdio against the",
           "live test world, using the isolated config under .local/testing/xdg-config. The GM control",
           "endpoint sets the behaviour of the commands the run calls on top of the stored command",
           "policy, answers the approval window for the run's own requests, and restores the stored",
           "policy afterwards; --gm-client-cmd starts a GM client that owns one.",
-          "The run deletes everything it creates except Foundry files, which the supported Foundry",
-          "versions cannot delete; the summary lists their exact paths under leftovers.",
+          "The run deletes everything it creates. The supported Foundry versions cannot delete files,",
+          "so --foundry-data-dir (or FVTT_WORLD_CLI_TEST_FOUNDRY_DATA_DIR) names the instance's Data",
+          "directory and the run removes its own worlds/<world>/fvtt-world-cli/smoke/mcp-<stamp>",
+          "directory there, failing if it cannot; without it the summary lists those paths under leftovers.",
           `--max-minutes aborts a longer run (default ${WATCHDOG_DEFAULT_MINUTES}); cleanup still executes.`,
           ""
         ].join("\n")
@@ -297,6 +302,7 @@ async function main(options) {
       ...sourceRevision(repoRoot),
       actorId: options.actorId,
       cliConfigHome: configHome,
+      foundryDataDir: options.foundryDataDir,
       declaredTools: DECLARED_TOOLS
     },
     steps: [],
@@ -317,7 +323,7 @@ async function main(options) {
   };
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const localDirectory = mkdtempSync(join(tmpdir(), "fvtt-world-cli mcp smoke Ünïcode "));
-  const created = { journals: [], files: [] };
+  const created = { journals: [], files: [], run: null };
   const sessions = [];
   let session = null;
   let policy = null;
@@ -650,14 +656,16 @@ async function main(options) {
     );
 
     const smokeDirectory = `worlds/${worldId}/fvtt-world-cli/smoke/mcp-${stamp}`;
+    created.run = { worldId, directory: smokeDirectory };
     for (const path of [
       `worlds/${worldId}/fvtt-world-cli`,
       `worlds/${worldId}/fvtt-world-cli/smoke`,
       smokeDirectory
     ]) {
-      if (path === smokeDirectory) created.files.push({ kind: "managed directory", path });
+      const artifact = { kind: "managed directory", path, confirmed: false };
+      if (path === smokeDirectory) created.files.push(artifact);
       const made = await call(session, "command_write", { name: "file.mkdir", params: { path } });
-      step(
+      artifact.confirmed = step(
         summary,
         `file.mkdir(${path.split("/").slice(2).join("/")})`,
         dataOf(made)?.directory?.path === path,
@@ -667,12 +675,14 @@ async function main(options) {
       );
     }
     const remotePath = `${smokeDirectory}/roundtrip.txt`;
-    created.files.push({ kind: "managed file", path: remotePath });
+    const uploadedFile = { kind: "managed file", path: remotePath, confirmed: false };
+    created.files.push(uploadedFile);
     const upload = await call(session, "file_upload", {
       sourcePath: sourceEntry?.path ?? join(localDirectory, sourceName),
       path: remotePath
     });
     const uploaded = !upload.isError && upload.content?.operation?.status === "succeeded";
+    uploadedFile.confirmed = uploaded;
     step(summary, "file_upload(from the listed path)", uploaded, {
       operation: upload.content?.operation ?? null,
       error: dataOf(upload)?.error ?? upload.thrown ?? null
@@ -760,13 +770,18 @@ async function main(options) {
       step(summary, "journal.delete(cleanup)", !removed.isError, { journalId, code: errorCodeOf(removed) });
       if (removed.isError) summary.leftovers.push({ kind: "journal", id: journalId });
     }
+    const unsupported = [];
     for (const artifact of created.files) {
       if (artifact.kind === "managed directory") {
-        summary.leftovers.push({ ...artifact, status: "skipped: unsupported" });
+        unsupported.push(artifact);
         continue;
       }
       if (!cleanup) {
-        summary.leftovers.push({ ...artifact, status: "not attempted: no MCP session" });
+        summary.leftovers.push({
+          kind: artifact.kind,
+          path: artifact.path,
+          status: "not attempted: no MCP session"
+        });
         continue;
       }
       const removed = await call(cleanup, "command_write", {
@@ -775,19 +790,40 @@ async function main(options) {
       });
       const code = errorCodeOf(removed);
       if (removed.isError && code === ERROR_CODES.UNSUPPORTED_OPERATION) {
-        summary.leftovers.push({ ...artifact, status: "skipped: unsupported" });
+        unsupported.push(artifact);
         continue;
       }
       step(summary, "file.delete(cleanup)", !removed.isError, { path: artifact.path, code });
       if (removed.isError)
-        summary.leftovers.push({ ...artifact, status: `failed: ${code ?? removed.thrown}` });
+        summary.leftovers.push({
+          kind: artifact.kind,
+          path: artifact.path,
+          status: `failed: ${code ?? removed.thrown}`
+        });
     }
-    const unsupported = summary.leftovers.filter((entry) => entry.status === "skipped: unsupported");
-    if (unsupported.length > 0) {
+    if (unsupported.length > 0 && options.foundryDataDir) {
+      const removal = removeSmokeRunFiles(
+        options.foundryDataDir,
+        created.run.worldId,
+        created.run.directory,
+        unsupported
+      );
+      step(summary, "Foundry files removed from disk (file.delete is unsupported)", removal.ok, {
+        foundryDataDir: options.foundryDataDir,
+        ...removal
+      });
+      for (const path of removal.remaining) {
+        const artifact = unsupported.find((entry) => entry.path === path);
+        summary.leftovers.push({ kind: artifact.kind, path, status: `failed: ${removal.reason}` });
+      }
+    } else if (unsupported.length > 0) {
+      for (const artifact of unsupported) {
+        summary.leftovers.push({ kind: artifact.kind, path: artifact.path, status: "skipped: unsupported" });
+      }
       skip(
         summary,
         "Foundry file cleanup",
-        `skipped: unsupported; this Foundry version cannot delete managed files or directories, so these stay: ${unsupported.map((entry) => entry.path).join(", ")}`
+        `skipped: unsupported; this Foundry version cannot delete managed files or directories and no --foundry-data-dir was given, so these stay: ${unsupported.map((entry) => entry.path).join(", ")}`
       );
     }
     if (policy) {
