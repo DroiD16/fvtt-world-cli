@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -11,10 +10,24 @@ import {
   COMMAND_NAMES,
   DISCOVERABLE_COMMAND_NAMES,
   ERROR_CODES,
-  MODULE_ID,
   defaultProfile,
   getCommandDefinition
 } from "../packages/protocol/src/index.js";
+
+import {
+  APPROVAL_WINDOW_SCRIPT,
+  POLICY_SETTING_KEY,
+  POLICY_STORAGE_VERSION,
+  approvalClickScript,
+  delayMs,
+  evaluateInGmPage,
+  gmClientOutput,
+  installGmClientSignalTeardown,
+  launchGmClient,
+  moduleSettingReadScript,
+  moduleSettingWriteScript,
+  stopGmClient
+} from "./smoke-helpers.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const cliPath = resolve(repoRoot, "packages/cli/bin/fvtt-world-cli.js");
@@ -31,15 +44,11 @@ const DECLARED_TOOLS = JSON.parse(
 const FILE_TOOLS = ["local_file_list", "file_upload", "file_download"];
 
 const CALL_TIMEOUT_MS = 90_000;
-const GM_CONTROL_TIMEOUT_MS = 30_000;
-const GM_CLIENT_READY_WAIT_MS = 240_000;
-const GM_CLIENT_STOP_WAIT_MS = 10_000;
 const DAEMON_WAIT_MS = 30_000;
 const BRIDGE_WAIT_MS = 180_000;
 const APPROVAL_WINDOW_WAIT_MS = 30_000;
 const POLL_INTERVAL_MS = 500;
 const WATCHDOG_DEFAULT_MINUTES = 30;
-const POLICY_SETTING_KEY = "commandPolicy";
 const APPROVE_COMMANDS = ["journal.update", "file.read"];
 const DENY_COMMAND = "chat.flush";
 
@@ -47,7 +56,6 @@ class WatchdogError extends Error {}
 
 const startedAt = Date.now();
 const watchdog = { deadlineMs: Infinity, cleanupPhase: false };
-let gmClient = null;
 
 function parseArgs(argv) {
   const options = {
@@ -91,10 +99,6 @@ function assertWatchdog() {
   if (!watchdog.cleanupPhase && Date.now() - startedAt > watchdog.deadlineMs) {
     throw new WatchdogError(`The run exceeded its --max-minutes budget; cleanup still executes.`);
   }
-}
-
-function delayMs(ms) {
-  return new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
 }
 
 function step(summary, name, passed, details = {}) {
@@ -159,45 +163,12 @@ async function readFullResult(session, result) {
   return { value: JSON.parse(text), pages, resultId: delivery.resultId, byteLength: delivery.byteLength };
 }
 
-async function evaluateInGmPage(gmControlUrl, script) {
-  const response = await fetch(gmControlUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json", connection: "close" },
-    body: JSON.stringify({ script }),
-    signal: AbortSignal.timeout(GM_CONTROL_TIMEOUT_MS)
-  });
-  if (!response.ok) throw new Error(`GM control endpoint answered HTTP ${response.status}`);
-  const body = await response.json();
-  if (body?.ok !== true)
-    throw new Error(`GM control evaluation failed: ${body?.error || "no reason reported"}`);
-  return body.value ?? null;
-}
-
-const APPROVAL_WINDOW_SCRIPT = `
-const root = document.querySelector(".fvtt-world-cli-approval-window");
-const button = root ? root.querySelector('button[data-action="allow"]') : null;
-if (!button) return null;
-const name = root.querySelector(".fvtt-world-cli-approval-command-name");
-return { approvalId: button.dataset.approvalId || null, command: name ? name.textContent.trim() : null, executing: button.disabled === true };
-`;
-
-function allowClickScript(approvalId) {
-  return `
-const root = document.querySelector(".fvtt-world-cli-approval-window");
-const buttons = root ? Array.from(root.querySelectorAll('button[data-action="allow"]')) : [];
-const button = buttons.find((entry) => entry.dataset.approvalId === ${JSON.stringify(approvalId)});
-if (!button || button.disabled) return false;
-button.click();
-return true;
-`;
-}
-
 async function allowPendingApproval(gmControlUrl, command) {
   const deadline = Date.now() + APPROVAL_WINDOW_WAIT_MS;
   while (Date.now() < deadline) {
     const view = await evaluateInGmPage(gmControlUrl, APPROVAL_WINDOW_SCRIPT);
     if (view?.command === command && !view.executing && view.approvalId) {
-      const clicked = await evaluateInGmPage(gmControlUrl, allowClickScript(view.approvalId));
+      const clicked = await evaluateInGmPage(gmControlUrl, approvalClickScript("allow", view.approvalId));
       return { clicked: clicked === true, windowApprovalId: view.approvalId };
     }
     await delayMs(POLL_INTERVAL_MS);
@@ -214,83 +185,11 @@ function scratchPolicy() {
   );
   for (const command of APPROVE_COMMANDS) overrides[command] = "approve";
   overrides[DENY_COMMAND] = "deny";
-  return { version: 1, overrides };
+  return { version: POLICY_STORAGE_VERSION, overrides };
 }
 
 function expectedBehavior(policy, command) {
   return policy.overrides[command] ?? defaultProfile(command);
-}
-
-function installGmClientTeardown() {
-  const kill = () => {
-    if (!gmClient) return;
-    try {
-      process.kill(-gmClient.child.pid, "SIGKILL");
-    } catch {
-      gmClient = null;
-    }
-  };
-  process.on("exit", kill);
-  for (const signal of ["SIGINT", "SIGTERM"]) {
-    process.once(signal, () => {
-      kill();
-      process.kill(process.pid, signal);
-    });
-  }
-}
-
-async function launchGmClient(commandLine) {
-  installGmClientTeardown();
-  const child = spawn("bash", ["-c", commandLine], {
-    cwd: repoRoot,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"]
-  });
-  const exited = new Promise((resolveExit) => child.on("exit", resolveExit));
-  const state = { child, exited, output: "" };
-  gmClient = state;
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  return new Promise((resolveUrl, rejectUrl) => {
-    const timer = setTimeout(
-      () =>
-        rejectUrl(
-          new Error(`the GM client announced no control channel; output:\n${state.output.slice(-2000)}`)
-        ),
-      GM_CLIENT_READY_WAIT_MS
-    );
-    const inspect = (chunk) => {
-      state.output += chunk;
-      const match = state.output.match(/control channel: (\S+)/);
-      if (match) {
-        clearTimeout(timer);
-        resolveUrl(match[1]);
-      }
-    };
-    child.stdout.on("data", inspect);
-    child.stderr.on("data", inspect);
-    child.on("exit", (code) => {
-      clearTimeout(timer);
-      rejectUrl(new Error(`the GM client exited with code ${code}; output:\n${state.output.slice(-2000)}`));
-    });
-  });
-}
-
-async function stopGmClient() {
-  if (!gmClient) return;
-  const { child, exited } = gmClient;
-  gmClient = null;
-  try {
-    process.kill(-child.pid, "SIGTERM");
-  } catch {
-    return;
-  }
-  await Promise.race([exited, delayMs(GM_CLIENT_STOP_WAIT_MS)]);
-  try {
-    process.kill(-child.pid, "SIGKILL");
-  } catch {
-    return;
-  }
 }
 
 async function pollStatus(session, accept, waitMs) {
@@ -405,7 +304,8 @@ async function main(options) {
 
     if (options.gmClientCommand) {
       try {
-        const controlUrl = await launchGmClient(options.gmClientCommand);
+        installGmClientSignalTeardown();
+        const { controlUrl } = await launchGmClient(options.gmClientCommand, repoRoot);
         options.gmControlUrl ||= controlUrl;
         summary.notes.push(
           `This run started its own GM client and stops its process group at the end (${controlUrl}).`
@@ -436,7 +336,7 @@ async function main(options) {
     if (
       !step(summary, "bridge_status(world connected)", bridge.ready, {
         status: bridge.status,
-        gmClientOutput: gmClient?.output.slice(-2000) ?? null
+        gmClientOutput: gmClientOutput()
       })
     ) {
       return summary;
@@ -451,14 +351,11 @@ async function main(options) {
 
     const storedPolicy = await evaluateInGmPage(
       options.gmControlUrl,
-      `return globalThis.game.settings.get(${JSON.stringify(MODULE_ID)}, ${JSON.stringify(POLICY_SETTING_KEY)}) ?? null;`
+      moduleSettingReadScript(POLICY_SETTING_KEY)
     );
     const scratch = scratchPolicy();
     const writePolicy = (value) =>
-      evaluateInGmPage(
-        options.gmControlUrl,
-        `await globalThis.game.settings.set(${JSON.stringify(MODULE_ID)}, ${JSON.stringify(POLICY_SETTING_KEY)}, ${JSON.stringify(value)}); return true;`
-      );
+      evaluateInGmPage(options.gmControlUrl, moduleSettingWriteScript(POLICY_SETTING_KEY, value));
     await writePolicy(scratch);
     policy = { restore: () => writePolicy(storedPolicy) };
     step(summary, "policy.scratch", true, { approve: APPROVE_COMMANDS, deny: [DENY_COMMAND] });

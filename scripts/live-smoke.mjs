@@ -13,6 +13,20 @@ import {
   defaultProfile
 } from "../packages/protocol/src/index.js";
 
+import {
+  APPROVAL_WINDOW_SCRIPT,
+  POLICY_SETTING_KEY,
+  POLICY_STORAGE_VERSION,
+  approvalClickScript,
+  delayMs,
+  evaluateInGmPage,
+  installGmClientSignalTeardown,
+  launchGmClient,
+  moduleSettingReadScript,
+  moduleSettingWriteScript,
+  stopGmClient
+} from "./smoke-helpers.mjs";
+
 const DEFAULT_BASE_URL = "http://127.0.0.1:30000";
 const EXPECTED_COMMANDS = [...DISCOVERABLE_COMMAND_NAMES].sort();
 
@@ -575,11 +589,7 @@ function expectErr(summary, name, run, code, extra = {}) {
   markAndPush(summary, name, isExpectedError(run, code), { ...summarizeCommand(run), ...extra });
 }
 
-const POLICY_SETTING_KEY = "commandPolicy";
-
 const APPROVAL_TIMEOUT_SETTING_KEY = "approvalTimeoutMinutes";
-
-const POLICY_STORAGE_VERSION = 1;
 
 const POLICY_SEGMENT_BRANCHES = Object.freeze([
   { step: "policy.deny(read)", branch: "deny refuses a read" },
@@ -651,10 +661,7 @@ const RELOAD_RECONNECT_WAIT_MS = 120_000;
 const RELOAD_POLL_INTERVAL_MS = 2_000;
 
 const SMOKE_COMMAND_TIMEOUT_MS = 90_000;
-const GM_CONTROL_TIMEOUT_MS = 30_000;
 const WATCHDOG_DEFAULT_MINUTES = 60;
-const GM_CLIENT_READY_WAIT_MS = 240_000;
-const GM_CLIENT_STOP_WAIT_MS = 10_000;
 
 const POLICY_SEGMENT_ENABLE_HINT =
   "pass --gm-control <url>, or set FVTT_WORLD_CLI_TEST_GM_CONTROL, and run the smoke again";
@@ -684,38 +691,6 @@ const POLICY_TIMEOUT_BRANCH_MINUTES = 1;
 
 const POLICY_TIMEOUT_BRANCH_WAIT_MS = 180_000;
 
-const APPROVAL_WINDOW_SCRIPT = `
-const root = document.querySelector(".fvtt-world-cli-approval-window");
-const button = root ? root.querySelector('button[data-action="allow"]') : null;
-if (!button) return null;
-const name = root.querySelector(".fvtt-world-cli-approval-command-name");
-return {
-  approvalId: button.dataset.approvalId || null,
-  command: name ? name.textContent.trim() : null,
-  executing: button.disabled === true
-};
-`;
-
-function approvalClickScript(action, approvalId) {
-  return `
-const root = document.querySelector(".fvtt-world-cli-approval-window");
-const buttons = root ? Array.from(root.querySelectorAll('button[data-action="${action}"]')) : [];
-const button = buttons.find((entry) => entry.dataset.approvalId === ${JSON.stringify(approvalId)});
-if (!button || button.disabled) return false;
-button.click();
-return true;
-`;
-}
-
-function moduleSettingReadScript(key) {
-  return `return globalThis.game.settings.get(${JSON.stringify(MODULE_ID)}, ${JSON.stringify(key)}) ?? null;`;
-}
-
-function moduleSettingWriteScript(key, value) {
-  return `await globalThis.game.settings.set(${JSON.stringify(MODULE_ID)}, ${JSON.stringify(key)}, ${JSON.stringify(value)});
-return true;`;
-}
-
 function allowEverythingOverrides() {
   return Object.fromEntries(
     COMMAND_NAMES.filter((command) => defaultProfile(command) !== "allow").map((command) => [
@@ -727,40 +702,6 @@ function allowEverythingOverrides() {
 
 function scratchPolicy(overrides) {
   return { version: POLICY_STORAGE_VERSION, overrides: { ...allowEverythingOverrides(), ...overrides } };
-}
-
-function delayMs(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function evaluateInGmPage(gmControlUrl, script) {
-  let response;
-  try {
-    response = await fetch(gmControlUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json", connection: "close" },
-      body: JSON.stringify({ script }),
-      signal: AbortSignal.timeout(GM_CONTROL_TIMEOUT_MS)
-    });
-  } catch (error) {
-    if (error?.name === "TimeoutError" || error?.name === "AbortError") {
-      throw new Error(
-        `GM control endpoint did not answer within ${GM_CONTROL_TIMEOUT_MS}ms; the GM page may be busy, reloading, or gone`
-      );
-    }
-    throw error;
-  }
-
-  if (!response.ok) {
-    throw new Error(`GM control endpoint answered HTTP ${response.status}`);
-  }
-
-  const body = await response.json();
-  if (body?.ok !== true) {
-    throw new Error(`GM control evaluation failed: ${body?.error || "no reason reported"}`);
-  }
-
-  return body.value ?? null;
 }
 
 const liveFoundryctlChildren = new Set();
@@ -880,96 +821,6 @@ async function settleFoundryctl(call, waitMs) {
   } finally {
     clearTimeout(timer);
   }
-}
-
-let gmClient = null;
-
-function killGmClientGroup(signal) {
-  if (!gmClient) {
-    return;
-  }
-  try {
-    process.kill(-gmClient.child.pid, signal);
-  } catch {
-    return;
-  }
-}
-
-function installGmClientTeardownHooks() {
-  process.on("exit", () => killGmClientGroup("SIGKILL"));
-  for (const signal of ["SIGINT", "SIGTERM"]) {
-    process.once(signal, () => {
-      killGmClientGroup("SIGKILL");
-      process.kill(process.pid, signal);
-    });
-  }
-}
-
-async function launchGmClient(commandLine) {
-  installGmClientTeardownHooks();
-  const child = spawn("bash", ["-c", commandLine], {
-    cwd: repoRoot,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"]
-  });
-  const exited = new Promise((resolve) => child.on("exit", resolve));
-  gmClient = { child, exited };
-
-  let output = "";
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  const controlUrl = await new Promise((resolveUrl, rejectUrl) => {
-    const timer = setTimeout(
-      () =>
-        rejectUrl(
-          new Error(
-            `the GM client announced no "control channel: <url>" line within ${GM_CLIENT_READY_WAIT_MS}ms; its output so far:\n${output.slice(-2000)}`
-          )
-        ),
-      GM_CLIENT_READY_WAIT_MS
-    );
-    const inspect = (chunk) => {
-      output += chunk;
-      const match = output.match(/control channel: (\S+)/);
-      if (match) {
-        clearTimeout(timer);
-        resolveUrl(match[1]);
-      }
-    };
-    child.stdout.on("data", inspect);
-    child.stderr.on("data", inspect);
-    child.on("exit", (code) => {
-      clearTimeout(timer);
-      rejectUrl(
-        new Error(
-          `the GM client exited with code ${code} before announcing a control channel; its output:\n${output.slice(-2000)}`
-        )
-      );
-    });
-  });
-
-  return { controlUrl };
-}
-
-async function stopGmClient() {
-  if (!gmClient) {
-    return;
-  }
-  const { child, exited } = gmClient;
-  try {
-    process.kill(-child.pid, "SIGTERM");
-  } catch {
-    gmClient = null;
-    return;
-  }
-  await Promise.race([exited, delayMs(GM_CLIENT_STOP_WAIT_MS)]);
-  try {
-    process.kill(-child.pid, "SIGKILL");
-  } catch {
-    gmClient = null;
-    return;
-  }
-  gmClient = null;
 }
 
 async function runFoundryctlAutoApproving(args, command, gmControlUrl) {
@@ -13337,7 +13188,8 @@ async function main() {
 
   if (options.gmClientCommand) {
     try {
-      const { controlUrl } = await launchGmClient(options.gmClientCommand);
+      installGmClientSignalTeardown();
+      const { controlUrl } = await launchGmClient(options.gmClientCommand, repoRoot);
       options.gmControlUrl = options.gmControlUrl || controlUrl;
       summary.notes.push(
         `This run started its own GM client (--gm-client-cmd) and stops it — with its whole process group — when the run ends; its control endpoint is ${controlUrl}.`
