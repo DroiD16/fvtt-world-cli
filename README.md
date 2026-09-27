@@ -57,10 +57,11 @@ Everything else happens in the agent app, and each kind of app has one recommend
 None of these apps has been verified with this release yet. [Compatibility](docs/compatibility.md#agent-apps)
 tracks what has been checked on which operating system.
 
-With the Claude Desktop extension or `mcp serve`, the app starts a local helper, the daemon, when
-it first connects to the server. Opening the agent app before the Foundry world lets the world
-connect on its own. When the world was already open, the agent reports that the bridge is not
-connected and asks for *Connect* in the *World CLI* group of Foundry's scene controls. The first
+With the Claude Desktop extension or `mcp serve`, the server starts a local helper, the daemon,
+when the app starts the server. When each app starts its server has not been checked yet. A
+Foundry world that opens while the daemon runs connects on its own. When the world was already
+open, the agent reports that the bridge is not connected and asks for *Connect* in the *World CLI*
+group of Foundry's scene controls. The first
 connection from a browser also needs pairing approval: choosing *Pair* in the module's
 Authorization window opens an approval page from the local helper in the default browser, and the
 request is approved there once its code matches the one Foundry shows.

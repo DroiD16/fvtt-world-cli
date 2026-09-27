@@ -42,22 +42,26 @@ been recorded yet.
 
 The extension has one setting, *File folders*. The folders chosen there are the only local places
 the agent can list, upload from, and download into. With no folders, the local file tools do not
-appear. The server reads the folders when it starts, so a change applies once Claude Desktop
-restarts the extension.
+appear. The server reads the folders when it starts, so a changed setting takes effect the next
+time the extension's server starts. Whether Claude Desktop restarts the server by itself after a
+settings change has not been checked yet.
 
-The extension starts the daemon the first time Claude Desktop connects to it. When the Foundry
-world opens after that, the bridge connects by itself. When the world was open first, the bridge
-has already given up on the missing daemon; the agent then reports that the bridge is not
+The extension's server starts the daemon when Claude Desktop starts the server. Whether that
+happens when Claude Desktop opens or at the first tool call has not been checked yet. A Foundry
+world that opens while the daemon runs connects by itself. When the world was open first, the
+bridge has already given up on the missing daemon; the agent then reports that the bridge is not
 connected and asks for *Connect* in the *World CLI* group of the scene controls or in the
 Authorization window. The first connection from a browser needs [pairing](#pair-the-foundry-gm-client).
 
-Installing a newer `fvtt-world-cli.mcpb` the same way updates the extension. A new version first
-asks an idle daemon of the old release to stop and then starts its own. A daemon still serving
-another client stays up, and the agent reports the version mismatch; the extension does not retry
-on its own, so it connects after that other client has closed and Claude Desktop restarts the
-extension. An open world reconnects with *Connect* after the replacement. Removing the extension leaves the
-configuration and pairings in place, so a later installation or the CLI works without pairing
-again. [Removing the local state](#removing-the-local-state) covers the cleanup commands.
+Installing a newer `fvtt-world-cli.mcpb` the same way is expected to update the extension; this
+has not been checked in Claude Desktop yet. A new version first asks an idle daemon of the old
+release to stop and then starts its own. A daemon still serving another client stays up, and the
+agent reports the version mismatch. The extension does not retry on its own, so it connects only
+after that other client has closed and the extension's server starts again. An open world
+reconnects with *Connect* after the replacement. The configuration and pairings live outside the
+extension's files. Removing the extension should therefore leave them in place, so that a later
+installation or the CLI works without pairing again; Claude Desktop's removal has not been
+checked yet. [Removing the local state](#removing-the-local-state) covers the cleanup commands.
 
 ## Codex app and other stdio apps
 
@@ -75,7 +79,7 @@ With `@latest`, npx asks npm for the newest published release each time the app 
 connection. How quickly a cached older copy gives way to a new release has not been checked yet.
 The first connection downloads the package, which can take longer than later ones.
 
-The server starts or reuses the local daemon. When the world opens after the app connected, the
+The server starts or reuses the local daemon. When the world opens while the daemon runs, the
 bridge connects by itself; when the world was open first, the agent asks for *Connect* in the
 *World CLI* scene controls or in Authorization once the daemon runs. The first connection from a
 browser needs [pairing](#pair-the-foundry-gm-client).
@@ -95,7 +99,7 @@ Claude Code, Codex CLI, and other agents with a shell use the CLI directly. The 
 npm install -g fvtt-world-cli
 ```
 
-Start the daemon:
+The daemon starts with:
 
 ```bash
 fvtt-world-cli bridge serve
@@ -185,8 +189,9 @@ different releases refuse to connect, even when their command lists look the sam
   [Claude Desktop](#claude-desktop).
 - `mcp serve` through npx: `@latest` resolves the new release when the app restarts the MCP
   connection. An MCP process that is already running keeps its old version until then.
-- CLI: stop the daemon with Ctrl+C in its terminal, run `npm install -g fvtt-world-cli@latest`,
-  and start `fvtt-world-cli bridge serve` again.
+- CLI: `npm install -g fvtt-world-cli@latest` installs the new release while the daemon is
+  stopped. Ctrl+C stops the daemon in its terminal, and `fvtt-world-cli bridge serve` then starts
+  the new version.
 
 After both sides match, *Connect* or a reload of the GM client brings the bridge back, and the
 *World CLI* icon turns green. Existing browser pairings remain valid.
