@@ -52,9 +52,10 @@ connected and asks for *Connect* in the *World CLI* group of the scene controls 
 Authorization window. The first connection from a browser needs [pairing](#pair-the-foundry-gm-client).
 
 Installing a newer `fvtt-world-cli.mcpb` the same way updates the extension. A new version first
-asks an idle daemon of the old release to stop and then starts its own; a daemon still serving
-another client stays up, and the agent explains the version mismatch until that client closes.
-An open world reconnects with *Connect* after the replacement. Removing the extension leaves the
+asks an idle daemon of the old release to stop and then starts its own. A daemon still serving
+another client stays up, and the agent reports the version mismatch; the extension does not retry
+on its own, so it connects after that other client has closed and Claude Desktop restarts the
+extension. An open world reconnects with *Connect* after the replacement. Removing the extension leaves the
 configuration and pairings in place, so a later installation or the CLI works without pairing
 again. [Removing the local state](#removing-the-local-state) covers the cleanup commands.
 
