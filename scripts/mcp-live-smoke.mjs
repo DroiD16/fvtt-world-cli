@@ -14,10 +14,11 @@ import {
 } from "../packages/protocol/src/index.js";
 
 import {
-  APPROVAL_WINDOW_SCRIPT,
+  APPROVAL_REQUEST_SCRIPT,
   POLICY_SETTING_KEY,
   POLICY_STORAGE_VERSION,
   approvalClickScript,
+  approvalRequestMatches,
   delayMs,
   evaluateInGmPage,
   gmClientOutput,
@@ -104,8 +105,8 @@ function parseArgs(argv) {
           "Drives the MCP server (`mcp serve` from source) with the SDK client over stdio against the",
           "live test world, using the isolated config under .local/testing/xdg-config. The GM control",
           "endpoint sets the behaviour of the commands the run calls on top of the stored command",
-          "policy, answers the approval window, and restores the stored policy afterwards;",
-          "--gm-client-cmd starts a GM client that owns one.",
+          "policy, answers the approval window for the run's own requests, and restores the stored",
+          "policy afterwards; --gm-client-cmd starts a GM client that owns one.",
           `--max-minutes aborts a longer run (default ${WATCHDOG_DEFAULT_MINUTES}); cleanup still executes.`,
           ""
         ].join("\n")
@@ -216,18 +217,20 @@ async function readFullResult(session, result) {
   return { value: JSON.parse(text), pages, resultId: delivery.resultId, byteLength: delivery.byteLength };
 }
 
-async function allowPendingApproval(gmControlUrl, command) {
+async function allowPendingApproval(gmControlUrl, expected) {
   const deadline = Date.now() + APPROVAL_WINDOW_WAIT_MS;
+  let observed = null;
   while (Date.now() < deadline) {
     assertWatchdog();
-    const view = await evaluateInGmPage(gmControlUrl, APPROVAL_WINDOW_SCRIPT);
-    if (view?.command === command && !view.executing && view.approvalId) {
+    const view = await evaluateInGmPage(gmControlUrl, APPROVAL_REQUEST_SCRIPT);
+    if (approvalRequestMatches(view, expected)) {
       const clicked = await evaluateInGmPage(gmControlUrl, approvalClickScript("allow", view.approvalId));
-      return { clicked: clicked === true, windowApprovalId: view.approvalId };
+      return { clicked: clicked === true, windowApprovalId: view.approvalId, windowParams: view.params };
     }
+    if (view) observed = view;
     await delayMs(POLL_INTERVAL_MS);
   }
-  return { clicked: false, windowApprovalId: null };
+  return { clicked: false, windowApprovalId: null, expected, observed };
 }
 
 function scratchPolicy(storedPolicy) {
@@ -256,7 +259,7 @@ async function pollStatus(session, accept, waitMs) {
   return { status, ready: false, delivery: null };
 }
 
-async function runApprovedWrite(summary, session, options, label, tool, args, command) {
+async function runApprovedWrite(summary, session, options, label, tool, args, request) {
   const pending = await call(session, tool, args);
   const pendingData = dataOf(pending);
   if (
@@ -268,8 +271,9 @@ async function runApprovedWrite(summary, session, options, label, tool, args, co
   ) {
     return null;
   }
-  const decision = await allowPendingApproval(options.gmControlUrl, command);
-  step(summary, `${label}(GM allows ${command} in Foundry)`, decision.clicked, decision);
+  const expected = request(pendingData.approvalId);
+  const decision = await allowPendingApproval(options.gmControlUrl, expected);
+  step(summary, `${label}(GM allows ${expected.command} in Foundry)`, decision.clicked, decision);
   const settled = await call(session, "approval_await", { approvalId: pendingData.approvalId });
   step(summary, `${label}(approval_await succeeded)`, settled.content?.operation?.status === "succeeded", {
     operation: settled.content?.operation ?? null,
@@ -574,7 +578,7 @@ async function main(options) {
       "command_write(journal.update approve policy)",
       "command_write",
       { name: "journal.update", params: { journalId: journalA, patch: { name: approvedName } } },
-      "journal.update"
+      (approvalId) => ({ command: "journal.update", approvalId })
     );
     if (approved) {
       step(
@@ -672,7 +676,7 @@ async function main(options) {
           "file_download(file.read approve policy)",
           "file_download",
           { path: remotePath, destinationPath: destination },
-          "file.read"
+          () => ({ command: "file.read", params: { path: remotePath } })
         )
       : null;
     if (download) {

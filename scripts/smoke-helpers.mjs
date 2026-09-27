@@ -28,6 +28,35 @@ return {
 };
 `;
 
+export const APPROVAL_REQUEST_SCRIPT = `
+const root = document.querySelector(".fvtt-world-cli-approval-window");
+const button = root ? root.querySelector('button[data-action="allow"]') : null;
+if (!button) return null;
+const name = root.querySelector(".fvtt-world-cli-approval-command-name");
+const params = root.querySelector(".fvtt-world-cli-approval-params .fvtt-world-cli-approval-json code");
+return {
+  approvalId: button.dataset.approvalId || null,
+  command: name ? name.textContent.trim() : null,
+  executing: button.disabled === true,
+  params: params ? params.textContent : null
+};
+`;
+
+export function approvalRequestMatches(view, expected) {
+  if (!view?.approvalId || view.executing || view.command !== expected.command) return false;
+  if (expected.approvalId !== undefined && view.approvalId !== expected.approvalId) return false;
+  if (expected.params === undefined) return true;
+  let params;
+  try {
+    params = JSON.parse(view.params);
+  } catch {
+    return false;
+  }
+  return Object.entries(expected.params).every(
+    ([key, value]) => JSON.stringify(params?.[key]) === JSON.stringify(value)
+  );
+}
+
 export function approvalClickScript(action, approvalId) {
   return `
 const root = document.querySelector(".fvtt-world-cli-approval-window");
