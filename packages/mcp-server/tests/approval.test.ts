@@ -181,6 +181,24 @@ describe("MCP approval continuation", () => {
     });
     expect(send).not.toHaveBeenCalled();
   });
+  it("reports an unsent cancel outside a daemon start as an unconfirmed cancellation", async () => {
+    const send = vi.fn();
+    const client = vi.fn(async () => {
+      throw new DaemonTransportError("DAEMON_UNAVAILABLE", "Bridge is not connected", {
+        delivery: "not_sent"
+      });
+    });
+    const manager = createApprovalManager({ ...harness(send), client } as unknown as McpConnection);
+    const result = await manager.cancel(approvalId, {
+      deadlineAt: Date.now() + 100,
+      signal: new AbortController().signal
+    });
+    expect(result.data).toMatchObject({
+      error: { code: "APPROVAL_UNKNOWN", details: { cancellation: "unconfirmed" } }
+    });
+    expect(client).toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
   it("does not cancel another client's reused approval on shutdown", async () => {
     vi.useFakeTimers();
     const send = vi.fn(async (_request: { command: string }) => pending(false));
