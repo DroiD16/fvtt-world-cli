@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -44,7 +45,6 @@ const DECLARED_TOOLS = JSON.parse(
 const FILE_TOOLS = ["local_file_list", "file_upload", "file_download"];
 
 const CALL_TIMEOUT_MS = 90_000;
-const DAEMON_WAIT_MS = 30_000;
 const BRIDGE_WAIT_MS = 180_000;
 const APPROVAL_WINDOW_WAIT_MS = 30_000;
 const POLL_INTERVAL_MS = 500;
@@ -145,6 +145,14 @@ function untilInterrupted(work) {
     interruption.signal.addEventListener("abort", stop, { once: true });
     work.then(resolveWork, rejectWork).finally(() => interruption.signal.removeEventListener("abort", stop));
   });
+}
+
+function gitOutput(args) {
+  try {
+    return execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trimEnd();
+  } catch {
+    return null;
+  }
 }
 
 function step(summary, name, passed, details = {}) {
@@ -289,7 +297,13 @@ async function main(options) {
   watchdog.deadlineMs = options.maxMinutes * 60_000;
   const summary = {
     ok: true,
-    environment: { actorId: options.actorId, cliConfigHome: configHome, declaredTools: DECLARED_TOOLS },
+    environment: {
+      gitRevision: gitOutput(["rev-parse", "HEAD"]),
+      gitStatus: gitOutput(["status", "--porcelain"])?.split("\n").filter(Boolean) ?? null,
+      actorId: options.actorId,
+      cliConfigHome: configHome,
+      declaredTools: DECLARED_TOOLS
+    },
     steps: [],
     skipped: [
       {
@@ -320,6 +334,7 @@ async function main(options) {
 
     const bare = await openMcp([]);
     const bareTools = (await bare.client.listTools()).tools.map((tool) => tool.name).sort();
+    const first = (await readFullResult(bare, await call(bare, "bridge_status"))).value;
     await bare.client.close();
     step(
       summary,
@@ -341,21 +356,18 @@ async function main(options) {
       }
     );
 
-    const daemon = await pollStatus(session, (status) => status.daemon?.available === true, DAEMON_WAIT_MS);
-    daemonManaged = daemon.status?.daemon?.managed === true;
+    daemonManaged = first?.daemon?.managed === true;
     summary.environment.daemon = {
       managed: daemonManaged,
-      protocolVersion: daemon.status?.daemon?.protocolVersion ?? null,
-      pid: daemon.status?.daemon?.pid ?? null
+      protocolVersion: first?.daemon?.protocolVersion ?? null,
+      pid: first?.daemon?.pid ?? null
     };
     if (
       !step(
         summary,
-        "bridge_status(daemon available and compatible)",
-        daemon.ready && daemon.status.daemon.compatible,
-        {
-          daemon: daemon.status?.daemon ?? null
-        }
+        "bridge_status(first call after connect: daemon available and compatible)",
+        first?.daemon?.available === true && first.daemon.compatible === true,
+        { daemon: first?.daemon ?? null, userGuidance: first?.userGuidance ?? null }
       )
     ) {
       return summary;
