@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 import {
-  COMMAND_NAMES,
+  DENIED_BY_DEFAULT_COMMANDS,
   DISCOVERABLE_COMMAND_NAMES,
   ERROR_CODES,
   defaultProfile,
@@ -22,7 +22,7 @@ import {
   delayMs,
   evaluateInGmPage,
   gmClientOutput,
-  installGmClientSignalTeardown,
+  killGmClientGroup,
   launchGmClient,
   moduleSettingReadScript,
   moduleSettingWriteScript,
@@ -51,11 +51,30 @@ const POLL_INTERVAL_MS = 500;
 const WATCHDOG_DEFAULT_MINUTES = 30;
 const APPROVE_COMMANDS = ["journal.update", "file.read"];
 const DENY_COMMAND = "chat.flush";
+const SMOKE_COMMANDS = [
+  "actor.get",
+  "actor.update",
+  "chat.flush",
+  "journal.create",
+  "journal.get",
+  "journal.update",
+  "journal.update-many",
+  "journal.delete",
+  "journal.delete-many",
+  "file.mkdir",
+  "file.upload",
+  "file.read",
+  "file.delete"
+];
+const TOOL_COMMANDS = { file_upload: "file.upload", file_download: "file.read" };
 
 class WatchdogError extends Error {}
+class InterruptError extends Error {}
 
 const startedAt = Date.now();
 const watchdog = { deadlineMs: Infinity, cleanupPhase: false };
+const interruption = new AbortController();
+const dispatched = new Set();
 
 function parseArgs(argv) {
   const options = {
@@ -96,9 +115,36 @@ function parseArgs(argv) {
 }
 
 function assertWatchdog() {
-  if (!watchdog.cleanupPhase && Date.now() - startedAt > watchdog.deadlineMs) {
+  if (watchdog.cleanupPhase) return;
+  if (interruption.signal.aborted) {
+    throw new InterruptError(`${interruption.signal.reason} received; cleanup still executes.`);
+  }
+  if (Date.now() - startedAt > watchdog.deadlineMs) {
     throw new WatchdogError(`The run exceeded its --max-minutes budget; cleanup still executes.`);
   }
+}
+
+function installInterruptCleanup() {
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.on(signal, () => {
+      if (!interruption.signal.aborted) {
+        interruption.abort(signal);
+        return;
+      }
+      killGmClientGroup("SIGKILL");
+      process.removeAllListeners(signal);
+      process.kill(process.pid, signal);
+    });
+  }
+}
+
+function untilInterrupted(work) {
+  return new Promise((resolveWork, rejectWork) => {
+    const stop = () => rejectWork(new InterruptError(`${interruption.signal.reason} received`));
+    if (interruption.signal.aborted) return stop();
+    interruption.signal.addEventListener("abort", stop, { once: true });
+    work.then(resolveWork, rejectWork).finally(() => interruption.signal.removeEventListener("abort", stop));
+  });
 }
 
 function step(summary, name, passed, details = {}) {
@@ -132,8 +178,13 @@ async function openMcp(allowedDirectories) {
 
 async function call(session, name, args = {}) {
   assertWatchdog();
+  const command = name === "command_read" || name === "command_write" ? args.name : TOOL_COMMANDS[name];
+  if (command) dispatched.add(command);
   try {
-    const result = await session.client.callTool({ name, arguments: args }, { timeout: CALL_TIMEOUT_MS });
+    const result = await session.client.callTool(
+      { name, arguments: args },
+      { timeout: CALL_TIMEOUT_MS, ...(watchdog.cleanupPhase ? {} : { signal: interruption.signal }) }
+    );
     return { isError: result.isError === true, content: result.structuredContent ?? null };
   } catch (error) {
     return { isError: true, content: null, thrown: error instanceof Error ? error.message : String(error) };
@@ -166,6 +217,7 @@ async function readFullResult(session, result) {
 async function allowPendingApproval(gmControlUrl, command) {
   const deadline = Date.now() + APPROVAL_WINDOW_WAIT_MS;
   while (Date.now() < deadline) {
+    assertWatchdog();
     const view = await evaluateInGmPage(gmControlUrl, APPROVAL_WINDOW_SCRIPT);
     if (view?.command === command && !view.executing && view.approvalId) {
       const clicked = await evaluateInGmPage(gmControlUrl, approvalClickScript("allow", view.approvalId));
@@ -177,8 +229,14 @@ async function allowPendingApproval(gmControlUrl, command) {
 }
 
 function scratchPolicy() {
+  const denied = SMOKE_COMMANDS.filter(
+    (command) => command !== DENY_COMMAND && DENIED_BY_DEFAULT_COMMANDS.includes(command)
+  );
+  if (denied.length > 0) {
+    throw new Error(`The MCP smoke must not allow deny-by-default commands: ${denied.join(", ")}`);
+  }
   const overrides = Object.fromEntries(
-    COMMAND_NAMES.filter((command) => defaultProfile(command) !== "allow").map((command) => [
+    SMOKE_COMMANDS.filter((command) => defaultProfile(command) !== "allow").map((command) => [
       command,
       "allow"
     ])
@@ -254,6 +312,7 @@ async function main(options) {
   let session = null;
   let policy = null;
   let daemonManaged = false;
+  installInterruptCleanup();
 
   try {
     if (!step(summary, "actor.fixture", Boolean(options.actorId), { actorId: options.actorId }))
@@ -304,13 +363,13 @@ async function main(options) {
 
     if (options.gmClientCommand) {
       try {
-        installGmClientSignalTeardown();
-        const { controlUrl } = await launchGmClient(options.gmClientCommand, repoRoot);
+        const { controlUrl } = await untilInterrupted(launchGmClient(options.gmClientCommand, repoRoot));
         options.gmControlUrl ||= controlUrl;
         summary.notes.push(
           `This run started its own GM client and stops its process group at the end (${controlUrl}).`
         );
       } catch (error) {
+        if (error instanceof InterruptError) throw error;
         step(summary, "gm-client.start", false, { reason: error.message });
         return summary;
       }
@@ -358,7 +417,7 @@ async function main(options) {
       evaluateInGmPage(options.gmControlUrl, moduleSettingWriteScript(POLICY_SETTING_KEY, value));
     await writePolicy(scratch);
     policy = { restore: () => writePolicy(storedPolicy) };
-    step(summary, "policy.scratch", true, { approve: APPROVE_COMMANDS, deny: [DENY_COMMAND] });
+    step(summary, "policy.scratch", true, { overrides: scratch.overrides });
 
     const listing = await call(session, "command_list");
     const full = await readFullResult(session, listing);
@@ -678,7 +737,13 @@ async function main(options) {
     );
     return summary;
   } catch (error) {
-    step(summary, error instanceof WatchdogError ? "run.watchdog" : "run.aborted", false, {
+    const outcome =
+      error instanceof WatchdogError
+        ? "watchdog"
+        : error instanceof InterruptError
+          ? "interrupted"
+          : "aborted";
+    step(summary, `run.${outcome}`, false, {
       reason: error instanceof Error ? error.message : String(error)
     });
     summary.notes.push(
@@ -687,8 +752,15 @@ async function main(options) {
     return summary;
   } finally {
     watchdog.cleanupPhase = true;
+    let cleanup = session;
+    if (session && interruption.signal.aborted && (created.journals.length > 0 || daemonManaged)) {
+      cleanup = await openMcp([]).catch(() => null);
+      summary.notes.push(
+        "The run was interrupted, so cleanup used a new MCP session: an interrupt from the terminal also stops the first server."
+      );
+    }
     for (const journalId of created.journals) {
-      const removed = await call(session, "command_write", { name: "journal.delete", params: { journalId } });
+      const removed = await call(cleanup, "command_write", { name: "journal.delete", params: { journalId } });
       step(summary, "journal.delete(cleanup)", !removed.isError, { journalId, code: errorCodeOf(removed) });
       if (removed.isError) summary.leftovers.push({ kind: "journal", id: journalId });
     }
@@ -702,13 +774,17 @@ async function main(options) {
           "The stored command policy was NOT restored; restore Module Settings → Command permissions by hand."
         );
       }
+      const unlisted = [...dispatched].filter((command) => !SMOKE_COMMANDS.includes(command));
+      step(summary, "policy.scratch(names every command the run dispatched)", unlisted.length === 0, {
+        unlisted
+      });
     }
-    if (session && daemonManaged) {
-      const stopped = dataOf(await call(session, "bridge_stop"));
+    if (cleanup && daemonManaged) {
+      const stopped = dataOf(await call(cleanup, "bridge_stop"));
       step(summary, "bridge_stop(managed daemon stopped)", stopped?.stopped === true, {
         stopped: stopped ?? null
       });
-    } else if (session) {
+    } else if (cleanup) {
       skip(
         summary,
         "bridge_stop",
@@ -716,10 +792,15 @@ async function main(options) {
       );
     }
     if (session) {
-      step(summary, "mcp.stdout(only JSON-RPC messages)", session.transportErrors.length === 0, {
-        transportErrors: session.transportErrors.slice(0, 5)
+      const transportErrors = [
+        ...session.transportErrors,
+        ...(cleanup && cleanup !== session ? cleanup.transportErrors : [])
+      ];
+      step(summary, "mcp.stdout(only JSON-RPC messages)", transportErrors.length === 0, {
+        transportErrors: transportErrors.slice(0, 5)
       });
       await session.client.close().catch(() => {});
+      if (cleanup && cleanup !== session) await cleanup.client.close().catch(() => {});
       summary.environment.serverStderr = session.stderr().trim().split("\n").filter(Boolean).slice(-10);
     }
     await stopGmClient();
