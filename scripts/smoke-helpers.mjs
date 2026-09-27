@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 
 import { MODULE_ID } from "../packages/protocol/src/index.js";
 
@@ -40,6 +40,20 @@ export function moduleSettingReadScript(key) {
 export function moduleSettingWriteScript(key, value) {
   return `await globalThis.game.settings.set(${JSON.stringify(MODULE_ID)}, ${JSON.stringify(key)}, ${JSON.stringify(value)});
 return true;`;
+}
+
+export function sourceRevision(cwd) {
+  const git = (args) => {
+    try {
+      return execFileSync("git", args, { cwd, encoding: "utf8" }).trimEnd();
+    } catch {
+      return null;
+    }
+  };
+  return {
+    gitRevision: git(["rev-parse", "HEAD"]),
+    gitStatus: git(["status", "--porcelain"])?.split("\n").filter(Boolean) ?? null
+  };
 }
 
 export function delayMs(ms) {

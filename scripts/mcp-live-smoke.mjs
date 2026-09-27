@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -27,6 +26,7 @@ import {
   launchGmClient,
   moduleSettingReadScript,
   moduleSettingWriteScript,
+  sourceRevision,
   stopGmClient
 } from "./smoke-helpers.mjs";
 
@@ -145,14 +145,6 @@ function untilInterrupted(work) {
     interruption.signal.addEventListener("abort", stop, { once: true });
     work.then(resolveWork, rejectWork).finally(() => interruption.signal.removeEventListener("abort", stop));
   });
-}
-
-function gitOutput(args) {
-  try {
-    return execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trimEnd();
-  } catch {
-    return null;
-  }
 }
 
 function step(summary, name, passed, details = {}) {
@@ -298,8 +290,7 @@ async function main(options) {
   const summary = {
     ok: true,
     environment: {
-      gitRevision: gitOutput(["rev-parse", "HEAD"]),
-      gitStatus: gitOutput(["status", "--porcelain"])?.split("\n").filter(Boolean) ?? null,
+      ...sourceRevision(repoRoot),
       actorId: options.actorId,
       cliConfigHome: configHome,
       declaredTools: DECLARED_TOOLS

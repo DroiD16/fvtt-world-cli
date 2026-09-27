@@ -24,6 +24,7 @@ import {
   launchGmClient,
   moduleSettingReadScript,
   moduleSettingWriteScript,
+  sourceRevision,
   stopGmClient
 } from "./smoke-helpers.mjs";
 
@@ -13159,6 +13160,7 @@ async function main() {
   const summary = {
     ok: true,
     environment: {
+      ...sourceRevision(repoRoot),
       actorId: options.actorId,
       baseUrl: options.baseUrl,
       cliConfigHome: localCliConfigHome,
