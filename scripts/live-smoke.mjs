@@ -16,7 +16,6 @@ import {
 import {
   APPROVAL_REQUEST_SCRIPT,
   POLICY_SETTING_KEY,
-  POLICY_STORAGE_VERSION,
   approvalClickScript,
   delayMs,
   evaluateInGmPage,
@@ -24,6 +23,7 @@ import {
   launchGmClient,
   moduleSettingReadScript,
   moduleSettingWriteScript,
+  overlayPolicy,
   relativePathToDiskPath,
   sourceRevision,
   stopGmClient
@@ -699,7 +699,7 @@ function allowEverythingOverrides() {
 }
 
 function scratchPolicy(overrides) {
-  return { version: POLICY_STORAGE_VERSION, overrides: { ...allowEverythingOverrides(), ...overrides } };
+  return overlayPolicy(null, { ...allowEverythingOverrides(), ...overrides });
 }
 
 const liveFoundryctlChildren = new Set();

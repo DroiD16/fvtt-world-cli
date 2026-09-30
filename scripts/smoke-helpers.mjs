@@ -10,8 +10,6 @@ import { ERROR_CODES, MODULE_ID } from "../packages/protocol/src/index.js";
 
 export const POLICY_SETTING_KEY = "commandPolicy";
 
-export const POLICY_STORAGE_VERSION = 1;
-
 const GM_CONTROL_TIMEOUT_MS = 30_000;
 const GM_CLIENT_READY_WAIT_MS = 240_000;
 const GM_CLIENT_STOP_WAIT_MS = 10_000;
@@ -66,10 +64,8 @@ return true;`;
 }
 
 export function overlayPolicy(storedPolicy, overrides) {
-  return {
-    version: POLICY_STORAGE_VERSION,
-    overrides: { ...normalizeStoredPolicy(storedPolicy).overrides, ...overrides }
-  };
+  const base = normalizeStoredPolicy(storedPolicy);
+  return { ...base, overrides: { ...base.overrides, ...overrides } };
 }
 
 export function policyBehavior(policy, command) {
