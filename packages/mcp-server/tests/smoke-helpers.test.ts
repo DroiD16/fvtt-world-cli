@@ -1,6 +1,16 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ERROR_CODES } from "@fvtt-world-cli/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   approvalRequestMatches,
@@ -460,19 +470,25 @@ describe("live smoke Foundry file removal from disk", () => {
 });
 
 describe("live smoke creation outcomes", () => {
-  it.each(["COMMAND_DENIED", "BRIDGE_NOT_READY", "APPROVAL_DENIED", "APPROVAL_CANCELLED"])(
-    "treats %s as a creation that never ran",
-    (code) => {
-      expect(refusedBeforeExecution({ code })).toBe(true);
-    }
+  const protocolDoc = readFileSync(new URL("../../../docs/protocol.md", import.meta.url), "utf8");
+  const deliveryTable = protocolDoc.split("## Delivery states and retries")[1].split("\n## ")[0];
+  const codes: string[] = Object.values(ERROR_CODES);
+  const notExecuted = new Set(
+    deliveryTable
+      .split("\n")
+      .map((line) => line.split("|").map((cell) => cell.trim()))
+      .filter((cells) => cells[2] === "No" || cells[3]?.startsWith("Not executed"))
+      .flatMap((cells) => [...cells[1].matchAll(/`([A-Z_]+)`/g)].map((match) => match[1]))
   );
 
-  it.each(["BRIDGE_TIMEOUT", "BRIDGE_DISCONNECTED", "APPROVAL_UNKNOWN", "INTERNAL_ERROR"])(
-    "keeps a creation answered with %s unconfirmed",
-    (code) => {
-      expect(refusedBeforeExecution({ code })).toBe(false);
-    }
-  );
+  it.each(codes)("classifies a creation answered with %s as the protocol table does", (code) => {
+    expect(refusedBeforeExecution({ code })).toBe(notExecuted.has(code));
+  });
+
+  it("reads protocol error codes as the not-executed rows of the protocol's delivery table", () => {
+    expect(notExecuted.size).toBeGreaterThan(0);
+    expect([...notExecuted].filter((code) => !codes.includes(code))).toEqual([]);
+  });
 
   it("keeps a creation without a structured error unconfirmed", () => {
     expect(refusedBeforeExecution(null)).toBe(false);
