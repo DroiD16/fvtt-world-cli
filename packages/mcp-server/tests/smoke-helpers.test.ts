@@ -6,6 +6,7 @@ import {
   approvalRequestMatches,
   overlayPolicy,
   policyBehavior,
+  refusedBeforeExecution,
   removeRunJournals,
   removeSmokeRunFiles,
   resolveSmokeRunPaths
@@ -358,6 +359,22 @@ describe("live smoke Foundry file removal from disk", () => {
     ]);
     expect(existsSync(join(data, file))).toBe(true);
   });
+});
+
+describe("live smoke creation outcomes", () => {
+  it.each(["COMMAND_DENIED", "BRIDGE_NOT_READY", "APPROVAL_DENIED", "APPROVAL_CANCELLED"])(
+    "treats %s as a creation that never ran",
+    (code) => {
+      expect(refusedBeforeExecution(code)).toBe(true);
+    }
+  );
+
+  it.each(["BRIDGE_TIMEOUT", "BRIDGE_DISCONNECTED", "APPROVAL_UNKNOWN", "INTERNAL_ERROR", null])(
+    "keeps a creation answered with %s unconfirmed",
+    (code) => {
+      expect(refusedBeforeExecution(code)).toBe(false);
+    }
+  );
 });
 
 describe("live smoke journal cleanup", () => {

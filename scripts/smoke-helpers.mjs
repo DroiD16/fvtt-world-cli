@@ -249,6 +249,21 @@ export async function removeSmokeRunFiles({
   return outcome;
 }
 
+const NOT_EXECUTED_CODES = new Set([
+  ERROR_CODES.BRIDGE_NOT_READY,
+  ERROR_CODES.COMMAND_DENIED,
+  ERROR_CODES.APPROVAL_DENIED,
+  ERROR_CODES.APPROVAL_TIMEOUT,
+  ERROR_CODES.APPROVAL_CANCELLED,
+  ERROR_CODES.APPROVAL_QUEUE_FULL,
+  ERROR_CODES.APPROVAL_STALE,
+  ERROR_CODES.IDEMPOTENCY_STORE_FULL
+]);
+
+export function refusedBeforeExecution(code) {
+  return NOT_EXECUTED_CODES.has(code);
+}
+
 export const SMOKE_JOURNAL_PREFIX = "MCP Smoke Journal ";
 
 export function isRunJournalName(name, stamp) {

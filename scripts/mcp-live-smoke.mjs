@@ -28,6 +28,7 @@ import {
   moduleSettingWriteScript,
   overlayPolicy,
   policyBehavior,
+  refusedBeforeExecution,
   removeRunJournals,
   removeSmokeRunFiles,
   resolveSmokeRunPaths,
@@ -623,7 +624,7 @@ async function main(options) {
 
     const names = [`${SMOKE_JOURNAL_PREFIX}A ${stamp}`, `${SMOKE_JOURNAL_PREFIX}B ${stamp}`];
     for (const name of names) {
-      const creation = { name, id: null };
+      const creation = { name, id: null, refused: false };
       const createdJournal = await call(
         session,
         "command_write",
@@ -632,6 +633,7 @@ async function main(options) {
       );
       const journalId = dataOf(createdJournal)?.journal?.id ?? null;
       creation.id = journalId;
+      creation.refused = refusedBeforeExecution(errorCodeOf(createdJournal));
       if (journalId) created.journals.push(journalId);
       const stored = journalId
         ? dataOf(await call(session, "command_read", { name: "journal.get", params: { journalId } }))?.journal
@@ -720,7 +722,7 @@ async function main(options) {
       `worlds/${worldId}/fvtt-world-cli/smoke`,
       smokeDirectory
     ]) {
-      const artifact = { kind: "managed directory", path, confirmed: false };
+      const artifact = { kind: "managed directory", path, confirmed: false, refused: false };
       const made = await call(session, "command_write", { name: "file.mkdir", params: { path } }, () => {
         if (path === smokeDirectory) created.files.push(artifact);
       });
@@ -732,9 +734,10 @@ async function main(options) {
           error: dataOf(made)?.error ?? made.thrown ?? null
         }
       );
+      artifact.refused = refusedBeforeExecution(errorCodeOf(made));
     }
     const remotePath = `${smokeDirectory}/roundtrip.txt`;
-    const uploadedFile = { kind: "managed file", path: remotePath, confirmed: false };
+    const uploadedFile = { kind: "managed file", path: remotePath, confirmed: false, refused: false };
     const upload = await call(
       session,
       "file_upload",
@@ -743,6 +746,7 @@ async function main(options) {
     );
     const uploaded = !upload.isError && upload.content?.operation?.status === "succeeded";
     uploadedFile.confirmed = uploaded;
+    uploadedFile.refused = refusedBeforeExecution(errorCodeOf(upload));
     step(summary, "file_upload(from the listed path)", uploaded, {
       operation: upload.content?.operation ?? null,
       error: dataOf(upload)?.error ?? upload.thrown ?? null
@@ -839,7 +843,9 @@ async function main(options) {
         write: command("command_write"),
         stamp,
         knownIds: created.journals,
-        unansweredNames: created.journalCreations.filter((entry) => !entry.id).map((entry) => entry.name),
+        unansweredNames: created.journalCreations
+          .filter((entry) => !entry.id && !entry.refused)
+          .map((entry) => entry.name),
         settleMs: CREATION_SETTLE_MS,
         pollMs: POLL_INTERVAL_MS
       });
@@ -847,7 +853,7 @@ async function main(options) {
       summary.leftovers.push(...journals.leftovers);
     }
     const unsupported = [];
-    for (const artifact of created.files) {
+    for (const artifact of created.files.filter((entry) => !entry.refused)) {
       if (artifact.kind === "managed directory") {
         unsupported.push(artifact);
         continue;
