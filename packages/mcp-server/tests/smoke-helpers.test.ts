@@ -351,6 +351,32 @@ describe("live smoke Foundry file removal from disk", () => {
     expect(existsSync(join(data, run, "foreign.txt"))).toBe(true);
   });
 
+  it("refuses to delete when the run directory becomes a symbolic link while the run is listed", async () => {
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "roundtrip.txt"), "unrelated");
+    rmSync(join(data, file));
+    const outcome = await remove(
+      [
+        { kind: "managed directory", path: run, confirmed: true },
+        { kind: "managed file", path: file, confirmed: false }
+      ],
+      {
+        listRun: async () => {
+          rmSync(join(data, run), { recursive: true });
+          symlinkSync(outside, join(data, run));
+          return [run, file];
+        }
+      }
+    );
+    expect(outcome).toMatchObject({ ok: false, removed: [], remaining: [file, run] });
+    expect(outcome.leftovers).toEqual([
+      { kind: "managed file", path: file, status: expect.stringContaining("refused") },
+      { kind: "managed directory", path: run, status: expect.stringContaining("refused") }
+    ]);
+    expect(existsSync(join(outside, "roundtrip.txt"))).toBe(true);
+  });
+
   it("reports every artifact as remaining when the guard refuses", async () => {
     const outcome = await remove([{ kind: "managed file", path: file, confirmed: true }], { worldId: ".." });
     expect(outcome).toMatchObject({ ok: false, remaining: [file] });

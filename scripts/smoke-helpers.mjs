@@ -220,10 +220,25 @@ export async function removeSmokeRunFiles({
       }
     }
   }
+  const deletable = entries.filter((entry) => !unresolved.includes(entry));
+  try {
+    resolveSmokeRunPaths(
+      foundryDataDir,
+      worldId,
+      runDirectory,
+      deletable.map((entry) => entry.path)
+    );
+  } catch (error) {
+    outcome.reason = error instanceof Error ? error.message : String(error);
+    outcome.remaining = deletable.map((entry) => entry.path);
+    for (const entry of deletable) {
+      outcome.leftovers.push({ kind: entry.kind, path: entry.path, status: `failed: ${outcome.reason}` });
+    }
+    return outcome;
+  }
   let missing = null;
   try {
-    for (const entry of entries) {
-      if (unresolved.includes(entry)) continue;
+    for (const entry of deletable) {
       const stat = lstatOrNull(entry.diskPath);
       if (!stat) {
         missing = entry;
@@ -241,7 +256,7 @@ export async function removeSmokeRunFiles({
   const onDisk = entries.filter((entry) => lstatOrNull(entry.diskPath));
   outcome.remaining = onDisk.map((entry) => entry.path);
   if (onDisk.length > 0) outcome.reason ??= "files are still on disk after removal";
-  const failed = onDisk.filter((entry) => !unresolved.includes(entry));
+  const failed = onDisk.filter((entry) => deletable.includes(entry));
   for (const entry of missing ? [missing, ...failed] : failed) {
     outcome.leftovers.push({ kind: entry.kind, path: entry.path, status: `failed: ${outcome.reason}` });
   }
