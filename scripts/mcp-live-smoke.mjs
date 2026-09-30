@@ -204,10 +204,11 @@ async function openMcp(allowedDirectories) {
   return { client, transportErrors, stderr: () => stderr };
 }
 
-async function call(session, name, args = {}) {
+async function call(session, name, args = {}, onDispatch = () => {}) {
   assertWatchdog();
   const command = name === "command_read" || name === "command_write" ? args.name : TOOL_COMMANDS[name];
   if (command) requestedCommands.add(command);
+  onDispatch();
   try {
     const result = await session.client.callTool(
       { name, arguments: args },
@@ -215,6 +216,9 @@ async function call(session, name, args = {}) {
     );
     return { isError: result.isError === true, content: result.structuredContent ?? null };
   } catch (error) {
+    if (!watchdog.cleanupPhase && interruption.signal.aborted) {
+      throw new InterruptError(`${interruption.signal.reason} received; cleanup still executes.`);
+    }
     return { isError: true, content: null, thrown: error instanceof Error ? error.message : String(error) };
   }
 }
@@ -372,7 +376,6 @@ async function main(options) {
     const bare = await openMcp([]);
     sessions.push(bare);
     const first = (await readFullResult(bare, await call(bare, "bridge_status"))).value;
-    assertWatchdog();
     daemonManaged = daemonOwnership(first);
     summary.environment.daemon = {
       managed: daemonManaged,
@@ -619,13 +622,13 @@ async function main(options) {
 
     const names = [`${SMOKE_JOURNAL_PREFIX}A ${stamp}`, `${SMOKE_JOURNAL_PREFIX}B ${stamp}`];
     for (const name of names) {
-      assertWatchdog();
       const creation = { name, id: null };
-      created.journalCreations.push(creation);
-      const createdJournal = await call(session, "command_write", {
-        name: "journal.create",
-        params: { data: { name } }
-      });
+      const createdJournal = await call(
+        session,
+        "command_write",
+        { name: "journal.create", params: { data: { name } } },
+        () => created.journalCreations.push(creation)
+      );
       const journalId = dataOf(createdJournal)?.journal?.id ?? null;
       creation.id = journalId;
       if (journalId) created.journals.push(journalId);
@@ -717,8 +720,9 @@ async function main(options) {
       smokeDirectory
     ]) {
       const artifact = { kind: "managed directory", path, confirmed: false };
-      if (path === smokeDirectory) created.files.push(artifact);
-      const made = await call(session, "command_write", { name: "file.mkdir", params: { path } });
+      const made = await call(session, "command_write", { name: "file.mkdir", params: { path } }, () => {
+        if (path === smokeDirectory) created.files.push(artifact);
+      });
       artifact.confirmed = step(
         summary,
         `file.mkdir(${path.split("/").slice(2).join("/")})`,
@@ -730,11 +734,12 @@ async function main(options) {
     }
     const remotePath = `${smokeDirectory}/roundtrip.txt`;
     const uploadedFile = { kind: "managed file", path: remotePath, confirmed: false };
-    created.files.push(uploadedFile);
-    const upload = await call(session, "file_upload", {
-      sourcePath: sourceEntry?.path ?? join(localDirectory, sourceName),
-      path: remotePath
-    });
+    const upload = await call(
+      session,
+      "file_upload",
+      { sourcePath: sourceEntry?.path ?? join(localDirectory, sourceName), path: remotePath },
+      () => created.files.push(uploadedFile)
+    );
     const uploaded = !upload.isError && upload.content?.operation?.status === "succeeded";
     uploadedFile.confirmed = uploaded;
     step(summary, "file_upload(from the listed path)", uploaded, {
