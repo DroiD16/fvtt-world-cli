@@ -874,16 +874,8 @@ async function main(options) {
     }
     const unsupported = [];
     for (const artifact of created.files.filter((entry) => !entry.refused)) {
-      if (artifact.kind === "managed directory") {
+      if (artifact.kind === "managed directory" || !cleanup) {
         unsupported.push(artifact);
-        continue;
-      }
-      if (!cleanup) {
-        summary.leftovers.push({
-          kind: artifact.kind,
-          path: artifact.path,
-          status: "not attempted: no MCP session"
-        });
         continue;
       }
       const removed = await call(cleanup, "command_write", {
