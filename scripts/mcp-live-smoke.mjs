@@ -54,7 +54,7 @@ const BRIDGE_WAIT_MS = 180_000;
 const APPROVAL_WINDOW_WAIT_MS = 30_000;
 const POLL_INTERVAL_MS = 500;
 const OWNERSHIP_PROBE_MS = 30_000;
-const JOURNAL_SETTLE_MS = 10_000;
+const CREATION_SETTLE_MS = 10_000;
 const WATCHDOG_DEFAULT_MINUTES = 30;
 const APPROVE_COMMANDS = ["journal.update", "file.read"];
 const DENY_COMMAND = "chat.flush";
@@ -69,6 +69,7 @@ const SMOKE_COMMANDS = [
   "journal.update-many",
   "journal.delete",
   "journal.delete-many",
+  "file.list",
   "file.mkdir",
   "file.upload",
   "file.read",
@@ -115,7 +116,7 @@ function parseArgs(argv) {
           "endpoint sets the behaviour of the commands the run calls on top of the stored command",
           "policy, answers the approval window for the run's own requests, and restores the stored",
           "policy afterwards; --gm-client-cmd starts a GM client that owns one.",
-          "The run deletes everything it creates, including journals whose creation it never saw answered.",
+          "The run deletes everything it creates, including journals and files whose creation it never saw answered.",
           "The supported Foundry versions cannot delete files, so --foundry-data-dir (or",
           "FVTT_WORLD_CLI_TEST_FOUNDRY_DATA_DIR) is required: it names the instance's Data directory, the",
           "run stops before its first write when that directory holds no directory for the connected",
@@ -839,7 +840,7 @@ async function main(options) {
         stamp,
         knownIds: created.journals,
         unansweredNames: created.journalCreations.filter((entry) => !entry.id).map((entry) => entry.name),
-        settleMs: JOURNAL_SETTLE_MS,
+        settleMs: CREATION_SETTLE_MS,
         pollMs: POLL_INTERVAL_MS
       });
       step(summary, "journal cleanup(no journal named with the run's stamp remains)", journals.ok, journals);
@@ -877,20 +878,36 @@ async function main(options) {
         });
     }
     if (unsupported.length > 0) {
-      const removal = removeSmokeRunFiles(
-        options.foundryDataDir,
-        created.run.worldId,
-        created.run.directory,
-        unsupported
-      );
+      const runDirectory = created.run.directory;
+      const listed = async (path) => {
+        const result = await call(cleanup, "command_read", { name: "file.list", params: { path } });
+        const listing = result.isError ? null : (await readFullResult(cleanup, result)).value;
+        if (!Array.isArray(listing?.entries) || listing.hasMore !== false) {
+          throw new Error(
+            `file.list ${path} failed: ${errorCodeOf(result) ?? result.thrown ?? "no complete listing"}`
+          );
+        }
+        return listing.entries.map((entry) => entry.path);
+      };
+      const removal = await removeSmokeRunFiles({
+        foundryDataDir: options.foundryDataDir,
+        worldId: created.run.worldId,
+        runDirectory,
+        artifacts: unsupported,
+        listRun: cleanup
+          ? async () =>
+              (await listed(dirname(runDirectory))).includes(runDirectory)
+                ? [runDirectory, ...(await listed(runDirectory))]
+                : []
+          : null,
+        settleMs: CREATION_SETTLE_MS,
+        pollMs: POLL_INTERVAL_MS
+      });
       step(summary, "Foundry files removed from disk (file.delete is unsupported)", removal.ok, {
         foundryDataDir: options.foundryDataDir,
         ...removal
       });
-      for (const path of removal.remaining) {
-        const artifact = unsupported.find((entry) => entry.path === path);
-        summary.leftovers.push({ kind: artifact.kind, path, status: `failed: ${removal.reason}` });
-      }
+      summary.leftovers.push(...removal.leftovers);
     }
     if (policy) {
       try {

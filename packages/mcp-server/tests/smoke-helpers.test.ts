@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -183,52 +183,179 @@ describe("live smoke Foundry file removal from disk", () => {
     expect(resolveSmokeRunPaths(data, "w", run, [run])).toEqual([join(data, run)]);
   });
 
-  it("removes the run's files and directory and leaves other runs in place", () => {
-    const outcome = removeSmokeRunFiles(data, "w", run, [
+  const remove = (
+    artifacts: Array<{ kind: string; path: string; confirmed: boolean }>,
+    options: { worldId?: string; listRun?: (() => Promise<string[]>) | null; settleMs?: number } = {}
+  ) =>
+    removeSmokeRunFiles({
+      foundryDataDir: data,
+      worldId: options.worldId ?? "w",
+      runDirectory: run,
+      artifacts,
+      listRun: options.listRun === undefined ? unexpectedList : options.listRun,
+      settleMs: options.settleMs ?? 1000,
+      pollMs: 1
+    });
+
+  const unexpectedList = async (): Promise<string[]> => {
+    throw new Error("the run was listed although every artifact was accounted for");
+  };
+
+  function diskListing(beforeList: (call: number) => void = () => {}) {
+    let calls = 0;
+    return async () => {
+      calls += 1;
+      beforeList(calls);
+      if (!existsSync(join(data, run))) return [];
+      return [run, ...readdirSync(join(data, run)).map((name) => `${run}/${name}`)];
+    };
+  }
+
+  it("removes the run's files and directory and leaves other runs in place", async () => {
+    const outcome = await remove([
       { kind: "managed directory", path: run, confirmed: true },
       { kind: "managed file", path: file, confirmed: true }
     ]);
-    expect(outcome).toMatchObject({ ok: true, reason: null, removed: [file, run], remaining: [] });
+    expect(outcome).toMatchObject({
+      ok: true,
+      reason: null,
+      removed: [file, run],
+      remaining: [],
+      leftovers: []
+    });
     expect(existsSync(join(data, run))).toBe(false);
     expect(existsSync(join(data, "worlds/w/fvtt-world-cli/smoke/mcp-0/roundtrip.txt"))).toBe(true);
   });
 
-  it("accepts an artifact the run registered but never confirmed creating", () => {
-    rmSync(join(data, file));
-    const outcome = removeSmokeRunFiles(data, "w", run, [
-      { kind: "managed directory", path: run, confirmed: true },
+  it("removes an unanswered creation that is already on disk without listing the run", async () => {
+    const outcome = await remove([
+      { kind: "managed directory", path: run, confirmed: false },
       { kind: "managed file", path: file, confirmed: false }
     ]);
-    expect(outcome).toMatchObject({ ok: true, removed: [run], absent: [file], remaining: [] });
+    expect(outcome).toMatchObject({ ok: true, removed: [file, run], recovered: [], leftovers: [] });
   });
 
-  it("fails when a confirmed artifact is missing, as with another instance's Data directory", () => {
+  it("removes a run directory whose creation lands after its response was lost", async () => {
+    rmSync(join(data, run), { recursive: true });
+    const outcome = await remove([{ kind: "managed directory", path: run, confirmed: false }], {
+      listRun: diskListing((call) => {
+        if (call === 2) mkdirSync(join(data, run));
+      })
+    });
+    expect(outcome).toMatchObject({ ok: true, recovered: [run], removed: [run], absent: [], leftovers: [] });
+    expect(existsSync(join(data, run))).toBe(false);
+  });
+
+  it("removes an upload that lands after its response was lost", async () => {
     rmSync(join(data, file));
-    const outcome = removeSmokeRunFiles(data, "w", run, [
+    const outcome = await remove(
+      [
+        { kind: "managed directory", path: run, confirmed: true },
+        { kind: "managed file", path: file, confirmed: false }
+      ],
+      {
+        listRun: diskListing((call) => {
+          if (call === 3) writeFileSync(join(data, file), "late");
+        })
+      }
+    );
+    expect(outcome).toMatchObject({ ok: true, recovered: [file], removed: [file, run], leftovers: [] });
+    expect(existsSync(join(data, run))).toBe(false);
+  });
+
+  it("fails with an unconfirmed leftover when an unanswered creation is never listed", async () => {
+    rmSync(join(data, file));
+    const outcome = await remove(
+      [
+        { kind: "managed directory", path: run, confirmed: true },
+        { kind: "managed file", path: file, confirmed: false }
+      ],
+      { listRun: diskListing(), settleMs: 5 }
+    );
+    expect(outcome).toMatchObject({ ok: false, absent: [file], removed: [run] });
+    expect(outcome.leftovers).toEqual([
+      { kind: "managed file", path: file, status: expect.stringContaining("unconfirmed") }
+    ]);
+  });
+
+  it("lists an unanswered creation as not reconciled when the run cannot be listed", async () => {
+    rmSync(join(data, file));
+    const outcome = await remove(
+      [
+        { kind: "managed directory", path: run, confirmed: true },
+        { kind: "managed file", path: file, confirmed: false }
+      ],
+      {
+        listRun: async () => {
+          throw new Error("file.list failed: BRIDGE_TIMEOUT");
+        }
+      }
+    );
+    expect(outcome).toMatchObject({
+      ok: false,
+      listError: "file.list failed: BRIDGE_TIMEOUT",
+      removed: [run]
+    });
+    expect(outcome.leftovers).toEqual([
+      { kind: "managed file", path: file, status: expect.stringContaining("not reconciled") }
+    ]);
+  });
+
+  it("lists an unanswered creation as not reconciled without an MCP session", async () => {
+    rmSync(join(data, run), { recursive: true });
+    const outcome = await remove([{ kind: "managed directory", path: run, confirmed: false }], {
+      listRun: null
+    });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.leftovers).toEqual([
+      { kind: "managed directory", path: run, status: "not reconciled: no MCP session" }
+    ]);
+  });
+
+  it("fails when Foundry lists an unanswered creation that the given Data directory lacks", async () => {
+    rmSync(join(data, file));
+    const outcome = await remove(
+      [
+        { kind: "managed directory", path: run, confirmed: true },
+        { kind: "managed file", path: file, confirmed: false }
+      ],
+      { listRun: async () => [run, file] }
+    );
+    expect(outcome.ok).toBe(false);
+    expect(outcome.reason).toContain("another Foundry instance");
+    expect(outcome.leftovers.map((entry) => entry.path)).toEqual([file, run]);
+  });
+
+  it("fails when a confirmed artifact is missing, as with another instance's Data directory", async () => {
+    rmSync(join(data, file));
+    const outcome = await remove([
       { kind: "managed directory", path: run, confirmed: true },
       { kind: "managed file", path: file, confirmed: true }
     ]);
     expect(outcome.ok).toBe(false);
     expect(outcome.reason).toContain("another Foundry instance");
     expect(outcome.remaining).toEqual([run]);
+    expect(outcome.leftovers.map((entry) => entry.path)).toEqual([file, run]);
   });
 
-  it("fails without deleting content the run did not register", () => {
+  it("fails without deleting content the run did not register", async () => {
     writeFileSync(join(data, run, "foreign.txt"), "not ours");
-    const outcome = removeSmokeRunFiles(data, "w", run, [
+    const outcome = await remove([
       { kind: "managed directory", path: run, confirmed: true },
       { kind: "managed file", path: file, confirmed: true }
     ]);
     expect(outcome.ok).toBe(false);
     expect(outcome.remaining).toEqual([run]);
+    expect(outcome.leftovers).toEqual([{ kind: "managed directory", path: run, status: expect.any(String) }]);
     expect(existsSync(join(data, run, "foreign.txt"))).toBe(true);
   });
 
-  it("reports every artifact as remaining when the guard refuses", () => {
-    const outcome = removeSmokeRunFiles(data, "..", run, [
-      { kind: "managed file", path: file, confirmed: true }
-    ]);
+  it("reports every artifact as remaining when the guard refuses", async () => {
+    const outcome = await remove([{ kind: "managed file", path: file, confirmed: true }], { worldId: ".." });
     expect(outcome).toMatchObject({ ok: false, remaining: [file] });
+    expect(outcome.leftovers).toEqual([
+      { kind: "managed file", path: file, status: expect.stringContaining("refused") }
+    ]);
     expect(existsSync(join(data, file))).toBe(true);
   });
 });

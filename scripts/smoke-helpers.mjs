@@ -145,9 +145,26 @@ export function resolveSmokeRunPaths(foundryDataDir, worldId, runDirectory, path
   });
 }
 
-export function removeSmokeRunFiles(foundryDataDir, worldId, runDirectory, artifacts) {
-  /** @type {{ ok: boolean, reason: string | null, removed: string[], absent: string[], remaining: string[] }} */
-  const outcome = { ok: false, reason: null, removed: [], absent: [], remaining: [] };
+export async function removeSmokeRunFiles({
+  foundryDataDir,
+  worldId,
+  runDirectory,
+  artifacts,
+  listRun,
+  settleMs,
+  pollMs
+}) {
+  /** @type {{ ok: boolean, reason: string | null, listError: string | null, removed: string[], recovered: string[], absent: string[], remaining: string[], leftovers: Array<{ kind: string, path: string, status: string }> }} */
+  const outcome = {
+    ok: false,
+    reason: null,
+    listError: null,
+    removed: [],
+    recovered: [],
+    absent: [],
+    remaining: [],
+    leftovers: []
+  };
   let diskPaths;
   try {
     diskPaths = resolveSmokeRunPaths(
@@ -159,36 +176,76 @@ export function removeSmokeRunFiles(foundryDataDir, worldId, runDirectory, artif
   } catch (error) {
     outcome.reason = error instanceof Error ? error.message : String(error);
     outcome.remaining = artifacts.map((artifact) => artifact.path);
+    outcome.leftovers = artifacts.map((artifact) => ({
+      kind: artifact.kind,
+      path: artifact.path,
+      status: `failed: ${outcome.reason}`
+    }));
     return outcome;
   }
   const entries = artifacts
     .map((artifact, index) => ({ ...artifact, diskPath: diskPaths[index] }))
     .sort((left, right) => right.diskPath.length - left.diskPath.length);
+  let unresolved = entries.filter((entry) => !entry.confirmed && !lstatOrNull(entry.diskPath));
+  if (unresolved.length > 0) {
+    try {
+      if (!listRun) throw new Error("no MCP session");
+      const deadline = Date.now() + settleMs;
+      for (;;) {
+        const listed = await listRun();
+        for (const entry of unresolved.filter((candidate) => listed.includes(candidate.path))) {
+          entry.confirmed = true;
+          outcome.recovered.push(entry.path);
+        }
+        unresolved = unresolved.filter((entry) => !entry.confirmed);
+        if (unresolved.length === 0 || Date.now() >= deadline) break;
+        await delayMs(pollMs);
+      }
+      outcome.absent = unresolved.map((entry) => entry.path);
+      for (const entry of unresolved) {
+        outcome.leftovers.push({
+          kind: entry.kind,
+          path: entry.path,
+          status: `unconfirmed: not listed within ${settleMs} ms, so its creation may still land`
+        });
+      }
+    } catch (error) {
+      outcome.listError = error instanceof Error ? error.message : String(error);
+      for (const entry of unresolved) {
+        outcome.leftovers.push({
+          kind: entry.kind,
+          path: entry.path,
+          status: `not reconciled: ${outcome.listError}`
+        });
+      }
+    }
+  }
+  let missing = null;
   try {
     for (const entry of entries) {
+      if (unresolved.includes(entry)) continue;
       const stat = lstatOrNull(entry.diskPath);
       if (!stat) {
-        if (entry.confirmed) {
-          throw new Error(
-            `${entry.diskPath} was created by the run but is not on disk; --foundry-data-dir may name another Foundry instance`
-          );
-        }
-        outcome.absent.push(entry.path);
-        continue;
+        missing = entry;
+        throw new Error(
+          `${entry.diskPath} was created by the run but is not on disk; --foundry-data-dir may name another Foundry instance`
+        );
       }
       if (stat.isDirectory()) rmdirSync(entry.diskPath);
       else unlinkSync(entry.diskPath);
       outcome.removed.push(entry.path);
     }
-    outcome.ok = true;
   } catch (error) {
     outcome.reason = error instanceof Error ? error.message : String(error);
   }
-  outcome.remaining = entries.filter((entry) => lstatOrNull(entry.diskPath)).map((entry) => entry.path);
-  if (outcome.remaining.length > 0 && outcome.ok) {
-    outcome.ok = false;
-    outcome.reason = "files are still on disk after removal";
+  const onDisk = entries.filter((entry) => lstatOrNull(entry.diskPath));
+  outcome.remaining = onDisk.map((entry) => entry.path);
+  if (onDisk.length > 0) outcome.reason ??= "files are still on disk after removal";
+  const failed = onDisk.filter((entry) => !unresolved.includes(entry));
+  for (const entry of missing ? [missing, ...failed] : failed) {
+    outcome.leftovers.push({ kind: entry.kind, path: entry.path, status: `failed: ${outcome.reason}` });
   }
+  outcome.ok = outcome.leftovers.length === 0;
   return outcome;
 }
 
