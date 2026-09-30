@@ -121,9 +121,9 @@ function parseArgs(argv) {
           "creation it never saw answered. It creates the parent worlds/<world>/fvtt-world-cli/smoke",
           "directories when they are missing and leaves them in place, as the CLI smoke shares them.",
           "The supported Foundry versions cannot delete files, so --foundry-data-dir (or",
-          "FVTT_WORLD_CLI_TEST_FOUNDRY_DATA_DIR) is required: it names the instance's Data directory, the",
-          "run stops before its first write when that directory holds no directory for the connected",
-          "world, and it removes its own worlds/<world>/fvtt-world-cli/smoke/mcp-<stamp> directory there.",
+          "FVTT_WORLD_CLI_TEST_FOUNDRY_DATA_DIR) is required: it names the instance's Data directory,",
+          "and the run stops before its first write when that directory holds no directory for the",
+          "connected world.",
           "Cleanup it cannot finish fails the run, and the summary lists what remains under leftovers.",
           `--max-minutes aborts a longer run (default ${WATCHDOG_DEFAULT_MINUTES}); cleanup still executes.`,
           ""
