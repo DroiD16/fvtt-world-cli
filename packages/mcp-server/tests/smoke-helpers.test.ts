@@ -6,6 +6,7 @@ import {
   approvalRequestMatches,
   overlayPolicy,
   policyBehavior,
+  removeRunJournals,
   removeSmokeRunFiles,
   resolveSmokeRunPaths
 } from "../../../scripts/smoke-helpers.mjs";
@@ -213,5 +214,142 @@ describe("live smoke Foundry file removal from disk", () => {
     ]);
     expect(outcome).toMatchObject({ ok: false, remaining: [file] });
     expect(existsSync(join(data, file))).toBe(true);
+  });
+});
+
+describe("live smoke journal cleanup", () => {
+  const stamp = "2026-09-30T10-00-00-000Z";
+  type Journal = { id: string; name: string };
+
+  function fakeSession(initial: Journal[], { listFails = false, arriving = [] as Journal[] } = {}) {
+    const journals = new Map(initial.map((journal) => [journal.id, journal]));
+    const calls: string[] = [];
+    let lists = 0;
+    return {
+      journals,
+      calls,
+      read: async (command: string, params: { name: string }) => {
+        calls.push(command);
+        if (command !== "journal.list") throw new Error(`unexpected read ${command}`);
+        if (listFails) return { data: null, error: { code: "BRIDGE_TIMEOUT" } };
+        lists += 1;
+        if (lists === 2) for (const journal of arriving) journals.set(journal.id, journal);
+        const matches = [...journals.values()].filter((journal) =>
+          journal.name.toLowerCase().includes(params.name.toLowerCase())
+        );
+        return { data: { journals: matches, total: matches.length, hasMore: false }, error: null };
+      },
+      write: async (command: string, params: { journalId: string }) => {
+        calls.push(`${command} ${params.journalId}`);
+        if (command !== "journal.delete") throw new Error(`unexpected write ${command}`);
+        if (params.journalId === "stuck") return { data: null, error: { code: "BRIDGE_TIMEOUT" } };
+        if (!journals.delete(params.journalId)) return { data: null, error: { code: "JOURNAL_NOT_FOUND" } };
+        return { data: { deleted: true }, error: null };
+      }
+    };
+  }
+
+  const options = { stamp, settleMs: 1000, pollMs: 1 };
+
+  it("deletes a journal Foundry persisted whose creation response the run never received", async () => {
+    const session = fakeSession([
+      { id: "lost", name: `MCP Smoke Journal A ${stamp}` },
+      { id: "keep", name: "Unrelated journal" }
+    ]);
+    const outcome = await removeRunJournals({
+      ...session,
+      ...options,
+      knownIds: [],
+      unansweredNames: [`MCP Smoke Journal A ${stamp}`]
+    });
+    expect(outcome).toMatchObject({
+      ok: true,
+      deleted: ["lost"],
+      recovered: ["lost"],
+      absent: [],
+      leftovers: []
+    });
+    expect([...session.journals.keys()]).toEqual(["keep"]);
+  });
+
+  it("deletes renamed journals and known ids once, and leaves other runs and stamp look-alikes", async () => {
+    const session = fakeSession([
+      { id: "a", name: `MCP Smoke Journal A bulk ${stamp}` },
+      { id: "b", name: `MCP Smoke Journal B ${stamp}` },
+      { id: "other-run", name: "MCP Smoke Journal A 2026-09-30T09-00-00-000Z" },
+      { id: "no-prefix", name: `Notes ${stamp}` },
+      { id: "suffix", name: `MCP Smoke Journal A ${stamp} copy` }
+    ]);
+    const outcome = await removeRunJournals({
+      ...session,
+      ...options,
+      knownIds: ["a", "gone"],
+      unansweredNames: []
+    });
+    expect(outcome).toMatchObject({
+      ok: true,
+      deleted: ["a", "b"],
+      alreadyGone: ["gone"],
+      recovered: ["b"],
+      leftovers: []
+    });
+    expect([...session.journals.keys()]).toEqual(["other-run", "no-prefix", "suffix"]);
+    expect(session.calls.filter((call) => call === "journal.delete a")).toHaveLength(1);
+  });
+
+  it("waits for a creation still in flight and deletes it once it lands", async () => {
+    const session = fakeSession([], { arriving: [{ id: "late", name: `MCP Smoke Journal B ${stamp}` }] });
+    const outcome = await removeRunJournals({
+      ...session,
+      ...options,
+      knownIds: [],
+      unansweredNames: [`MCP Smoke Journal B ${stamp}`]
+    });
+    expect(outcome).toMatchObject({ ok: true, deleted: ["late"], absent: [] });
+    expect(session.journals.size).toBe(0);
+  });
+
+  it("reports an unanswered creation that never appears as absent after the settle window", async () => {
+    const session = fakeSession([]);
+    const outcome = await removeRunJournals({
+      ...session,
+      ...options,
+      settleMs: 5,
+      knownIds: [],
+      unansweredNames: [`MCP Smoke Journal A ${stamp}`]
+    });
+    expect(outcome).toMatchObject({ ok: true, absent: [`MCP Smoke Journal A ${stamp}`], deleted: [] });
+  });
+
+  it("lists an unanswered creation as a leftover and fails when the journals cannot be listed", async () => {
+    const session = fakeSession([{ id: "known", name: `MCP Smoke Journal A ${stamp}` }], { listFails: true });
+    const outcome = await removeRunJournals({
+      ...session,
+      ...options,
+      knownIds: ["known"],
+      unansweredNames: [`MCP Smoke Journal B ${stamp}`]
+    });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.listError).toContain("BRIDGE_TIMEOUT");
+    expect(outcome.deleted).toEqual(["known"]);
+    expect(outcome.leftovers).toEqual([
+      {
+        kind: "journal",
+        name: `MCP Smoke Journal B ${stamp}`,
+        status: expect.stringContaining("not reconciled")
+      }
+    ]);
+  });
+
+  it("lists a journal whose delete fails as a leftover", async () => {
+    const session = fakeSession([{ id: "stuck", name: `MCP Smoke Journal A ${stamp}` }]);
+    const outcome = await removeRunJournals({
+      ...session,
+      ...options,
+      knownIds: ["stuck"],
+      unansweredNames: []
+    });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.leftovers).toEqual([{ kind: "journal", id: "stuck", status: "failed: BRIDGE_TIMEOUT" }]);
   });
 });

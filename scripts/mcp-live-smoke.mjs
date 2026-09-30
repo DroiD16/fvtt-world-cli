@@ -16,6 +16,7 @@ import {
 import {
   APPROVAL_REQUEST_SCRIPT,
   POLICY_SETTING_KEY,
+  SMOKE_JOURNAL_PREFIX,
   approvalClickScript,
   approvalRequestMatches,
   delayMs,
@@ -27,6 +28,7 @@ import {
   moduleSettingWriteScript,
   overlayPolicy,
   policyBehavior,
+  removeRunJournals,
   removeSmokeRunFiles,
   sourceRevision,
   stopGmClient
@@ -51,6 +53,7 @@ const BRIDGE_WAIT_MS = 180_000;
 const APPROVAL_WINDOW_WAIT_MS = 30_000;
 const POLL_INTERVAL_MS = 500;
 const OWNERSHIP_PROBE_MS = 30_000;
+const JOURNAL_SETTLE_MS = 10_000;
 const WATCHDOG_DEFAULT_MINUTES = 30;
 const APPROVE_COMMANDS = ["journal.update", "file.read"];
 const DENY_COMMAND = "chat.flush";
@@ -60,6 +63,7 @@ const SMOKE_COMMANDS = [
   "chat.flush",
   "journal.create",
   "journal.get",
+  "journal.list",
   "journal.update",
   "journal.update-many",
   "journal.delete",
@@ -110,10 +114,11 @@ function parseArgs(argv) {
           "endpoint sets the behaviour of the commands the run calls on top of the stored command",
           "policy, answers the approval window for the run's own requests, and restores the stored",
           "policy afterwards; --gm-client-cmd starts a GM client that owns one.",
-          "The run deletes everything it creates. The supported Foundry versions cannot delete files,",
-          "so --foundry-data-dir (or FVTT_WORLD_CLI_TEST_FOUNDRY_DATA_DIR) names the instance's Data",
-          "directory and the run removes its own worlds/<world>/fvtt-world-cli/smoke/mcp-<stamp>",
-          "directory there, failing if it cannot; without it the summary lists those paths under leftovers.",
+          "The run deletes everything it creates, including journals whose creation it never saw answered.",
+          "The supported Foundry versions cannot delete files, so --foundry-data-dir (or",
+          "FVTT_WORLD_CLI_TEST_FOUNDRY_DATA_DIR) names the instance's Data directory and the run removes",
+          "its own worlds/<world>/fvtt-world-cli/smoke/mcp-<stamp> directory there, failing if it cannot;",
+          "without it the summary lists those paths under leftovers.",
           `--max-minutes aborts a longer run (default ${WATCHDOG_DEFAULT_MINUTES}); cleanup still executes.`,
           ""
         ].join("\n")
@@ -345,7 +350,7 @@ async function main(options) {
   };
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const localDirectory = mkdtempSync(join(tmpdir(), "fvtt-world-cli mcp smoke Ünïcode "));
-  const created = { journals: [], files: [], run: null };
+  const created = { journalCreations: [], journals: [], files: [], run: null };
   const sessions = [];
   let session = null;
   let policy = null;
@@ -589,13 +594,17 @@ async function main(options) {
       }
     );
 
-    const names = [`MCP Smoke Journal A ${stamp}`, `MCP Smoke Journal B ${stamp}`];
+    const names = [`${SMOKE_JOURNAL_PREFIX}A ${stamp}`, `${SMOKE_JOURNAL_PREFIX}B ${stamp}`];
     for (const name of names) {
+      assertWatchdog();
+      const creation = { name, id: null };
+      created.journalCreations.push(creation);
       const createdJournal = await call(session, "command_write", {
         name: "journal.create",
         params: { data: { name } }
       });
       const journalId = dataOf(createdJournal)?.journal?.id ?? null;
+      creation.id = journalId;
       if (journalId) created.journals.push(journalId);
       const stored = journalId
         ? dataOf(await call(session, "command_read", { name: "journal.get", params: { journalId } }))?.journal
@@ -609,7 +618,7 @@ async function main(options) {
     if (created.journals.length !== 2) return summary;
     const [journalA, journalB] = created.journals;
 
-    const approvedName = `MCP Smoke Journal A approved ${stamp}`;
+    const approvedName = `${SMOKE_JOURNAL_PREFIX}A approved ${stamp}`;
     const approved = await runApprovedWrite(
       summary,
       session,
@@ -634,7 +643,7 @@ async function main(options) {
       });
     }
 
-    const bulkName = `MCP Smoke Journal A bulk ${stamp}`;
+    const bulkName = `${SMOKE_JOURNAL_PREFIX}A bulk ${stamp}`;
     const bulk = await call(session, "command_write", {
       name: "journal.update-many",
       params: {
@@ -779,7 +788,10 @@ async function main(options) {
   } finally {
     watchdog.cleanupPhase = true;
     let cleanup = interruption.signal.aborted ? null : session;
-    if (!cleanup && (created.journals.length > 0 || created.files.length > 0 || daemonManaged !== false)) {
+    if (
+      !cleanup &&
+      (created.journalCreations.length > 0 || created.files.length > 0 || daemonManaged !== false)
+    ) {
       cleanup = await openMcp([]).catch(() => null);
       if (cleanup) sessions.push(cleanup);
       summary.notes.push(
@@ -788,10 +800,23 @@ async function main(options) {
           : "The main MCP session never opened, so cleanup used a new MCP session."
       );
     }
-    for (const journalId of created.journals) {
-      const removed = await call(cleanup, "command_write", { name: "journal.delete", params: { journalId } });
-      step(summary, "journal.delete(cleanup)", !removed.isError, { journalId, code: errorCodeOf(removed) });
-      if (removed.isError) summary.leftovers.push({ kind: "journal", id: journalId });
+    if (created.journalCreations.length > 0) {
+      const command = (tool) => async (name, params) => {
+        const result = await call(cleanup, tool, { name, params });
+        if (result.isError) return { data: null, error: dataOf(result)?.error ?? result.thrown ?? "failed" };
+        return { data: (await readFullResult(cleanup, result)).value, error: null };
+      };
+      const journals = await removeRunJournals({
+        read: command("command_read"),
+        write: command("command_write"),
+        stamp,
+        knownIds: created.journals,
+        unansweredNames: created.journalCreations.filter((entry) => !entry.id).map((entry) => entry.name),
+        settleMs: JOURNAL_SETTLE_MS,
+        pollMs: POLL_INTERVAL_MS
+      });
+      step(summary, "journal cleanup(no journal named with the run's stamp remains)", journals.ok, journals);
+      summary.leftovers.push(...journals.leftovers);
     }
     const unsupported = [];
     for (const artifact of created.files) {
@@ -930,7 +955,7 @@ else {
   for (const entry of summary.skipped) process.stdout.write(`skip ${entry.branch}: ${entry.reason}\n`);
   for (const entry of summary.leftovers)
     process.stdout.write(
-      `left ${entry.kind} ${entry.path ?? entry.id}${entry.status ? ` (${entry.status})` : ""}\n`
+      `left ${entry.kind} ${entry.path ?? entry.id ?? entry.name}${entry.status ? ` (${entry.status})` : ""}\n`
     );
   for (const note of summary.notes) process.stdout.write(`note ${note}\n`);
   process.stdout.write(

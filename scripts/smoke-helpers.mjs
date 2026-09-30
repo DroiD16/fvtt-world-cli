@@ -6,7 +6,7 @@ import {
   normalizeStoredPolicy,
   resolveCommandPolicy
 } from "../packages/foundry-module/scripts/lib/policy.js";
-import { MODULE_ID } from "../packages/protocol/src/index.js";
+import { ERROR_CODES, MODULE_ID } from "../packages/protocol/src/index.js";
 
 export const POLICY_SETTING_KEY = "commandPolicy";
 
@@ -193,6 +193,64 @@ export function removeSmokeRunFiles(foundryDataDir, worldId, runDirectory, artif
     outcome.ok = false;
     outcome.reason = "files are still on disk after removal";
   }
+  return outcome;
+}
+
+export const SMOKE_JOURNAL_PREFIX = "MCP Smoke Journal ";
+
+export function isRunJournalName(name, stamp) {
+  return typeof name === "string" && name.startsWith(SMOKE_JOURNAL_PREFIX) && name.endsWith(` ${stamp}`);
+}
+
+export async function removeRunJournals({ read, write, stamp, knownIds, unansweredNames, settleMs, pollMs }) {
+  /** @type {{ ok: boolean, listError: string | null, deleted: string[], alreadyGone: string[], recovered: string[], absent: string[], leftovers: Array<{ kind: string, id?: string, name?: string, status: string }> }} */
+  const outcome = {
+    ok: false,
+    listError: null,
+    deleted: [],
+    alreadyGone: [],
+    recovered: [],
+    absent: [],
+    leftovers: []
+  };
+  const list = async () => {
+    const result = await read("journal.list", { name: stamp });
+    const journals = result.data?.journals;
+    if (result.error || !Array.isArray(journals) || result.data.hasMore !== false) {
+      throw new Error(
+        `journal.list failed: ${result.error?.code ?? result.error ?? "no complete journal list"}`
+      );
+    }
+    return journals.filter((journal) => isRunJournalName(journal?.name, stamp));
+  };
+  /** @type {Array<{ id: string, name: string }>} */
+  let found = [];
+  const unresolved = () => unansweredNames.filter((name) => !found.some((journal) => journal.name === name));
+  try {
+    found = await list();
+    const deadline = Date.now() + settleMs;
+    while (unresolved().length > 0 && Date.now() < deadline) {
+      await delayMs(pollMs);
+      found = await list();
+    }
+    outcome.absent = unresolved();
+  } catch (error) {
+    outcome.listError = error instanceof Error ? error.message : String(error);
+    for (const name of unresolved()) {
+      outcome.leftovers.push({ kind: "journal", name, status: `not reconciled: ${outcome.listError}` });
+    }
+  }
+  const ids = [...new Set([...knownIds, ...found.map((journal) => journal.id)])];
+  outcome.recovered = ids.filter((id) => !knownIds.includes(id));
+  for (const journalId of ids) {
+    const removed = await write("journal.delete", { journalId });
+    const code = removed.error?.code ?? null;
+    if (!removed.error) outcome.deleted.push(journalId);
+    else if (code === ERROR_CODES.JOURNAL_NOT_FOUND) outcome.alreadyGone.push(journalId);
+    else
+      outcome.leftovers.push({ kind: "journal", id: journalId, status: `failed: ${code ?? removed.error}` });
+  }
+  outcome.ok = outcome.leftovers.length === 0;
   return outcome;
 }
 
