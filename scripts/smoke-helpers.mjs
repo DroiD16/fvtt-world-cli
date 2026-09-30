@@ -201,23 +201,24 @@ export async function removeSmokeRunFiles({
         if (unresolved.length === 0 || Date.now() >= deadline) break;
         await delayMs(pollMs);
       }
-      outcome.absent = unresolved.map((entry) => entry.path);
-      for (const entry of unresolved) {
-        outcome.leftovers.push({
-          kind: entry.kind,
-          path: entry.path,
-          status: `unconfirmed: not listed within ${settleMs} ms, so its creation may still land`
-        });
-      }
     } catch (error) {
       outcome.listError = error instanceof Error ? error.message : String(error);
-      for (const entry of unresolved) {
-        outcome.leftovers.push({
-          kind: entry.kind,
-          path: entry.path,
-          status: `not reconciled: ${outcome.listError}`
-        });
-      }
+    }
+    for (const entry of unresolved.filter((candidate) => lstatOrNull(candidate.diskPath))) {
+      entry.confirmed = true;
+      outcome.recovered.push(entry.path);
+    }
+    unresolved = unresolved.filter((entry) => !entry.confirmed);
+    if (outcome.listError === null) outcome.absent = unresolved.map((entry) => entry.path);
+    for (const entry of unresolved) {
+      outcome.leftovers.push({
+        kind: entry.kind,
+        path: entry.path,
+        status:
+          outcome.listError === null
+            ? `unconfirmed: not listed within ${settleMs} ms, so its creation may still land`
+            : `not reconciled: ${outcome.listError}`
+      });
     }
   }
   const deletable = entries.filter((entry) => !unresolved.includes(entry));

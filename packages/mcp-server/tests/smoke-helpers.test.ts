@@ -264,6 +264,50 @@ describe("live smoke Foundry file removal from disk", () => {
     expect(existsSync(join(data, run))).toBe(false);
   });
 
+  it("removes an upload that lands after the last listing and before the removal", async () => {
+    rmSync(join(data, file));
+    const outcome = await remove(
+      [
+        { kind: "managed directory", path: run, confirmed: true },
+        { kind: "managed file", path: file, confirmed: false }
+      ],
+      {
+        listRun: async () => {
+          if (!existsSync(join(data, file))) writeFileSync(join(data, file), "late");
+          return [run];
+        },
+        settleMs: 0
+      }
+    );
+    expect(outcome).toMatchObject({
+      ok: true,
+      recovered: [file],
+      removed: [file, run],
+      absent: [],
+      remaining: [],
+      leftovers: []
+    });
+    expect(existsSync(join(data, run))).toBe(false);
+  });
+
+  it("removes an upload that lands on disk although the run cannot be listed", async () => {
+    rmSync(join(data, file));
+    const outcome = await remove(
+      [
+        { kind: "managed directory", path: run, confirmed: true },
+        { kind: "managed file", path: file, confirmed: false }
+      ],
+      {
+        listRun: async () => {
+          writeFileSync(join(data, file), "late");
+          throw new Error("file.list failed: BRIDGE_TIMEOUT");
+        }
+      }
+    );
+    expect(outcome).toMatchObject({ ok: true, recovered: [file], removed: [file, run], leftovers: [] });
+    expect(existsSync(join(data, run))).toBe(false);
+  });
+
   it("fails with an unconfirmed leftover when an unanswered creation is never listed", async () => {
     rmSync(join(data, file));
     const outcome = await remove(
@@ -373,6 +417,34 @@ describe("live smoke Foundry file removal from disk", () => {
     expect(outcome.leftovers).toEqual([
       { kind: "managed file", path: file, status: expect.stringContaining("refused") },
       { kind: "managed directory", path: run, status: expect.stringContaining("refused") }
+    ]);
+    expect(existsSync(join(outside, "roundtrip.txt"))).toBe(true);
+  });
+
+  it("refuses to delete an upload found on disk through a run directory that became a symbolic link", async () => {
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    rmSync(join(data, file));
+    const outcome = await remove(
+      [
+        { kind: "managed directory", path: run, confirmed: true },
+        { kind: "managed file", path: file, confirmed: false }
+      ],
+      {
+        listRun: async () => {
+          if (existsSync(join(outside, "roundtrip.txt"))) return [run];
+          rmSync(join(data, run), { recursive: true });
+          symlinkSync(outside, join(data, run));
+          writeFileSync(join(outside, "roundtrip.txt"), "unrelated");
+          return [run];
+        },
+        settleMs: 0
+      }
+    );
+    expect(outcome).toMatchObject({ ok: false, recovered: [file], removed: [], remaining: [file, run] });
+    expect(outcome.leftovers.map((entry) => entry.status)).toEqual([
+      expect.stringContaining("refused"),
+      expect.stringContaining("refused")
     ]);
     expect(existsSync(join(outside, "roundtrip.txt"))).toBe(true);
   });
