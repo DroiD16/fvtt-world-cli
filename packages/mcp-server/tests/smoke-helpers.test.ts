@@ -309,7 +309,7 @@ describe("live smoke journal cleanup", () => {
     expect(session.journals.size).toBe(0);
   });
 
-  it("reports an unanswered creation that never appears as absent after the settle window", async () => {
+  it("fails with a leftover when an unanswered creation never appears within the settle window", async () => {
     const session = fakeSession([]);
     const outcome = await removeRunJournals({
       ...session,
@@ -318,7 +318,14 @@ describe("live smoke journal cleanup", () => {
       knownIds: [],
       unansweredNames: [`MCP Smoke Journal A ${stamp}`]
     });
-    expect(outcome).toMatchObject({ ok: true, absent: [`MCP Smoke Journal A ${stamp}`], deleted: [] });
+    expect(outcome).toMatchObject({ ok: false, absent: [`MCP Smoke Journal A ${stamp}`], deleted: [] });
+    expect(outcome.leftovers).toEqual([
+      {
+        kind: "journal",
+        name: `MCP Smoke Journal A ${stamp}`,
+        status: expect.stringContaining("unconfirmed")
+      }
+    ]);
   });
 
   it("lists an unanswered creation as a leftover and fails when the journals cannot be listed", async () => {

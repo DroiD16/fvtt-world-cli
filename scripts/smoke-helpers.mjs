@@ -234,6 +234,13 @@ export async function removeRunJournals({ read, write, stamp, knownIds, unanswer
       found = await list();
     }
     outcome.absent = unresolved();
+    for (const name of outcome.absent) {
+      outcome.leftovers.push({
+        kind: "journal",
+        name,
+        status: `unconfirmed: not listed within ${settleMs} ms, so its creation may still land`
+      });
+    }
   } catch (error) {
     outcome.listError = error instanceof Error ? error.message : String(error);
     for (const name of unresolved()) {
