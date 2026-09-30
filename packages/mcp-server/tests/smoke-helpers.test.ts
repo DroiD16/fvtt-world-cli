@@ -159,6 +159,22 @@ describe("live smoke Foundry file removal from disk", () => {
     expect(existsSync(join(outside, "keep.txt"))).toBe(true);
   });
 
+  it("refuses a file whose run directory is a symbolic link out of the smoke directory", () => {
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "roundtrip.txt"), "keep");
+    rmSync(join(data, run), { recursive: true });
+    symlinkSync(outside, join(data, run));
+    expect(() => resolveSmokeRunPaths(data, "w", run, [file])).toThrow(/^refused:/);
+    expect(existsSync(join(outside, "roundtrip.txt"))).toBe(true);
+  });
+
+  it("refuses a file of a sibling run whose name starts with the run's name", () => {
+    mkdirSync(join(data, `${run}0`));
+    writeFileSync(join(data, `${run}0/roundtrip.txt`), "other run");
+    expect(() => resolveSmokeRunPaths(data, "w", run, [`${run}0/roundtrip.txt`])).toThrow(/^refused:/);
+  });
+
   it("accepts a world directory that is itself a symbolic link", () => {
     const moved = join(root, "moved-world");
     rmSync(join(data, "worlds/w"), { recursive: true });
