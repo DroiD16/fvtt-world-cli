@@ -431,6 +431,38 @@ describe("live smoke Foundry file removal from disk", () => {
     expect(existsSync(join(outside, "roundtrip.txt"))).toBe(true);
   });
 
+  it.each([
+    ["smoke directory", "worlds/w/fvtt-world-cli/smoke", "mcp-1"],
+    ["module directory", "worlds/w/fvtt-world-cli", "smoke/mcp-1"]
+  ])(
+    "refuses to delete when the %s becomes a symbolic link while the run is listed",
+    async (_label, ancestor, runBelowAncestor) => {
+      const outside = join(root, "outside");
+      mkdirSync(join(outside, runBelowAncestor), { recursive: true });
+      writeFileSync(join(outside, runBelowAncestor, "roundtrip.txt"), "unrelated");
+      rmSync(join(data, file));
+      const outcome = await remove(
+        [
+          { kind: "managed directory", path: run, confirmed: true },
+          { kind: "managed file", path: file, confirmed: false }
+        ],
+        {
+          listRun: async () => {
+            rmSync(join(data, ancestor), { recursive: true });
+            symlinkSync(outside, join(data, ancestor));
+            return [run, file];
+          }
+        }
+      );
+      expect(outcome).toMatchObject({ ok: false, removed: [], remaining: [file, run] });
+      expect(outcome.leftovers).toEqual([
+        { kind: "managed file", path: file, status: expect.stringContaining("refused") },
+        { kind: "managed directory", path: run, status: expect.stringContaining("refused") }
+      ]);
+      expect(existsSync(join(outside, runBelowAncestor, "roundtrip.txt"))).toBe(true);
+    }
+  );
+
   it("refuses to delete an upload found on disk through a run directory that became a symbolic link", async () => {
     const outside = join(root, "outside");
     mkdirSync(outside);

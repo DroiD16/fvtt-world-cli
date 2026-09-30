@@ -111,7 +111,7 @@ function realpathOfExisting(path) {
   }
 }
 
-export function resolveSmokeRunPaths(foundryDataDir, worldId, runDirectory, paths) {
+function resolveSmokeRun(foundryDataDir, worldId, runDirectory, paths) {
   if (typeof worldId !== "string" || !/^[^/\\]+$/.test(worldId) || worldId === "." || worldId === "..") {
     throw new Error(`refused: world id ${JSON.stringify(worldId)} is not a single path segment`);
   }
@@ -129,7 +129,7 @@ export function resolveSmokeRunPaths(foundryDataDir, worldId, runDirectory, path
   if (relative(realSmokeRoot, realRun) !== basename(runPath)) {
     throw new Error(`refused: ${runPath} resolves to ${realRun}, outside ${realSmokeRoot}`);
   }
-  return paths.map((path) => {
+  const diskPaths = paths.map((path) => {
     const diskPath = relativePathToDiskPath(foundryDataDir, path);
     if (diskPath !== runPath && !isInside(runPath, diskPath)) {
       throw new Error(`refused: ${path} is outside the run directory ${runDirectory}`);
@@ -143,6 +143,11 @@ export function resolveSmokeRunPaths(foundryDataDir, worldId, runDirectory, path
     }
     return diskPath;
   });
+  return { realSmokeRoot, realRun, diskPaths };
+}
+
+export function resolveSmokeRunPaths(foundryDataDir, worldId, runDirectory, paths) {
+  return resolveSmokeRun(foundryDataDir, worldId, runDirectory, paths).diskPaths;
 }
 
 export async function removeSmokeRunFiles({
@@ -173,9 +178,9 @@ export async function removeSmokeRunFiles({
     }
     return outcome;
   };
-  let diskPaths;
+  let resolved;
   try {
-    diskPaths = resolveSmokeRunPaths(
+    resolved = resolveSmokeRun(
       foundryDataDir,
       worldId,
       runDirectory,
@@ -185,7 +190,7 @@ export async function removeSmokeRunFiles({
     return refuse(artifacts, error);
   }
   const entries = artifacts
-    .map((artifact, index) => ({ ...artifact, diskPath: diskPaths[index] }))
+    .map((artifact, index) => ({ ...artifact, diskPath: resolved.diskPaths[index] }))
     .sort((left, right) => right.diskPath.length - left.diskPath.length);
   let unresolved = entries.filter((entry) => !entry.confirmed && !lstatOrNull(entry.diskPath));
   if (unresolved.length > 0) {
@@ -224,12 +229,17 @@ export async function removeSmokeRunFiles({
   }
   const deletable = entries.filter((entry) => !unresolved.includes(entry));
   try {
-    resolveSmokeRunPaths(
+    const current = resolveSmokeRun(
       foundryDataDir,
       worldId,
       runDirectory,
       deletable.map((entry) => entry.path)
     );
+    if (current.realSmokeRoot !== resolved.realSmokeRoot || current.realRun !== resolved.realRun) {
+      throw new Error(
+        `refused: ${runDirectory} resolved to ${resolved.realRun} and now resolves to ${current.realRun}`
+      );
+    }
   } catch (error) {
     return refuse(deletable, error);
   }
