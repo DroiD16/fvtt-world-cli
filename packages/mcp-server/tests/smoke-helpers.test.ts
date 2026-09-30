@@ -463,16 +463,34 @@ describe("live smoke creation outcomes", () => {
   it.each(["COMMAND_DENIED", "BRIDGE_NOT_READY", "APPROVAL_DENIED", "APPROVAL_CANCELLED"])(
     "treats %s as a creation that never ran",
     (code) => {
-      expect(refusedBeforeExecution(code)).toBe(true);
+      expect(refusedBeforeExecution({ code })).toBe(true);
     }
   );
 
-  it.each(["BRIDGE_TIMEOUT", "BRIDGE_DISCONNECTED", "APPROVAL_UNKNOWN", "INTERNAL_ERROR", null])(
+  it.each(["BRIDGE_TIMEOUT", "BRIDGE_DISCONNECTED", "APPROVAL_UNKNOWN", "INTERNAL_ERROR"])(
     "keeps a creation answered with %s unconfirmed",
     (code) => {
-      expect(refusedBeforeExecution(code)).toBe(false);
+      expect(refusedBeforeExecution({ code })).toBe(false);
     }
   );
+
+  it("keeps a creation without a structured error unconfirmed", () => {
+    expect(refusedBeforeExecution(null)).toBe(false);
+  });
+
+  it("treats a DAEMON_UNAVAILABLE creation as never run only when the adapter reports it not sent", () => {
+    expect(refusedBeforeExecution({ code: "DAEMON_UNAVAILABLE", details: { delivery: "not_sent" } })).toBe(
+      true
+    );
+    expect(
+      refusedBeforeExecution({
+        code: "DAEMON_UNAVAILABLE",
+        details: { starting: true, delivery: "not_sent" }
+      })
+    ).toBe(true);
+    expect(refusedBeforeExecution({ code: "DAEMON_UNAVAILABLE" })).toBe(false);
+    expect(refusedBeforeExecution({ code: "DAEMON_UNAVAILABLE", details: { starting: true } })).toBe(false);
+  });
 });
 
 describe("live smoke journal cleanup", () => {

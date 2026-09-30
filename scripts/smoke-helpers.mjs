@@ -276,8 +276,8 @@ const NOT_EXECUTED_CODES = new Set([
   ERROR_CODES.IDEMPOTENCY_STORE_FULL
 ]);
 
-export function refusedBeforeExecution(code) {
-  return NOT_EXECUTED_CODES.has(code);
+export function refusedBeforeExecution(error) {
+  return error?.details?.delivery === "not_sent" || NOT_EXECUTED_CODES.has(error?.code ?? null);
 }
 
 export const SMOKE_JOURNAL_PREFIX = "MCP Smoke Journal ";

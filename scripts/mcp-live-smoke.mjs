@@ -228,7 +228,8 @@ async function call(session, name, args = {}, onDispatch = () => {}) {
 }
 
 const dataOf = (result) => result.content?.data;
-const errorCodeOf = (result) => dataOf(result)?.error?.code ?? null;
+const errorOf = (result) => dataOf(result)?.error ?? null;
+const errorCodeOf = (result) => errorOf(result)?.code ?? null;
 
 async function readFullResult(session, result) {
   const delivery = result.content?.delivery;
@@ -635,7 +636,7 @@ async function main(options) {
       );
       const journalId = dataOf(createdJournal)?.journal?.id ?? null;
       creation.id = journalId;
-      creation.refused = refusedBeforeExecution(errorCodeOf(createdJournal));
+      creation.refused = refusedBeforeExecution(errorOf(createdJournal));
       if (journalId) created.journals.push(journalId);
       const stored = journalId
         ? dataOf(await call(session, "command_read", { name: "journal.get", params: { journalId } }))?.journal
@@ -736,7 +737,7 @@ async function main(options) {
           error: dataOf(made)?.error ?? made.thrown ?? null
         }
       );
-      artifact.refused = refusedBeforeExecution(errorCodeOf(made));
+      artifact.refused = refusedBeforeExecution(errorOf(made));
     }
     const remotePath = `${smokeDirectory}/roundtrip.txt`;
     const uploadedFile = { kind: "managed file", path: remotePath, confirmed: false, refused: false };
@@ -748,7 +749,7 @@ async function main(options) {
     );
     const uploaded = !upload.isError && upload.content?.operation?.status === "succeeded";
     uploadedFile.confirmed = uploaded;
-    uploadedFile.refused = refusedBeforeExecution(errorCodeOf(upload));
+    uploadedFile.refused = refusedBeforeExecution(errorOf(upload));
     step(summary, "file_upload(from the listed path)", uploaded, {
       operation: upload.content?.operation ?? null,
       error: dataOf(upload)?.error ?? upload.thrown ?? null
