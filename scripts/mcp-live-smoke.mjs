@@ -832,7 +832,25 @@ async function main(options) {
           : "The main MCP session never opened, so cleanup used a new MCP session."
       );
     }
-    if (created.journalCreations.length > 0) {
+    if (created.journalCreations.length > 0 && !cleanup) {
+      const status = "not attempted: no MCP session";
+      const leftovers = [
+        ...created.journals.map((id) => ({ kind: "journal", id, status })),
+        ...created.journalCreations
+          .filter((entry) => !entry.id && !entry.refused)
+          .map((entry) => ({ kind: "journal", name: entry.name, status }))
+      ];
+      step(
+        summary,
+        "journal cleanup(no journal named with the run's stamp remains)",
+        leftovers.length === 0,
+        {
+          reason: "no MCP session could be opened for cleanup",
+          leftovers
+        }
+      );
+      summary.leftovers.push(...leftovers);
+    } else if (created.journalCreations.length > 0) {
       const command = (tool) => async (name, params) => {
         const result = await call(cleanup, tool, { name, params });
         if (result.isError) return { data: null, error: dataOf(result)?.error ?? result.thrown ?? "failed" };
