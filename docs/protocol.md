@@ -536,6 +536,22 @@ original `code`, `message`, and `details`, and set MCP `isError`. The MCP adapte
 identity, bounded waits, local save outcomes, and cached-result metadata without changing the
 underlying mutation outcome.
 
+When the MCP server launches, it connects to the daemon and starts a managed one if none is
+running, and it reconnects the same way after an unexpected disconnect. If that connection is still
+being made when a call's inline wait ends, `command_read`, `command_write`, the file transfer tools,
+`pairing_open`, `bridge_stop` and `approval_cancel` return `DAEMON_UNAVAILABLE` with
+`details.starting: true` and `details.delivery: not_sent`. Nothing reached the daemon, so the same
+call can be made again; for `approval_cancel` this means no cancellation was requested.
+`bridge_status` reports this state as `daemon: {available: false, starting: true}`, or as a
+`connectionError` with `details.starting` when the daemon answered but the connection is being
+remade. `command_list` and `command_describe` report the policy as `{applied: false, reason:
+"starting"}`, and `approval_await` keeps reporting `approval_pending`. When the daemon cannot be
+reached for another reason, `approval_cancel` reports an unconfirmed cancellation
+(`APPROVAL_UNKNOWN`). When `bridge_stop` cannot read the daemon's info, it returns
+the error that `bridge_status` reports for that connection, such as `DAEMON_PORT_OCCUPIED` or the
+intentional stop. Once the daemon has answered, a failed stop returns the daemon's own error, such
+as `DAEMON_STOP_TIMEOUT` with its pid.
+
 `status: approval_pending` includes the known `approvalId`, expiry, and continuation tool.
 An idempotency key is present only when supplied for the original operation. The status means
 no final response is available; approval may already have been granted. Waiting deadlines do

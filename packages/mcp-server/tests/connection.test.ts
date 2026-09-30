@@ -1,15 +1,24 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
   createEmptyConfig,
   DaemonTransportError,
   ensureDaemon,
+  readDaemonInfo,
+  stopDaemon,
   type PersistentDaemonClient
 } from "fvtt-world-cli/lib";
 import { createMcpConnection } from "../src/connection.js";
+import { USER_GUIDANCE } from "../src/guidance.js";
+import { createMcpServer } from "../src/server.js";
 
 vi.mock("fvtt-world-cli/lib", async (original) => ({
   ...(await original<typeof import("fvtt-world-cli/lib")>()),
   ensureDaemon: vi.fn(async () => {}),
+  stopDaemon: vi.fn(async () => ({ stopped: true })),
   readDaemonInfo: vi.fn(async () => {
     throw new DaemonTransportError("DAEMON_UNAVAILABLE", "HTTP control connection reset", {
       reason: "closed"
@@ -57,7 +66,7 @@ describe("MCP connection ownership", () => {
     });
     connection.start();
     const controller = new AbortController();
-    const call = connection.client(controller.signal);
+    const call = connection.client({ deadlineAt: Date.now() + 10000, signal: controller.signal });
     controller.abort();
     await expect(call).rejects.toMatchObject({
       code: "DAEMON_UNAVAILABLE",
@@ -66,5 +75,106 @@ describe("MCP connection ownership", () => {
     expect(clientFactory).not.toHaveBeenCalled();
     finish();
     await connection.close();
+  });
+
+  it("answers info and stop only after the daemon start in flight finishes, and as starting at the deadline", async () => {
+    let finish!: () => void;
+    vi.mocked(ensureDaemon).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = () => resolve(undefined as never)))
+    );
+    vi.mocked(readDaemonInfo).mockClear();
+    vi.mocked(stopDaemon).mockClear();
+    const connection = createMcpConnection({
+      spawn: vi.fn(),
+      env: {},
+      configStore: {
+        getConfigPath: () => "config.json",
+        readConfig: () => createEmptyConfig(),
+        update: () => createEmptyConfig()
+      },
+      clientFactory: vi.fn(async () => ({ close: async () => {} }) as unknown as PersistentDaemonClient)
+    });
+    connection.start();
+    const starting = { code: "DAEMON_UNAVAILABLE", details: { starting: true, delivery: "not_sent" } };
+    await expect(connection.info({ deadlineAt: Date.now() + 20 })).rejects.toMatchObject(starting);
+    await expect(connection.stop({ deadlineAt: Date.now() + 20 })).rejects.toMatchObject(starting);
+    const controller = new AbortController();
+    const cancelled = connection.stop({ deadlineAt: Date.now() + 10000, signal: controller.signal });
+    controller.abort();
+    await expect(cancelled).rejects.toMatchObject({ details: { delivery: "not_sent" } });
+    expect(readDaemonInfo).not.toHaveBeenCalled();
+    expect(stopDaemon).not.toHaveBeenCalled();
+    const stop = connection.stop({ deadlineAt: Date.now() + 10000 });
+    finish();
+    expect(await stop).toEqual({ stopped: true });
+    expect(stopDaemon).toHaveBeenCalledOnce();
+    expect(vi.mocked(readDaemonInfo).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(stopDaemon).mock.invocationCallOrder[0]
+    );
+    await connection.close();
+  });
+
+  it("answers every daemon-backed tool with the same starting error while the start outlasts the call", async () => {
+    let finish!: () => void;
+    vi.mocked(ensureDaemon).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = () => resolve(undefined as never)))
+    );
+    vi.mocked(readDaemonInfo).mockClear();
+    vi.mocked(stopDaemon).mockClear();
+    const clientFactory = vi.fn();
+    const server = await createMcpServer({
+      approvalInlineWaitMs: 50,
+      inlineResultBytes: 1024 * 1024,
+      allowedDirectories: [tmpdir()],
+      connectionOptions: {
+        spawn: vi.fn(),
+        env: {},
+        configStore: {
+          getConfigPath: () => "config.json",
+          readConfig: () => createEmptyConfig(),
+          update: () => createEmptyConfig()
+        },
+        clientFactory
+      }
+    });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const handle = serveStdio(() => server, { transport: serverTransport });
+    const client = new Client({ name: "test", version: "0" });
+    await client.connect(clientTransport);
+    const data = async (name: string, args: Record<string, unknown> = {}) =>
+      ((await client.callTool({ name, arguments: args })).structuredContent as { data: any }).data;
+    const starting = {
+      error: { code: "DAEMON_UNAVAILABLE", details: { starting: true, delivery: "not_sent" } },
+      userGuidance: USER_GUIDANCE.starting
+    };
+    const [status, list, describe, read, write, upload, download, pairing, stop, cancel] = await Promise.all([
+      data("bridge_status"),
+      data("command_list", { family: "actor" }),
+      data("command_describe", { name: "actor.update" }),
+      data("command_read", { name: "system.info", params: {} }),
+      data("command_write", { name: "actor.update", params: { id: "a", data: {} } }),
+      data("file_upload", { sourcePath: "missing.png", path: "worlds/w/missing.png" }),
+      data("file_download", {
+        path: "worlds/w/missing.png",
+        destinationPath: join(tmpdir(), "fvtt-world-cli-missing-download.png")
+      }),
+      data("pairing_open"),
+      data("bridge_stop"),
+      data("approval_cancel", { approvalId: "B".repeat(22) })
+    ]);
+    expect(status).toMatchObject({
+      daemon: { available: false, starting: true },
+      userGuidance: USER_GUIDANCE.starting
+    });
+    expect(list.policy).toEqual({ applied: false, reason: "starting" });
+    expect(describe.policy).toEqual({ applied: false, reason: "starting" });
+    for (const result of [read, write, upload, download, pairing, stop, cancel])
+      expect(result).toMatchObject(starting);
+    expect(clientFactory).not.toHaveBeenCalled();
+    expect(readDaemonInfo).not.toHaveBeenCalled();
+    expect(stopDaemon).not.toHaveBeenCalled();
+    finish();
+    await client.close();
+    await handle.close();
   });
 });

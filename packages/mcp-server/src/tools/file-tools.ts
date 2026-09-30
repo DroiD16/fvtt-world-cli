@@ -34,7 +34,7 @@ export function registerFileTools(
       .strict(),
     { readOnly: false },
     async (args, scope) => {
-      const client = await registry.connection.client(scope.signal);
+      const client = await registry.connection.client(scope);
       const info = await client.send({
         command: "system.info",
         params: {},

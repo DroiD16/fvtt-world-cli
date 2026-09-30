@@ -1,5 +1,5 @@
 export const USER_GUIDANCE = {
-  starting: "The local helper is starting. Retry bridge_status in a moment.",
+  starting: "The local helper is still starting, so nothing was sent. Retry the request in a moment.",
   unavailable:
     "The local helper could not start. Check the reported reason and daemon log, then restart the MCP connection in your app.",
   disconnected:
@@ -20,6 +20,7 @@ export const USER_GUIDANCE = {
 
 export function guidanceForError(code: string, details?: Record<string, unknown>) {
   if (details?.daemonStop) return USER_GUIDANCE.stopped;
+  if (details?.starting) return USER_GUIDANCE.starting;
   if (code === "DAEMON_VERSION_MISMATCH" || code === "UNSUPPORTED_PROTOCOL_VERSION")
     return USER_GUIDANCE.mismatch;
   if (code === "BRIDGE_NOT_READY" || code === "BRIDGE_DISCONNECTED") return USER_GUIDANCE.disconnected;

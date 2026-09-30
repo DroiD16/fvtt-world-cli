@@ -29,8 +29,12 @@ fvtt-world-cli skill install --to <skills-directory> --link
 
 ## Staying up to date
 
-At startup, the daemon updates unmodified copies in the shared directory and recorded `--to`
-locations. It preserves locally edited copies and warns instead of overwriting them.
+At startup, a daemon started by `fvtt-world-cli bridge serve`, including the managed one that
+`mcp serve` starts, updates unmodified copies in the shared directory and recorded `--to`
+locations. It preserves locally edited copies and warns instead of overwriting them. The daemon of
+the Claude Desktop extension does not refresh skill copies, so after updating only the extension
+an installed skill stays at its previous version until `skill update` runs or `bridge serve`
+starts a daemon.
 
 To update manually:
 

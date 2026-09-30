@@ -38,15 +38,40 @@ See [Commands](docs/commands.md) for command families and usage examples.
 
 ## Setting up
 
-The simplest setup is one step: point your AI agent at this repository and ask it to set up
-World CLI for Foundry VTT. Then follow its lead. It will most likely ask you to install the module in
-Foundry and click *Pair* there, and it handles the rest itself.
+One step always happens in Foundry itself: install the *World CLI for Foundry VTT* module
+(Foundry VTT v13–v14) by pasting this manifest URL into the *Install Module* dialog, then enable
+the module in the target world.
 
-### Manual setup
+```
+https://github.com/DroiD16/fvtt-world-cli/releases/latest/download/module.json
+```
 
-Two pieces install separately and pair on first run: the CLI on your machine and a bridge module in
-Foundry. The CLI connects to the module in your open GM session, and through that connection the
-agent works with the world.
+Everything else happens in the agent app, and each kind of app has one recommended path:
+
+| Agent app | Recommended path |
+|---|---|
+| Claude Desktop | The `fvtt-world-cli.mcpb` extension from the [latest release](https://github.com/DroiD16/fvtt-world-cli/releases/latest). It carries its own server and runs on the Node.js built into Claude Desktop, so it needs no Node.js, npm, or terminal. Its manifest declares Windows and macOS only, so this release offers no extension for Linux. Whether Claude Desktop on Linux accepts a local stdio server has not been checked; [Compatibility](docs/compatibility.md#agent-apps) has the details. |
+| Codex app and other apps with a form for a local stdio MCP server | Node.js 20 or newer, installed once, and the command `npx -y fvtt-world-cli@latest mcp serve` entered in the app's server form. |
+| Claude Code, Codex CLI, and other terminal agents | The CLI and its packaged skill, described under [Terminal agents](#terminal-agents). |
+
+None of these apps has been verified with this release yet. [Compatibility](docs/compatibility.md#agent-apps)
+tracks what has been checked on which operating system.
+
+With the Claude Desktop extension or `mcp serve`, the server starts a local helper, the daemon,
+when the app starts the server. When each app starts its server has not been checked yet. A
+Foundry world that opens while the daemon runs connects on its own. When the world was already
+open, the agent reports that the bridge is not connected and asks for *Connect* in the *World CLI*
+group of Foundry's scene controls. The first
+connection from a browser also needs pairing approval: choosing *Pair* in the module's
+Authorization window opens an approval page from the local helper in the default browser, and the
+request is approved there once its code matches the one Foundry shows.
+[Getting started](docs/getting-started.md) walks through each path.
+
+### Terminal agents
+
+The CLI runs on your machine and connects to the module in your open GM session. The simplest
+setup is to point the agent at this repository and ask it to set up World CLI for Foundry VTT; it
+will most likely ask you to install the module and click *Pair*, and it handles the rest. By hand:
 
 1. Install the CLI (Node.js 20+):
 
@@ -54,14 +79,7 @@ agent works with the world.
    npm install -g fvtt-world-cli
    ```
 
-2. Install the module (Foundry VTT v13–v14): paste the manifest URL into Foundry's
-   *Install Module* dialog, then enable the module in the target world:
-
-   ```
-   https://github.com/DroiD16/fvtt-world-cli/releases/latest/download/module.json
-   ```
-
-3. Start the daemon and leave it running:
+2. Start the daemon and leave it running:
 
    ```bash
    fvtt-world-cli bridge serve
@@ -70,7 +88,7 @@ agent works with the world.
    Keep this terminal open and use a second terminal for the remaining commands. Keep the target
    world open in Foundry, logged in as a GM.
 
-4. Pair the browser: choose *Pair* in the module's Authorization window, reachable from the
+3. Pair the browser: choose *Pair* in the module's Authorization window, reachable from the
    *World CLI* group in the scene controls or from the module's settings. The daemon opens a
    pairing approval page in your default browser; check that its code matches the one Foundry
    shows and that its Foundry address is yours, then approve it there. The terminal works too.
@@ -80,20 +98,23 @@ agent works with the world.
    fvtt-world-cli auth
    ```
 
-5. Check the connection in Foundry. The *World CLI* icon in the scene controls turns green when
+4. Check the connection in Foundry. The *World CLI* icon in the scene controls turns green when
    connected. Open *Bridge status* from the same group to see the connection details.
 
-6. Optionally, install the packaged skill into your AI agent; the next section explains what it
-   does:
+5. Install the packaged skill into your AI agent; the next section explains what it does:
 
    ```bash
    fvtt-world-cli skill install
    ```
 
 Pairing happens once per browser; afterwards the bridge reconnects on its own whenever the daemon
-and a paired GM client are both up. [Getting started](docs/getting-started.md) walks through the
-first run in detail. The canonical executable is `fvtt-world-cli`; `worldctl` is an equivalent
-short alias.
+and a paired GM client are both up. The canonical executable is `fvtt-world-cli`; `worldctl` is an
+equivalent short alias.
+
+Codex CLI runs commands in a sandbox. Its `workspace-write` mode blocks network connections by
+default, including the loopback connection from the CLI to the daemon, so CLI commands fail there
+until `network_access = true` is set in the `[sandbox_workspace_write]` table of Codex's
+`config.toml`.
 
 ## Handing it to your agent
 
@@ -138,11 +159,3 @@ compatibility, and technical documentation. These documents also ship with the C
 offline with `fvtt-world-cli docs [document]`.
 
 Bug reports and questions go to [GitHub Issues](https://github.com/DroiD16/fvtt-world-cli/issues).
-
-## MCP clients
-
-A stdio MCP client can launch `npx -y fvtt-world-cli@latest mcp serve`. The server uses the same
-local daemon, GM bridge, and world permissions as the CLI. Add a repeatable `--allow-dir <path>`
-argument to enable local file listing and transfers beneath selected directories.
-See [MCP setup](docs/getting-started.md#connect-a-stdio-mcp-client) and the
-[shared agent workflow](docs/agent-workflow.md).

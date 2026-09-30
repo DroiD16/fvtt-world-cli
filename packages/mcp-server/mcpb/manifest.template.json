@@ -1,0 +1,60 @@
+{
+  "manifest_version": "0.3",
+  "name": "fvtt-world-cli",
+  "display_name": "World CLI for Foundry VTT",
+  "description": "Inspect and edit your live Foundry VTT world through your open GM session.",
+  "long_description": "Connects Claude to the Foundry VTT world open in your GM browser session. Every change runs through Foundry's own APIs, and the world's command permissions decide what runs directly, what waits for GM approval in Foundry, and what is refused. Requires the World CLI for Foundry VTT module, installed and enabled in the world through Foundry's package installer. Choose local folders in the extension settings to let Claude list and upload files from them; without folders, local file tools stay off.",
+  "author": {
+    "name": "DroiD16",
+    "url": "https://github.com/DroiD16"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DroiD16/fvtt-world-cli"
+  },
+  "homepage": "https://github.com/DroiD16/fvtt-world-cli#readme",
+  "documentation": "https://github.com/DroiD16/fvtt-world-cli/blob/main/docs/getting-started.md",
+  "support": "https://github.com/DroiD16/fvtt-world-cli/issues",
+  "license": "MIT",
+  "keywords": ["foundry-vtt", "foundryvtt", "fvtt", "virtual-tabletop", "ttrpg"],
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js", "--allow-dirs", "${user_config.file_directories}"]
+    }
+  },
+  "tools": [
+    { "name": "bridge_status", "description": "Check the local helper, the connected world, and pairing." },
+    { "name": "pairing_open", "description": "Open the pairing approval page in the browser again." },
+    { "name": "command_list", "description": "List the world commands and their current permissions." },
+    { "name": "command_describe", "description": "Show the parameters and effects of one world command." },
+    { "name": "command_read", "description": "Run a world command that only reads." },
+    { "name": "command_write", "description": "Run a world command that changes the world or has effects." },
+    { "name": "approval_await", "description": "Wait for a GM approval decision and finish the operation." },
+    { "name": "approval_cancel", "description": "Ask to cancel an operation that waits for GM approval." },
+    { "name": "result_fetch", "description": "Read part of a large saved result." },
+    { "name": "workflow_guide", "description": "Read the world-editing workflow." },
+    { "name": "local_file_list", "description": "List files in the local folders you allowed." },
+    { "name": "file_upload", "description": "Upload a file from an allowed local folder into Foundry." },
+    { "name": "file_download", "description": "Save a Foundry file into an allowed local folder." },
+    { "name": "bridge_stop", "description": "Stop the shared local helper when you ask for it." }
+  ],
+  "user_config": {
+    "file_directories": {
+      "type": "directory",
+      "title": "File folders",
+      "description": "Local folders Claude may list, upload from, and download into. Leave empty to turn local file tools off.",
+      "multiple": true,
+      "required": false,
+      "default": []
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "win32"],
+    "runtimes": {
+      "node": ">=20.0.0"
+    }
+  }
+}

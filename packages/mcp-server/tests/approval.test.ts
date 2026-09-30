@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { localErrorEnvelope, localSuccessEnvelope, type CommandResponseEnvelope } from "fvtt-world-cli/lib";
+import {
+  DaemonTransportError,
+  localErrorEnvelope,
+  localSuccessEnvelope,
+  type CommandResponseEnvelope
+} from "fvtt-world-cli/lib";
 import { createApprovalManager } from "../src/approval.js";
 import type { McpConnection } from "../src/connection.js";
 
@@ -152,6 +157,85 @@ describe("MCP approval continuation", () => {
     const restarted = createApprovalManager(harness(send));
     await expect(restarted.await(id, scope())).rejects.toMatchObject({ code: "MCP_OPERATION_CONTEXT_LOST" });
     expect(vi.getTimerCount()).toBe(0);
+  });
+  it("keeps a pending download continuation pending while the daemon is starting", async () => {
+    vi.useFakeTimers();
+    const send = vi.fn(async ({ command }) =>
+      command === "file.read"
+        ? {
+            ...localErrorEnvelope("APPROVAL_PENDING", "wait", {
+              approvalId,
+              expiresAt: Date.now() + 60000,
+              command: "file.read",
+              createdForRequest: true
+            }),
+            id: "read-request"
+          }
+        : localSuccessEnvelope({ status: "pending" })
+    );
+    let starting = false;
+    const client = vi.fn(async () => {
+      if (starting)
+        throw new DaemonTransportError("DAEMON_UNAVAILABLE", "The local helper is still starting", {
+          starting: true,
+          delivery: "not_sent"
+        });
+      return { send };
+    });
+    const finalize = vi.fn();
+    const manager = createApprovalManager({ ...harness(send), client } as unknown as McpConnection);
+    const first = manager.execute("file.read", {}, scope(20), { tool: "file_download", finalize });
+    await vi.advanceTimersByTimeAsync(20);
+    const id = (await first).operation.approvalId as string;
+    expect(id).toMatch(/^mcp-download-/);
+    starting = true;
+    client.mockClear();
+    const awaited = manager.await(id, scope(100));
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await awaited).data).toMatchObject({ status: "approval_pending", approvalId: id });
+    expect(client).toHaveBeenCalled();
+    expect(finalize).not.toHaveBeenCalled();
+  });
+  it("rethrows a cancelled cancel call and reports an unreachable daemon as an unconfirmed cancellation", async () => {
+    const send = vi.fn();
+    const client = vi.fn(async (callScope?: { signal?: AbortSignal }) => {
+      if (callScope?.signal?.aborted)
+        throw new DaemonTransportError("DAEMON_UNAVAILABLE", "MCP call cancelled before dispatch", {
+          delivery: "not_sent"
+        });
+      throw new DaemonTransportError("DAEMON_UNAVAILABLE", "connect ECONNREFUSED", {
+        reason: "connect_error"
+      });
+    });
+    const manager = createApprovalManager({ ...harness(send), client } as unknown as McpConnection);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      manager.cancel(approvalId, { deadlineAt: Date.now() + 100, signal: controller.signal })
+    ).rejects.toMatchObject({ code: "DAEMON_UNAVAILABLE", details: { delivery: "not_sent" } });
+    expect(client).toHaveBeenCalledOnce();
+    expect((await manager.cancel(approvalId, scope())).data).toMatchObject({
+      error: { code: "APPROVAL_UNKNOWN", details: { cancellation: "unconfirmed" } }
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+  it("reports an unsent cancel outside a daemon start as an unconfirmed cancellation", async () => {
+    const send = vi.fn();
+    const client = vi.fn(async () => {
+      throw new DaemonTransportError("DAEMON_UNAVAILABLE", "Bridge is not connected", {
+        delivery: "not_sent"
+      });
+    });
+    const manager = createApprovalManager({ ...harness(send), client } as unknown as McpConnection);
+    const result = await manager.cancel(approvalId, {
+      deadlineAt: Date.now() + 100,
+      signal: new AbortController().signal
+    });
+    expect(result.data).toMatchObject({
+      error: { code: "APPROVAL_UNKNOWN", details: { cancellation: "unconfirmed" } }
+    });
+    expect(client).toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
   it("does not cancel another client's reused approval on shutdown", async () => {
     vi.useFakeTimers();

@@ -315,3 +315,29 @@ Download creation uses exclusive file creation followed by parent and target rev
 writing content. A concurrent replacement of the destination parent can still leave an empty
 file outside the allowed directory. The server writes no downloaded content there and does not
 attempt cleanup of an arbitrary external path. Existing destination files are not overwritten.
+
+### Claude Desktop extension
+
+The extension runs its server and its managed daemon as processes of the signed-in user, with
+the same trust boundary as `mcp serve`: loopback transport, the device credential from the
+per-user configuration, the world's command policy, and GM approval. The *File folders* setting
+is the only source of allowed directories for the extension; with no folders, the local file
+tools are not registered. Tool permissions that Claude Desktop remembers, such as *Always allow*,
+cover calling a tool and never replace the command policy or a GM decision in Foundry.
+
+This release does not sign the extension. Its integrity rests on downloading
+`fvtt-world-cli.mcpb` from the project's GitHub releases, and Claude Desktop cannot attest who
+built the file. Signing is planned as a separate step once the extension has been checked on real
+installations.
+
+The extension's files hold no local state. The configuration, the device credential, the pairing
+page token, the pairings, and `logs/daemon.log` live in the per-user configuration directory,
+shared with the CLI and `mcp serve`. Updating or removing the extension is therefore expected to
+leave them in place, so a reinstall reuses the existing pairings; how Claude Desktop updates and
+removes an extension has not been checked yet. A daemon that was running exits after its idle
+grace once nothing holds it, and a newer release replaces an idle one of an older release under
+the rules in [Daemon lifecycle](#daemon-lifecycle). Cleanup is manual. The daemon performs
+`auth list`, `auth revoke <pairingId>`, and `auth prune`, so these commands work only while a
+daemon runs; deleting the configuration directory removes all local state without one.
+[Getting started](getting-started.md#removing-the-local-state) lists the paths and how to run a
+daemon for cleanup.

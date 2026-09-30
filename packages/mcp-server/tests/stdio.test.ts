@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -48,7 +48,7 @@ describe("stdio protocol negotiation", () => {
           "--conditions=fvtt-source",
           "--import",
           "tsx/esm",
-          resolve("packages/mcp-server/src/stdio.ts"),
+          resolve("packages/mcp-server/src/entry.ts"),
           "--daemon-url",
           daemonUrl
         ],
@@ -68,13 +68,8 @@ describe("stdio protocol negotiation", () => {
         const result = await client.callTool({ name: "workflow_guide", arguments: { section: "approval" } });
         expect(result.isError).not.toBe(true);
         expect(JSON.stringify(result.structuredContent)).toContain("approval");
-        await vi.waitFor(
-          async () => {
-            const status = await client.callTool({ name: "bridge_status", arguments: {} });
-            expect(status.structuredContent).toMatchObject({ data: { daemon: { available: true } } });
-          },
-          { timeout: 10000 }
-        );
+        const status = await client.callTool({ name: "bridge_status", arguments: {} });
+        expect(status.structuredContent).toMatchObject({ data: { daemon: { available: true } } });
       } finally {
         await client.close();
       }

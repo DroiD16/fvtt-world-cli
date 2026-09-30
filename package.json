@@ -13,6 +13,7 @@
   ],
   "scripts": {
     "build": "npm run build --workspace @fvtt-world-cli/protocol && npm run build --workspace @fvtt-world-cli/mcp-server && npm run build:app --workspace fvtt-world-cli",
+    "build:mcpb": "node scripts/build-mcpb.mjs",
     "format": "prettier --write \"**/*.{js,mjs,ts,json}\"",
     "format:check": "prettier --check \"**/*.{js,mjs,ts,json}\"",
     "prepare": "npm run build",
@@ -23,12 +24,14 @@
     "release:artifacts": "node scripts/build-release-artifacts.mjs",
     "release:foundry": "node scripts/publish-foundry-release.mjs",
     "smoke:live": "node scripts/live-smoke.mjs",
+    "smoke:mcp": "node scripts/mcp-live-smoke.mjs",
     "test": "npm run format:check && vitest run && npm run check:bin",
     "test:watch": "vitest",
     "typecheck": "tsc --project tsconfig.json",
     "check:bin": "node scripts/check-bin.mjs"
   },
   "devDependencies": {
+    "@anthropic-ai/mcpb": "2.1.2",
     "@types/node": "^22.15.3",
     "esbuild": "0.28.2",
     "prettier": "3.9.6",

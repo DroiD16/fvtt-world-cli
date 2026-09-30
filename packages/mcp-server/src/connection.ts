@@ -17,14 +17,21 @@ import {
   type StopDaemonResult
 } from "fvtt-world-cli/lib";
 import { untilAborted } from "./abort.js";
+import type { CallScope } from "./approval.js";
 
 export interface McpConnection {
   start(): void;
-  client(signal?: AbortSignal): Promise<PersistentDaemonClient>;
-  info(): Promise<DaemonInfo>;
-  stop(): Promise<StopDaemonResult>;
+  client(scope?: CallScope): Promise<PersistentDaemonClient>;
+  info(scope: CallScope): Promise<DaemonInfo>;
+  stop(scope: CallScope): Promise<StopDaemonResult>;
   close(): Promise<void>;
   readonly error: unknown;
+}
+
+function cancelled() {
+  return new DaemonTransportError("DAEMON_UNAVAILABLE", "MCP call cancelled before dispatch", {
+    delivery: "not_sent"
+  });
 }
 
 export function createMcpConnection({
@@ -128,23 +135,31 @@ export function createMcpConnection({
     });
   }
 
+  async function started({ deadlineAt, signal }: CallScope) {
+    if (connecting) {
+      let timer: NodeJS.Timeout | undefined;
+      const expired = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, Math.max(0, deadlineAt - Date.now()));
+      });
+      const work = Promise.race([connecting, expired]);
+      await (signal ? untilAborted(work, signal) : work);
+      clearTimeout(timer);
+    }
+    if (signal?.aborted) throw cancelled();
+    if (connecting)
+      throw new DaemonTransportError("DAEMON_UNAVAILABLE", "The local helper is still starting", {
+        starting: true,
+        delivery: "not_sent"
+      });
+  }
+
   return {
     start() {
       schedule();
     },
-    async client(signal) {
-      const cancelled = () =>
-        new DaemonTransportError("DAEMON_UNAVAILABLE", "MCP call cancelled before dispatch", {
-          delivery: "not_sent"
-        });
-      if (signal?.aborted) throw cancelled();
-      if (connecting) {
-        if (!signal) await connecting;
-        else {
-          await untilAborted(connecting, signal);
-          if (signal.aborted) throw cancelled();
-        }
-      }
+    async client(scope) {
+      if (scope) await started(scope);
+      else await connecting;
       if (!client)
         throw (
           failure ??
@@ -154,10 +169,12 @@ export function createMcpConnection({
         );
       return client;
     },
-    info() {
+    async info(scope) {
+      await started(scope);
       return readDaemonInfo(control());
     },
-    async stop() {
+    async stop(scope) {
+      await started(scope);
       return stopDaemon({ ...control(), mode: "explicit" });
     },
     async close() {

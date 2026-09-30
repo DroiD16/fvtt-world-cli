@@ -352,6 +352,11 @@ No directories means no local listing, upload, or download tools. Paths containi
 Unicode stay single arguments. `--inline-result-bytes <bytes>` sets the inline response budget;
 `--idle-minutes <minutes>` sets the managed daemon's idle grace when starting it.
 
+The Claude Desktop extension runs the same server and tools from its bundle. Its *File folders*
+setting takes the place of `--allow-dir`, and an empty setting means no local file tools. The
+extension starts its managed daemon from the bundle instead of through `bridge serve`, with the
+default idle grace and inline budget.
+
 The tools are:
 
 | Tool | Use |
@@ -398,8 +403,11 @@ The shared [agent workflow](agent-workflow.md) describes targeting, previews, re
 
 When readiness fails, follow `bridge_status.userGuidance`. Confirm that the module is enabled in
 the intended world and ask the GM to connect the bridge. An explicitly stopped daemon requires
-restarting the MCP connection. Pairing approval belongs to the human; agents can request opening
-the page but cannot approve it. The daemon opens the [pairing approval page](#pairing-approval-page)
-when Foundry sends a request; `pairing_open` opens it again when the tab did not appear or was
-closed. `bridge_status` reports waiting requests without their codes, together with the outcome of
-the last attempt to open the page.
+restarting the MCP connection. A call that ends its wait while the daemon is still starting returns
+`details.starting: true`; nothing was sent, and the request can be repeated. `bridge_status` shows
+this as `daemon.starting`, `command_list` and `command_describe` show the policy reason `starting`,
+and `approval_await` keeps returning `approval_pending`. Pairing approval belongs to the human;
+agents can request opening the page but cannot approve it. The daemon opens
+the [pairing approval page](#pairing-approval-page) when Foundry sends a request; `pairing_open`
+opens it again when the tab did not appear or was closed. `bridge_status` reports waiting requests
+without their codes, together with the outcome of the last attempt to open the page.

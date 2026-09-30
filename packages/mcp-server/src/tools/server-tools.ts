@@ -13,14 +13,16 @@ export function registerServerTools(registry: ToolRegistry) {
     "Check daemon availability, connected world, policy, pairing requests and allowed local folders before world work. State is diagnostic; this does not undo an intentional stop.",
     empty,
     { readOnly: true },
-    async () => {
+    async (_args, scope) => {
       let info;
       try {
-        info = await registry.connection.info();
+        info = await registry.connection.info(scope);
       } catch (error) {
-        const failure = serializeMcpError(registry.connection.error ?? error);
+        const thrown = serializeMcpError(error);
+        const starting = thrown.details?.starting === true;
+        const failure = starting ? thrown : serializeMcpError(registry.connection.error ?? error);
         return registry.value("bridge_status", {
-          daemon: { available: false, error: failure },
+          daemon: starting ? { available: false, starting } : { available: false, error: failure },
           world: { known: false },
           policy: { known: false },
           pairing: { known: false },
@@ -39,7 +41,7 @@ export function registerServerTools(registry: ToolRegistry) {
       if (!compatible) status.userGuidance = USER_GUIDANCE.mismatch;
       else {
         try {
-          const client = await registry.connection.client();
+          const client = await registry.connection.client(scope);
           const pending = await client.requestControl({
             operation: "auth.pending",
             params: {},
@@ -76,7 +78,7 @@ export function registerServerTools(registry: ToolRegistry) {
             const world = await client.send({ command: "system.info", params: {}, timeoutMs: 5000 });
             if (world.ok) status.world = { known: true, ...(world.result as object) };
             else status.world = { known: false, error: world.error };
-            status.policy = await readWorldPolicy(registry.connection);
+            status.policy = await readWorldPolicy(registry.connection, scope);
           } else if (!status.userGuidance)
             status.userGuidance = info.bridge.worldId ? USER_GUIDANCE.disconnected : USER_GUIDANCE.noWorld;
         } catch (error) {
@@ -94,9 +96,9 @@ export function registerServerTools(registry: ToolRegistry) {
     "Ask the local helper to open the human pairing approval page in the browser. Use again if the page was lost. This never approves a pairing and returns no secret URL.",
     empty,
     { readOnly: false, destructive: false },
-    async () => {
+    async (_args, scope) => {
       const result = await (
-        await registry.connection.client()
+        await registry.connection.client(scope)
       ).requestControl({ operation: "auth.open", params: {}, timeoutMs: 5000 });
       if (!result.ok)
         throw new McpAdapterError(result.error!.code, result.error!.message, result.error!.details);
@@ -159,6 +161,14 @@ export function registerServerTools(registry: ToolRegistry) {
     "Stop the shared managed local helper ONLY when the user directly asks. Other MCP/CLI clients lose their connections. This works through authenticated HTTP even when world protocol versions differ.",
     empty,
     { readOnly: false },
-    async () => registry.value("bridge_stop", await registry.connection.stop())
+    async (_args, scope) => {
+      try {
+        await registry.connection.info(scope);
+      } catch (error) {
+        if (serializeMcpError(error).details?.delivery === "not_sent") throw error;
+        throw registry.connection.error ?? error;
+      }
+      return registry.value("bridge_stop", await registry.connection.stop(scope));
+    }
   );
 }

@@ -6,7 +6,7 @@ import {
   getCommandDefinition,
   isReadOnlyCommand
 } from "@fvtt-world-cli/protocol";
-import { localErrorEnvelope, localSuccessEnvelope } from "fvtt-world-cli/lib";
+import { DaemonTransportError, localErrorEnvelope, localSuccessEnvelope } from "fvtt-world-cli/lib";
 import { createMcpServer } from "../src/server.js";
 import { USER_GUIDANCE } from "../src/guidance.js";
 import type { McpConnection } from "../src/connection.js";
@@ -18,7 +18,8 @@ afterEach(async () => {
 });
 async function harness(
   inlineResultBytes = 1024 * 1024,
-  revision: "2026-07-28" | "2025-11-25" = "2025-11-25"
+  revision: "2026-07-28" | "2025-11-25" = "2025-11-25",
+  overrides: Partial<McpConnection> = {}
 ) {
   const send = vi.fn(async () => localSuccessEnvelope({ value: true }));
   const requestControl = vi.fn(async () => localSuccessEnvelope({ opened: true }));
@@ -32,7 +33,8 @@ async function harness(
     }),
     close: async () => {},
     stop: async () => ({ stopped: true }),
-    error: null
+    error: null,
+    ...overrides
   } as unknown as McpConnection;
   const server = await createMcpServer({
     connection,
@@ -215,6 +217,74 @@ describe("MCP tools", () => {
       error: { code: "PAIRING_OPEN_FAILED", details: { reason: "opener_failed" } },
       userGuidance: USER_GUIDANCE.pairingFailed
     });
+  });
+
+  it("reports a daemon start that outlasts the call deadline as starting instead of unavailable", async () => {
+    const starting = async () => {
+      throw new DaemonTransportError("DAEMON_UNAVAILABLE", "The local helper is still starting", {
+        starting: true,
+        delivery: "not_sent"
+      });
+    };
+    const info = vi.fn(starting);
+    const stop = vi.fn(starting);
+    const { call } = await harness(undefined, undefined, { info, stop });
+    expect((await call("bridge_status")).data).toMatchObject({
+      daemon: { available: false, starting: true },
+      userGuidance: USER_GUIDANCE.starting
+    });
+    expect((await call("command_describe", { name: "actor.update" })).data.policy).toEqual({
+      applied: false,
+      reason: "starting"
+    });
+    expect((await call("bridge_stop")).data).toMatchObject({
+      error: { code: "DAEMON_UNAVAILABLE", details: { starting: true } },
+      userGuidance: USER_GUIDANCE.starting
+    });
+    expect(info).toHaveBeenLastCalledWith({
+      deadlineAt: expect.any(Number),
+      signal: expect.any(AbortSignal)
+    });
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed bridge_stop with the connection failure that bridge_status reports", async () => {
+    const occupied = new DaemonTransportError("DAEMON_PORT_OCCUPIED", "Something else listens on the port", {
+      reason: "occupied"
+    });
+    const stop = async () => {
+      throw new DaemonTransportError("INVALID_MESSAGE", "Daemon control response has an unexpected shape");
+    };
+    const { call } = await harness(undefined, undefined, { info: stop, stop, error: occupied });
+    expect((await call("bridge_status")).data.daemon.error).toMatchObject({ code: "DAEMON_PORT_OCCUPIED" });
+    expect((await call("bridge_stop")).data).toMatchObject({
+      error: { code: "DAEMON_PORT_OCCUPIED", details: { reason: "occupied" } },
+      userGuidance: USER_GUIDANCE.unavailable
+    });
+  });
+
+  it("reports a failed bridge_stop with the error of the daemon it reached", async () => {
+    const mismatch = new DaemonTransportError("DAEMON_VERSION_MISMATCH", "A busy daemon of another release", {
+      replacement: "refused",
+      reason: "DAEMON_BUSY",
+      pid: 4242
+    });
+    const stop = vi.fn(async () => {
+      throw new DaemonTransportError(
+        "DAEMON_STOP_TIMEOUT",
+        "Daemon instance old (pid 4242) was still bound",
+        {
+          reason: "stop_timeout",
+          instanceId: "old",
+          pid: 4242
+        }
+      );
+    });
+    const { call } = await harness(undefined, undefined, { stop, error: mismatch });
+    expect((await call("bridge_stop")).data).toMatchObject({
+      error: { code: "DAEMON_STOP_TIMEOUT", details: { reason: "stop_timeout", pid: 4242 } }
+    });
+    expect(stop).toHaveBeenCalledOnce();
   });
 
   it("opens pairing through the control adapter without exposing daemon data", async () => {
