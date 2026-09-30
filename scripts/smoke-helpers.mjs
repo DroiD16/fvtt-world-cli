@@ -165,6 +165,14 @@ export async function removeSmokeRunFiles({
     remaining: [],
     leftovers: []
   };
+  const refuse = (items, error) => {
+    outcome.reason = error instanceof Error ? error.message : String(error);
+    outcome.remaining = items.map((item) => item.path);
+    for (const item of items) {
+      outcome.leftovers.push({ kind: item.kind, path: item.path, status: `failed: ${outcome.reason}` });
+    }
+    return outcome;
+  };
   let diskPaths;
   try {
     diskPaths = resolveSmokeRunPaths(
@@ -174,14 +182,7 @@ export async function removeSmokeRunFiles({
       artifacts.map((artifact) => artifact.path)
     );
   } catch (error) {
-    outcome.reason = error instanceof Error ? error.message : String(error);
-    outcome.remaining = artifacts.map((artifact) => artifact.path);
-    outcome.leftovers = artifacts.map((artifact) => ({
-      kind: artifact.kind,
-      path: artifact.path,
-      status: `failed: ${outcome.reason}`
-    }));
-    return outcome;
+    return refuse(artifacts, error);
   }
   const entries = artifacts
     .map((artifact, index) => ({ ...artifact, diskPath: diskPaths[index] }))
@@ -230,12 +231,7 @@ export async function removeSmokeRunFiles({
       deletable.map((entry) => entry.path)
     );
   } catch (error) {
-    outcome.reason = error instanceof Error ? error.message : String(error);
-    outcome.remaining = deletable.map((entry) => entry.path);
-    for (const entry of deletable) {
-      outcome.leftovers.push({ kind: entry.kind, path: entry.path, status: `failed: ${outcome.reason}` });
-    }
-    return outcome;
+    return refuse(deletable, error);
   }
   let missing = null;
   try {
