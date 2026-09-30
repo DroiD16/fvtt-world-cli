@@ -30,6 +30,7 @@ import {
   policyBehavior,
   removeRunJournals,
   removeSmokeRunFiles,
+  resolveSmokeRunPaths,
   sourceRevision,
   stopGmClient
 } from "./smoke-helpers.mjs";
@@ -106,8 +107,8 @@ function parseArgs(argv) {
     else if (arg === "--help" || arg === "-h") {
       process.stdout.write(
         [
-          "Usage: npm run smoke:mcp -- --actor-id <id> (--gm-client-cmd <shell command> | --gm-control <url>)",
-          "                          [--foundry-data-dir <path>] [--max-minutes <n>] [--json]",
+          "Usage: npm run smoke:mcp -- --actor-id <id> --foundry-data-dir <path>",
+          "                          (--gm-client-cmd <shell command> | --gm-control <url>) [--max-minutes <n>] [--json]",
           "",
           "Drives the MCP server (`mcp serve` from source) with the SDK client over stdio against the",
           "live test world, using the isolated config under .local/testing/xdg-config. The GM control",
@@ -116,15 +117,22 @@ function parseArgs(argv) {
           "policy afterwards; --gm-client-cmd starts a GM client that owns one.",
           "The run deletes everything it creates, including journals whose creation it never saw answered.",
           "The supported Foundry versions cannot delete files, so --foundry-data-dir (or",
-          "FVTT_WORLD_CLI_TEST_FOUNDRY_DATA_DIR) names the instance's Data directory and the run removes",
-          "its own worlds/<world>/fvtt-world-cli/smoke/mcp-<stamp> directory there, failing if it cannot;",
-          "without it the summary lists those paths under leftovers.",
+          "FVTT_WORLD_CLI_TEST_FOUNDRY_DATA_DIR) is required: it names the instance's Data directory, the",
+          "run stops before its first write when that directory holds no directory for the connected",
+          "world, and it removes its own worlds/<world>/fvtt-world-cli/smoke/mcp-<stamp> directory there.",
+          "Cleanup it cannot finish fails the run, and the summary lists what remains under leftovers.",
           `--max-minutes aborts a longer run (default ${WATCHDOG_DEFAULT_MINUTES}); cleanup still executes.`,
           ""
         ].join("\n")
       );
       process.exit(0);
     }
+  }
+  if (!options.foundryDataDir) {
+    throw new Error(
+      "Foundry Data dir is required; pass --foundry-data-dir <path> or set " +
+        "FVTT_WORLD_CLI_TEST_FOUNDRY_DATA_DIR"
+    );
   }
   return options;
 }
@@ -451,6 +459,21 @@ async function main(options) {
       { allowedDirectories: bridge.status.allowedDirectories }
     );
     const worldId = summary.environment.worldId;
+    const smokeDirectory = `worlds/${worldId}/fvtt-world-cli/smoke/mcp-${stamp}`;
+    let destinationError = null;
+    try {
+      resolveSmokeRunPaths(options.foundryDataDir, worldId, smokeDirectory, []);
+    } catch (error) {
+      destinationError = error instanceof Error ? error.message : String(error);
+    }
+    if (
+      !step(summary, "--foundry-data-dir holds the connected world", destinationError === null, {
+        foundryDataDir: options.foundryDataDir,
+        reason: destinationError
+      })
+    ) {
+      return summary;
+    }
 
     const storedPolicy = await evaluateInGmPage(
       options.gmControlUrl,
@@ -687,7 +710,6 @@ async function main(options) {
       }
     );
 
-    const smokeDirectory = `worlds/${worldId}/fvtt-world-cli/smoke/mcp-${stamp}`;
     created.run = { worldId, directory: smokeDirectory };
     for (const path of [
       `worlds/${worldId}/fvtt-world-cli`,
@@ -849,7 +871,7 @@ async function main(options) {
           status: `failed: ${code ?? removed.thrown}`
         });
     }
-    if (unsupported.length > 0 && options.foundryDataDir) {
+    if (unsupported.length > 0) {
       const removal = removeSmokeRunFiles(
         options.foundryDataDir,
         created.run.worldId,
@@ -864,15 +886,6 @@ async function main(options) {
         const artifact = unsupported.find((entry) => entry.path === path);
         summary.leftovers.push({ kind: artifact.kind, path, status: `failed: ${removal.reason}` });
       }
-    } else if (unsupported.length > 0) {
-      for (const artifact of unsupported) {
-        summary.leftovers.push({ kind: artifact.kind, path: artifact.path, status: "skipped: unsupported" });
-      }
-      skip(
-        summary,
-        "Foundry file cleanup",
-        `skipped: unsupported; this Foundry version cannot delete managed files or directories and no --foundry-data-dir was given, so these stay: ${unsupported.map((entry) => entry.path).join(", ")}`
-      );
     }
     if (policy) {
       try {
@@ -940,6 +953,9 @@ async function main(options) {
         .filter(Boolean)
         .slice(-10);
     }
+    step(summary, "cleanup(nothing left behind)", summary.leftovers.length === 0, {
+      leftovers: summary.leftovers.length
+    });
     await stopGmClient();
     rmSync(localDirectory, { recursive: true, force: true });
   }
