@@ -167,7 +167,8 @@ command system ping
 
 command system info
   aliases=[]
-  summary=Report the connected Foundry runtime, world, GM user, bridge state, and effective limits.
+  summary=Report the connected Foundry runtime, world, GM user, bridge state, effective limits, and module counts.
+  opt --include <fields> | parser=parseSystemInfoIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated extra fields (modules adds the installed module list)
 
 command system reload
   aliases=[]
