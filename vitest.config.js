@@ -8,6 +8,7 @@ export default defineConfig({
   },
   test: {
     include: ["packages/**/tests/**/*.test.{js,ts}"],
-    environment: "node"
+    environment: "node",
+    setupFiles: ["./vitest.setup.js"]
   }
 });

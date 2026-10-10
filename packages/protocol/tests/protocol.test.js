@@ -6388,7 +6388,8 @@ describe("protocol contract", () => {
         patch: { name: "Renamed" }
       },
       "scene.token.get": { sceneId: "scene-1", tokenId: "token-1" },
-      "compendium.get": { pack: "world.x", entryId: "e-1" }
+      "compendium.get": { pack: "world.x", entryId: "e-1" },
+      "system.info": {}
     });
 
     const INCLUDE_COMMANDS = Object.freeze(Object.keys(INCLUDE_BASES));
@@ -6397,6 +6398,7 @@ describe("protocol contract", () => {
     const ACTOR_INCLUDE_ENUM = Object.freeze([
       "flags",
       "effects",
+      "items",
       "items.flags",
       "items.effects",
       "prepared"
@@ -6404,10 +6406,12 @@ describe("protocol contract", () => {
     const TOKEN_INCLUDE_ENUM = Object.freeze(["prepared"]);
 
     const COMPENDIUM_INCLUDE_ENUM = Object.freeze(["effects"]);
+    const SYSTEM_INFO_INCLUDE_ENUM = Object.freeze(["modules"]);
     const expectedIncludeEnum = (command) => {
       if (command === "actor.get" || command === "actor.get-many") return ACTOR_INCLUDE_ENUM;
       if (command === "scene.token.get") return TOKEN_INCLUDE_ENUM;
       if (command === "compendium.get") return COMPENDIUM_INCLUDE_ENUM;
+      if (command === "system.info") return SYSTEM_INFO_INCLUDE_ENUM;
       return BASE_INCLUDE_ENUM;
     };
 
@@ -6434,7 +6438,9 @@ describe("protocol contract", () => {
       }
     });
 
-    it("accepts the scoped-nested items.* values ONLY on actor.get; item-level reads reject them", () => {
+    it("accepts items and the scoped-nested items.* values ONLY on actor reads; item-level reads reject them", () => {
+      expectValid("actor.get", { actorId: "actor-1", include: ["items"] });
+      expectValid("actor.get-many", { ids: ["actor-1"], include: ["items"] });
       expectValid("actor.get", { actorId: "actor-1", include: ["items.flags"] });
       expectValid("actor.get", { actorId: "actor-1", include: ["items.effects"] });
       expectValid("actor.get", {
@@ -6448,7 +6454,8 @@ describe("protocol contract", () => {
           command === "actor.get" ||
           command === "actor.get-many" ||
           command === "scene.token.get" ||
-          command === "compendium.get"
+          command === "compendium.get" ||
+          command === "system.info"
         ) {
           continue;
         }
@@ -6458,6 +6465,7 @@ describe("protocol contract", () => {
           { ...base, include: ["items.flags"] },
           "$.params.include[0] must be one of flags"
         );
+        expectRejected(command, { ...base, include: ["items"] }, "$.params.include[0] must be one of flags");
       }
     });
 
@@ -6558,7 +6566,10 @@ describe("protocol contract", () => {
     it("carries include on actor/item get-many but NOT on journal/scene/macro/playlist/table get-many", () => {
       expect(COMMAND_DEFINITIONS["actor.get-many"].paramsSchema.properties.include).toEqual({
         type: "array",
-        items: { type: "string", enum: ["flags", "effects", "items.flags", "items.effects", "prepared"] }
+        items: {
+          type: "string",
+          enum: ["flags", "effects", "items", "items.flags", "items.effects", "prepared"]
+        }
       });
       expect(COMMAND_DEFINITIONS["item.get-many"].paramsSchema.properties.include).toEqual({
         type: "array",

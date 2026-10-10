@@ -1,5 +1,5 @@
 import { executeRemoteCommand } from "../exec.js";
-import { parseCompendiumFieldsList, parseCompendiumIncludeFields } from "../parse.js";
+import { parseCompendiumFieldsList, parseIncludeFor } from "../parse.js";
 import {
   type NameFilterOptions,
   type PaginationOptions,
@@ -73,7 +73,7 @@ export function registerCompendium({ program, dependencies }: RegistrationContex
     .option(
       "--include <fields>",
       "Comma-separated extra fields to include (allowed: effects)",
-      parseCompendiumIncludeFields
+      parseIncludeFor("compendium.get")
     )
     .action(async function getCompendiumEntry(options: GetCompendiumEntryOptions) {
       await executeRemoteCommand({

@@ -16,7 +16,7 @@ import {
   type EffectFieldOptions
 } from "../params.js";
 import { executeRemoteCommand } from "../exec.js";
-import { parseIdList, parseIncludeFields, parseNumber } from "../parse.js";
+import { parseIdList, parseIncludeFor, parseNumber } from "../parse.js";
 import {
   addActorFieldOptions,
   addActorIncludeOption,
@@ -306,7 +306,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     ).option(
       "--include <fields>",
       "Comma-separated extra fields to include per row (allowed: flags, effects)",
-      parseIncludeFields
+      parseIncludeFor("actor.item.list")
     )
   ).action(async function listActorItems(options: ListActorItemsOptions) {
     await executeRemoteCommand({

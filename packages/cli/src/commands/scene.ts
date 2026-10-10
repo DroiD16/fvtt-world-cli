@@ -55,7 +55,7 @@ import {
   type TokenFieldOptions
 } from "../params.js";
 import { executeRemoteCommand } from "../exec.js";
-import { parseCsvList, parseIdList, parseNumber, parseTokenIncludeFields } from "../parse.js";
+import { parseCsvList, parseIdList, parseIncludeFor, parseNumber } from "../parse.js";
 import {
   addEffectFieldOptions,
   addEmbeddedItemFieldOptions,
@@ -566,7 +566,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     .option(
       "--include <fields>",
       "Comma-separated extra fields to include (allowed: prepared)",
-      parseTokenIncludeFields
+      parseIncludeFor("scene.token.get")
     )
     .action(async function getSceneToken(options: GetSceneTokenOptions) {
       await executeRemoteCommand({

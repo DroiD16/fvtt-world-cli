@@ -3,14 +3,18 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
   DISCOVERABLE_COMMAND_NAMES,
+  PROTOCOL_VERSION,
   getCommandDefinition,
-  isReadOnlyCommand
+  isReadOnlyCommand,
+  validateDaemonInfo
 } from "@fvtt-world-cli/protocol";
 import { DaemonTransportError, localErrorEnvelope, localSuccessEnvelope } from "fvtt-world-cli/lib";
+import { createSystemHandlers } from "../../foundry-module/scripts/handlers/system.js";
+import { buildPolicySnapshot } from "../../foundry-module/scripts/lib/policy.js";
 import { createMcpServer } from "../src/server.js";
 import { USER_GUIDANCE } from "../src/guidance.js";
 import type { McpConnection } from "../src/connection.js";
-import { resultByteLength } from "../src/results.js";
+import { DEFAULT_INLINE_RESULT_BYTES, resultByteLength } from "../src/results.js";
 
 const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
@@ -217,6 +221,83 @@ describe("MCP tools", () => {
       error: { code: "PAIRING_OPEN_FAILED", details: { reason: "opener_failed" } },
       userGuidance: USER_GUIDANCE.pairingFailed
     });
+  });
+
+  it("delivers bridge_status inline at the default budget for a connected world with 58 modules", async () => {
+    const modules = Array.from({ length: 58 }, (_, index) => ({
+      id: `community-module-${String(index).padStart(2, "0")}`,
+      title: `Community Module Number ${index} for Foundry`,
+      version: "13.0.5",
+      active: index % 14 !== 0
+    }));
+    const previousGame = (globalThis as { game?: unknown }).game;
+    (globalThis as { game?: unknown }).game = {
+      version: "13.351",
+      release: { version: "13.351", generation: 13 },
+      system: { id: "dnd5e", version: "5.3.3" },
+      world: { id: "ghosts-of-saltmarsh", title: "Ghosts of Saltmarsh" },
+      user: { id: "Gx4sBf3PZ6XzLwQk", name: "Gamemaster", isGM: true },
+      modules: { contents: modules, get: (id: string) => modules.find((module) => module.id === id) }
+    };
+    try {
+      const handlers = createSystemHandlers({
+        bridgeClient: {
+          getStatus: () => ({
+            status: "connected",
+            url: "ws://127.0.0.1:47833",
+            helloAcknowledged: true,
+            hasEstablishedSession: true,
+            lastConnectedAt: "2026-10-10T12:00:00.000Z",
+            reconnectAttempts: 0,
+            terminalStopReason: null,
+            protocolVersionMismatch: null
+          }),
+          getLimitsInfo: () => ({
+            uploadBytes: 104857600,
+            wsMaxPayloadBytes: 140858710,
+            uploadSource: "default"
+          })
+        }
+      });
+      const systemInfo = await handlers["system.info"]({});
+      const info = {
+        productVersion: PROTOCOL_VERSION,
+        protocolVersion: PROTOCOL_VERSION,
+        managed: true,
+        instanceId: "11111111-1111-1111-1111-111111111111",
+        pid: 280517,
+        startedAt: "2026-10-10T12:00:00.000Z",
+        uptimeMs: 60000,
+        daemonUrl: "ws://127.0.0.1:47833",
+        state: "running",
+        clients: { authorized: 2 },
+        bridge: { connected: true, worldId: "ghosts-of-saltmarsh", worldTitle: "Ghosts of Saltmarsh" },
+        requests: { pending: 0 },
+        approvals: { pending: 0 },
+        protectedResults: { count: 0, latestExpiresAt: null },
+        idle: { graceMs: 600000, exitAt: null }
+      };
+      expect(validateDaemonInfo(info).ok).toBe(true);
+      const send = vi.fn(async ({ command }: { command: string }) =>
+        localSuccessEnvelope(command === "system.info" ? systemInfo : buildPolicySnapshot({}))
+      );
+      const requestControl = vi.fn(async () => localSuccessEnvelope({ pending: [], lastPageOpen: null }));
+      const { call } = await harness(DEFAULT_INLINE_RESULT_BYTES, "2025-11-25", {
+        info: async () => info,
+        client: async () => ({ send, requestControl })
+      } as unknown as Partial<McpConnection>);
+
+      const status = await call("bridge_status");
+
+      expect(DEFAULT_INLINE_RESULT_BYTES).toBe(32 * 1024);
+      expect(status.delivery).toEqual({ mode: "inline" });
+      expect(status.data.world).toMatchObject({ known: true, moduleCount: 58, activeModuleCount: 53 });
+      expect(status.data.world).not.toHaveProperty("modules");
+      expect(status.data.world).not.toHaveProperty("commands");
+      expect(status.data.policy).toMatchObject({ applied: true });
+    } finally {
+      (globalThis as { game?: unknown }).game = previousGame;
+    }
   });
 
   it("reports a daemon start that outlasts the call deadline as starting instead of unavailable", async () => {
