@@ -326,8 +326,12 @@ Every world-actor result carries `itemCount`. The `items` array appears only whe
 or `actor.get-many` receives `include: ["items"]`, or `items.flags` or `items.effects`, which
 imply it. Each returned item carries `effectCount`, and its own `flags` and `effects` only when
 those are included. Actor create, update, clone, import, and ownership results return the count
-without the items. `itemCount` and the included `items` come from the stored actor, so they also
-cover an item that failed Foundry's validation and that `actor.item.list` therefore omits.
+without the items. `itemCount`, the included `items`, and each included item's `effectCount` and
+`effects` come from the stored actor source, so they also cover an item or effect that failed
+Foundry's validation. `actor.item.list`, `actor.item.get`, and the `actor.item.effect` reads return
+the loaded documents and omit such an item or effect. No `actor.item` or `actor.item.effect`
+command can read or write one either. Addressing such an item returns `ITEM_NOT_FOUND`, and
+addressing such an effect on a loaded item returns `EFFECT_NOT_FOUND`.
 `compendium.get` returns a pack entry as stored, so an Actor entry keeps its `items` and has no
 `itemCount`.
 
