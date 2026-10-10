@@ -331,8 +331,9 @@ without the items. `compendium.get` returns a pack entry as stored, so an Actor 
 
 `system.info` returns `moduleCount` and `activeModuleCount`. With `include: ["modules"]` it adds
 `modules`, one `{id, title, version, active}` entry per installed module. It carries no command
-inventory. The bridge handshake advertises the commands, and `commands` or MCP `command_list`
-report them under the world's policy.
+inventory. The bridge handshake advertises the commands the Foundry module supports, and
+`auth status` reports that set as `bridge.session.commands`. `commands` and MCP `command_list`
+list this release's command registry under the world's policy, not the advertised set.
 
 Broadcast actions report `dispatched` and target users rather than a confirmed player-side result.
 The active/inactive split is included where knowable.

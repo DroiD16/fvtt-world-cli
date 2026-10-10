@@ -215,7 +215,7 @@ inspect `auth pending`, then use `auth approve <code> --yes` for the selected re
 
 | Command | Effect |
 |---|---|
-| `auth status` | Show bridge state and public profile metadata |
+| `auth status` | Show bridge state, the commands the connected bridge advertised, and public profile metadata |
 | `auth pending` | List pending codes, expiry, and browser/world/GM identity |
 | `auth approve [code] [--yes]` | Approve a selected request; omit the code only when exactly one is pending |
 | `auth deny <code>` | Reject a pending request |
