@@ -368,6 +368,7 @@ async function main(options) {
       ...process.env,
       FVTT_WORLD_CLI_FORCE_SRC: "1",
       HOME: serverHome,
+      USERPROFILE: serverHome,
       XDG_CONFIG_HOME: configHome
     }).filter((entry) => entry[1] !== undefined)
   );
