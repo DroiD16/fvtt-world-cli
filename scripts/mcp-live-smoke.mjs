@@ -460,6 +460,12 @@ async function main(options) {
     ) {
       return summary;
     }
+    step(summary, "bridge_status(world connected arrives inline)", bridge.delivery === "inline", {
+      delivery: bridge.delivery,
+      moduleCount: world.moduleCount ?? null,
+      hasModules: Object.hasOwn(world, "modules"),
+      hasCommands: Object.hasOwn(world, "commands")
+    });
     step(
       summary,
       "bridge_status(allowed directories are the realpath of the configured folder)",
@@ -570,11 +576,39 @@ async function main(options) {
       params: { actorId: options.actorId }
     });
     const actor = (await readFullResult(session, actorRead)).value?.actor;
-    step(summary, "command_read(actor.get)", !actorRead.isError && actor?.id === options.actorId, {
-      name: actor?.name ?? null,
-      delivery: actorRead.content?.delivery?.mode ?? null,
-      error: dataOf(actorRead)?.error ?? actorRead.thrown ?? null
+    step(
+      summary,
+      "command_read(actor.get reports itemCount without items)",
+      !actorRead.isError &&
+        actor?.id === options.actorId &&
+        Number.isInteger(actor.itemCount) &&
+        !Object.hasOwn(actor, "items"),
+      {
+        name: actor?.name ?? null,
+        itemCount: actor?.itemCount ?? null,
+        delivery: actorRead.content?.delivery?.mode ?? null,
+        error: dataOf(actorRead)?.error ?? actorRead.thrown ?? null
+      }
+    );
+    const actorItemsRead = await call(session, "command_read", {
+      name: "actor.get",
+      params: { actorId: options.actorId, include: ["items"] }
     });
+    const actorWithItems = (await readFullResult(session, actorItemsRead)).value?.actor;
+    step(
+      summary,
+      "command_read(actor.get with include items returns every owned item)",
+      !actorItemsRead.isError &&
+        Array.isArray(actorWithItems?.items) &&
+        actorWithItems.items.length === actor?.itemCount &&
+        actorWithItems.itemCount === actor?.itemCount,
+      {
+        itemCount: actorWithItems?.itemCount ?? null,
+        items: Array.isArray(actorWithItems?.items) ? actorWithItems.items.length : null,
+        delivery: actorItemsRead.content?.delivery?.mode ?? null,
+        error: dataOf(actorItemsRead)?.error ?? actorItemsRead.thrown ?? null
+      }
+    );
     const readRejected = await call(session, "command_read", {
       name: "actor.update",
       params: { actorId: options.actorId, patch: { name: "never sent" } }
