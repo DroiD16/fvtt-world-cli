@@ -4,7 +4,7 @@ import { PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 
 import { McpAdapterError } from "./errors.js";
 
-export const DEFAULT_INLINE_RESULT_BYTES = 24 * 1024;
+export const DEFAULT_INLINE_RESULT_BYTES = 32 * 1024;
 export const MCP_SERVER_INFO = { name: "fvtt-world-cli", version: PROTOCOL_VERSION };
 
 export type Operation = Record<string, unknown>;
