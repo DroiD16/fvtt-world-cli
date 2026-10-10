@@ -40,10 +40,14 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const cliPath = resolve(repoRoot, "packages/cli/bin/fvtt-world-cli.js");
 const configHome =
   process.env.FVTT_WORLD_CLI_TEST_XDG_CONFIG_HOME || resolve(repoRoot, ".local/testing/xdg-config");
+const serverHome = mkdtempSync(join(tmpdir(), "fvtt-world-cli-mcp-smoke-home-"));
 const serverEnvironment = Object.fromEntries(
-  Object.entries({ ...process.env, FVTT_WORLD_CLI_FORCE_SRC: "1", XDG_CONFIG_HOME: configHome }).filter(
-    (entry) => entry[1] !== undefined
-  )
+  Object.entries({
+    ...process.env,
+    FVTT_WORLD_CLI_FORCE_SRC: "1",
+    HOME: serverHome,
+    XDG_CONFIG_HOME: configHome
+  }).filter((entry) => entry[1] !== undefined)
 );
 const DECLARED_TOOLS = JSON.parse(
   readFileSync(resolve(repoRoot, "packages/mcp-server/mcpb/manifest.template.json"), "utf8")
@@ -1033,6 +1037,7 @@ async function main(options) {
     });
     await stopGmClient();
     rmSync(localDirectory, { recursive: true, force: true });
+    rmSync(serverHome, { recursive: true, force: true });
   }
 }
 

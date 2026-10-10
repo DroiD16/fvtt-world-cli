@@ -48,6 +48,7 @@ try {
       ...process.env,
       FVTT_WORLD_CLI_FORCE_SRC: undefined,
       ...env,
+      HOME: configHome,
       XDG_CONFIG_HOME: configHome
     };
     const help = run(`bin --help in ${mode} mode`, process.execPath, [binPath, "--help"], {
