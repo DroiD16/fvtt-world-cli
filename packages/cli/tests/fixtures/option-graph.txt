@@ -168,7 +168,7 @@ command system ping
 command system info
   aliases=[]
   summary=Report the connected Foundry runtime, world, GM user, bridge state, effective limits, and module counts.
-  opt --include <fields> | parser=parseSystemInfoIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated extra fields (modules adds the installed module list)
+  opt --include <fields> | parser=parseIncludeFor(system.info) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated extra fields (modules adds the installed module list)
 
 command system reload
   aliases=[]
@@ -382,7 +382,7 @@ command scene token get
   summary=Read one token of a scene.
   opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
   opt --token-id <tokenId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Token id
-  opt --include <fields> | parser=parseTokenIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated extra fields to include (allowed: prepared)
+  opt --include <fields> | parser=parseIncludeFor(scene.token.get) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated extra fields to include (allowed: prepared)
 
 command scene token create
   aliases=[]
@@ -493,7 +493,7 @@ command scene token item create
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Item sort value
   opt --system-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Item system payload as JSON object
   opt --data-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra item fields (e.g. flags, effects) as a JSON object (merged last)
-  opt --include <fields> | parser=parseIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
+  opt --include <fields> | parser=parseIncludeFor(scene.token.item.create) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
 
 command scene token item update
   aliases=[]
@@ -506,7 +506,7 @@ command scene token item update
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=New item sort value
   opt --system-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Item system patch as JSON object
   opt --patch-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra item patch fields (e.g. flags) as a JSON object (merged last)
-  opt --include <fields> | parser=parseIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
+  opt --include <fields> | parser=parseIncludeFor(scene.token.item.update) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
 
 command scene token item clone
   aliases=[]
@@ -1451,13 +1451,13 @@ command item get
   aliases=[]
   summary=Read one world item by id.
   opt --item-id <itemId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Item id
-  opt --include <fields> | parser=parseIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present on this command, so this option currently has no effect
+  opt --include <fields> | parser=parseIncludeFor(item.get) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present on this command, so this option currently has no effect
 
 command item get-many
   aliases=[]
   summary=Read several world items by id in one request.
   opt --ids <list> | parser=parseIdList | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Comma-separated item ids (atomic: all must exist)
-  opt --include <fields> | parser=parseIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present on this command, so this option currently has no effect
+  opt --include <fields> | parser=parseIncludeFor(item.get-many) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present on this command, so this option currently has no effect
 
 command item create
   aliases=[]
@@ -1471,7 +1471,7 @@ command item create
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Item sort value
   opt --system-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Item system payload as JSON object
   opt --data-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra item fields (e.g. flags) as a JSON object (merged last)
-  opt --include <fields> | parser=parseIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
+  opt --include <fields> | parser=parseIncludeFor(item.create) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
 
 command item update
   aliases=[]
@@ -1484,7 +1484,7 @@ command item update
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=New item sort value
   opt --system-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Item system patch as JSON object
   opt --patch-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra item patch fields (e.g. flags) as a JSON object (merged last)
-  opt --include <fields> | parser=parseIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
+  opt --include <fields> | parser=parseIncludeFor(item.update) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
 
 command item clone
   aliases=[]
@@ -2793,13 +2793,13 @@ command actor get
   aliases=[]
   summary=Read one actor by id.
   opt --actor-id <actorId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Actor id
-  opt --include <fields> | parser=parseActorIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated extra fields (items adds the owned items, which items.flags and items.effects also imply; prepared adds derived data; flags/effects are always present, so those two have no effect)
+  opt --include <fields> | parser=parseIncludeFor(actor.get) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated extra fields (items adds the owned items, which items.flags and items.effects also imply; prepared adds derived data; flags/effects are always present, so those two have no effect)
 
 command actor get-many
   aliases=[]
   summary=Read several actors by id in one request.
   opt --ids <list> | parser=parseIdList | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Comma-separated actor ids (atomic: all must exist)
-  opt --include <fields> | parser=parseActorIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated extra fields (items adds the owned items, which items.flags and items.effects also imply; prepared adds derived data; flags/effects are always present, so those two have no effect)
+  opt --include <fields> | parser=parseIncludeFor(actor.get-many) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated extra fields (items adds the owned items, which items.flags and items.effects also imply; prepared adds derived data; flags/effects are always present, so those two have no effect)
 
 command actor create
   aliases=[]
@@ -2813,7 +2813,7 @@ command actor create
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Actor sort value
   opt --system-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Actor system payload as JSON object
   opt --data-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra actor fields (e.g. flags, prototypeToken) as a JSON object (merged last)
-  opt --include <fields> | parser=parseIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
+  opt --include <fields> | parser=parseIncludeFor(actor.create) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
 
 command actor update
   aliases=[]
@@ -2826,7 +2826,7 @@ command actor update
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=New actor sort value
   opt --system-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Actor system patch as JSON object
   opt --patch-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra actor patch fields (e.g. flags, prototypeToken) as a JSON object (merged last)
-  opt --include <fields> | parser=parseIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
+  opt --include <fields> | parser=parseIncludeFor(actor.update) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
 
 command actor clone
   aliases=[]
@@ -2870,7 +2870,7 @@ command actor item list
   opt --actor-id <actorId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Actor id
   opt --limit <n> | parser=parsePositiveInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Maximum number of entries to return
   opt --offset <n> | parser=parseNonNegativeInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Number of entries to skip before this page
-  opt --include <fields> | parser=parseIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated extra fields to include per row (allowed: flags, effects)
+  opt --include <fields> | parser=parseIncludeFor(actor.item.list) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated extra fields to include per row (allowed: flags, effects)
   opt --name <substring> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Case-insensitive substring filter on the entry name (applied server-side before pagination)
 
 command actor item create
@@ -2884,7 +2884,7 @@ command actor item create
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Item sort value
   opt --system-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Item system payload as JSON object
   opt --data-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra item fields (e.g. flags, effects) as a JSON object (merged last)
-  opt --include <fields> | parser=parseIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
+  opt --include <fields> | parser=parseIncludeFor(actor.item.create) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
 
 command actor item update
   aliases=[]
@@ -2896,14 +2896,14 @@ command actor item update
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=New item sort value
   opt --system-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Item system patch as JSON object
   opt --patch-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra item patch fields (e.g. flags) as a JSON object (merged last)
-  opt --include <fields> | parser=parseIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
+  opt --include <fields> | parser=parseIncludeFor(actor.item.update) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
 
 command actor item get
   aliases=[]
   summary=Read one item owned by an actor.
   opt --actor-id <actorId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Actor id
   opt --item-id <itemId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Item id
-  opt --include <fields> | parser=parseIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present on this command, so this option currently has no effect
+  opt --include <fields> | parser=parseIncludeFor(actor.item.get) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present on this command, so this option currently has no effect
 
 command actor item clone
   aliases=[]
@@ -2928,7 +2928,7 @@ command actor item import-from-compendium
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Sort override
   opt --system-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Item system override as JSON object
   opt --patch-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra override fields as a JSON object (merged last)
-  opt --include <fields> | parser=parseIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
+  opt --include <fields> | parser=parseIncludeFor(actor.item.import-from-compendium) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Reserved (allowed: flags, effects) — both are always present in the result, so this option currently has no effect
 
 command actor item delete
   aliases=[]
@@ -3238,7 +3238,7 @@ command compendium get
   summary=Read one document from a compendium pack.
   opt --pack <pack> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Compendium pack id
   opt --entry-id <entryId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Compendium entry id
-  opt --include <fields> | parser=parseCompendiumIncludeFields | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated extra fields to include (allowed: effects)
+  opt --include <fields> | parser=parseIncludeFor(compendium.get) | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated extra fields to include (allowed: effects)
 
 command folder
   aliases=[]

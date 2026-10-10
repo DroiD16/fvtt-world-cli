@@ -1,5 +1,5 @@
 import { COMMAND_DEFINITIONS, DISCOVERABLE_COMMAND_NAMES } from "@fvtt-world-cli/protocol";
-import type { Command } from "commander";
+import { type Command, InvalidArgumentError } from "commander";
 import { describe, expect, it } from "vitest";
 
 import { protocolCommandOf } from "../src/commands/shared.js";
@@ -68,5 +68,23 @@ describe("CLI descriptions of protocol commands", () => {
     for (const path of ["scene", "scene token", "actor item effect", "auth", "bridge"]) {
       expect(unbound.map((entry) => entry.path)).toContain(path);
     }
+  });
+});
+
+describe("CLI --include options", () => {
+  it("accept exactly the include enum of the protocol command each verb is bound to", () => {
+    const checked: string[] = [];
+    walk(createProgram({}), (command, path) => {
+      const option = command.options.find((entry) => entry.long === "--include");
+      if (!option) return;
+      const protocolName = protocolCommandOf(command);
+      expect(protocolName, path.join(" ")).not.toBeNull();
+      const allowed = COMMAND_DEFINITIONS[protocolName as string].paramsSchema.properties.include.items.enum;
+      const parse = option.parseArg as (value: string, previous: unknown) => unknown;
+      expect(parse(allowed.join(","), undefined), path.join(" ")).toEqual(allowed);
+      expect(() => parse("not-a-field", undefined), path.join(" ")).toThrow(InvalidArgumentError);
+      checked.push(protocolName as string);
+    });
+    expect(checked).toEqual(expect.arrayContaining(["actor.get", "system.info", "compendium.get"]));
   });
 });

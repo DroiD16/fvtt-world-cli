@@ -1,7 +1,7 @@
 import type { RegistrationContext } from "./shared.js";
 import { bindProtocolCommand } from "./shared.js";
 import { executeRemoteCommand } from "../exec.js";
-import { parseSystemInfoIncludeFields } from "../parse.js";
+import { parseIncludeFor } from "../parse.js";
 
 interface SystemInfoOptions {
   include?: string[];
@@ -25,7 +25,7 @@ export function registerSystem({ program, dependencies }: RegistrationContext) {
     .option(
       "--include <fields>",
       "Comma-separated extra fields (modules adds the installed module list)",
-      parseSystemInfoIncludeFields
+      parseIncludeFor("system.info")
     )
     .action(async function info(options: SystemInfoOptions) {
       await executeRemoteCommand({

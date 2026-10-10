@@ -1,3 +1,4 @@
+import { getCommandDefinition } from "@fvtt-world-cli/protocol";
 import { InvalidArgumentError } from "commander";
 import { z } from "zod";
 
@@ -128,8 +129,13 @@ function parseAllowedIncludeFields(value: string, allowed: readonly string[]) {
   return fields;
 }
 
-export function parseIncludeFields(value: string) {
-  return parseAllowedIncludeFields(value, ["flags", "effects"]);
+export function parseIncludeFor(commandName: string) {
+  const allowed: unknown = getCommandDefinition(commandName)?.paramsSchema?.properties?.include?.items?.enum;
+  if (!Array.isArray(allowed)) {
+    throw new Error(`Protocol command ${commandName} declares no include enum`);
+  }
+  const parser = (value: string) => parseAllowedIncludeFields(value, allowed);
+  return Object.defineProperty(parser, "name", { value: `parseIncludeFor(${commandName})` });
 }
 
 const OWNERSHIP_LEVELS = [-1, 0, 1, 2, 3];
@@ -256,29 +262,6 @@ export function parseWhisperIds(value: string) {
     throw new InvalidArgumentError("--whisper must name at least one user id (comma-separated)");
   }
   return ids;
-}
-
-export function parseActorIncludeFields(value: string) {
-  return parseAllowedIncludeFields(value, [
-    "flags",
-    "effects",
-    "items",
-    "items.flags",
-    "items.effects",
-    "prepared"
-  ]);
-}
-
-export function parseTokenIncludeFields(value: string) {
-  return parseAllowedIncludeFields(value, ["prepared"]);
-}
-
-export function parseSystemInfoIncludeFields(value: string) {
-  return parseAllowedIncludeFields(value, ["modules"]);
-}
-
-export function parseCompendiumIncludeFields(value: string) {
-  return parseAllowedIncludeFields(value, ["effects"]);
 }
 
 export function parseCompendiumFieldsList(value: string): string[] {
