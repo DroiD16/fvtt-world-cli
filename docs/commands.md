@@ -131,12 +131,13 @@ List rows contain fewer fields than `get` results. Read the target with `get` be
 update. Reads return authored state; some commands accept `include` options for derived or expensive
 data. Check the command's help for available projections and filters.
 
-Actor results report `itemCount` instead of the owned items, because items make up most of a
-character's size. `actor get` and `actor get-many` return them with `--include items`;
+World actor results report `itemCount` instead of the owned items, because items make up most
+of a character's size. `actor get` and `actor get-many` return them with `--include items`;
 `items.flags` and `items.effects` imply `items`. Write, clone, import, and ownership results
 for actors carry only the count. `actor item list` and `actor item get` read owned items
-directly. `system info` reports `moduleCount` and `activeModuleCount`; `--include modules` adds
-the module list. The command inventory comes from `commands`, which also applies the world's policy.
+directly. `compendium get` returns an Actor entry as stored, items included. `system info`
+reports `moduleCount` and `activeModuleCount`; `--include modules` adds the module list. The
+command inventory comes from `commands`, which also applies the world's policy.
 
 ### Updates and merge semantics
 

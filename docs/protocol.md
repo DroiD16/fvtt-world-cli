@@ -322,11 +322,12 @@ mirror may accompany it. List responses use smaller projections than single-docu
 filters apply before pagination. Previewed documents have no persistent identity, so an id
 observed during a preview must not be reused.
 
-Every actor result carries `itemCount`. The `items` array appears only when `actor.get` or
-`actor.get-many` receives `include: ["items"]`, or `items.flags` or `items.effects`, which imply
-it. Each returned item carries `effectCount`, and its own `flags` and `effects` only when those
-are included. Actor create, update, clone, import, and ownership results return the count
-without the items.
+Every world-actor result carries `itemCount`. The `items` array appears only when `actor.get`
+or `actor.get-many` receives `include: ["items"]`, or `items.flags` or `items.effects`, which
+imply it. Each returned item carries `effectCount`, and its own `flags` and `effects` only when
+those are included. Actor create, update, clone, import, and ownership results return the count
+without the items. `compendium.get` returns a pack entry as stored, so an Actor entry keeps its
+`items` and has no `itemCount`.
 
 `system.info` returns `moduleCount` and `activeModuleCount`. With `include: ["modules"]` it adds
 `modules`, one `{id, title, version, active}` entry per installed module. It carries no command
