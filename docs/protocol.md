@@ -326,8 +326,10 @@ Every world-actor result carries `itemCount`. The `items` array appears only whe
 or `actor.get-many` receives `include: ["items"]`, or `items.flags` or `items.effects`, which
 imply it. Each returned item carries `effectCount`, and its own `flags` and `effects` only when
 those are included. Actor create, update, clone, import, and ownership results return the count
-without the items. `compendium.get` returns a pack entry as stored, so an Actor entry keeps its
-`items` and has no `itemCount`.
+without the items. `itemCount` and the included `items` come from the stored actor, so they also
+cover an item that failed Foundry's validation and that `actor.item.list` therefore omits.
+`compendium.get` returns a pack entry as stored, so an Actor entry keeps its `items` and has no
+`itemCount`.
 
 `system.info` returns `moduleCount` and `activeModuleCount`. With `include: ["modules"]` it adds
 `modules`, one `{id, title, version, active}` entry per installed module. It carries no command
