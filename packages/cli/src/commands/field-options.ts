@@ -72,7 +72,7 @@ export function addReservedIncludeOption(
   return command.option(
     "--include <fields>",
     `Reserved (allowed: flags, effects) — both are always present ${presence}, so this option currently has no effect`,
-    parseIncludeFor(protocolCommandOf(command) ?? command.name())
+    parseIncludeFor(protocolCommandOf(command))
   );
 }
 
@@ -80,7 +80,7 @@ export function addActorIncludeOption(command: Command): Command {
   return command.option(
     "--include <fields>",
     "Comma-separated extra fields (items adds the owned items, which items.flags and items.effects also imply; prepared adds derived data; flags/effects are always present, so those two have no effect)",
-    parseIncludeFor(protocolCommandOf(command) ?? command.name())
+    parseIncludeFor(protocolCommandOf(command))
   );
 }
 

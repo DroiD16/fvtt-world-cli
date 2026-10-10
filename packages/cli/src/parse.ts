@@ -129,7 +129,10 @@ function parseAllowedIncludeFields(value: string, allowed: readonly string[]) {
   return fields;
 }
 
-export function parseIncludeFor(commandName: string) {
+export function parseIncludeFor(commandName: string | null) {
+  if (commandName === null) {
+    throw new Error("--include verb not bound to a protocol command");
+  }
   const allowed: unknown = getCommandDefinition(commandName)?.paramsSchema?.properties?.include?.items?.enum;
   if (!Array.isArray(allowed)) {
     throw new Error(`Protocol command ${commandName} declares no include enum`);
