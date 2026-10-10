@@ -93,7 +93,9 @@ Use public `id`; a `_id` mirror may accompany it.
 
 Filter and page on the server, project with targeted `jq` expressions, and use bounded `get-many`
 requests. `exec --stdin` accepts independent NDJSON requests and emits one response per request;
-judge each separately. Request derived fields only when needed.
+judge each separately. Request derived fields only when needed. Actor reads return `itemCount`
+in place of owned items; add `--include items` when the task needs them, or use
+`actor item list` and `actor item get`.
 
 `fvtt-world-cli docs` lists packaged references. Use `docs commands` for command workflows,
 `docs protocol` for delivery and error semantics, `docs security` for trust boundaries,

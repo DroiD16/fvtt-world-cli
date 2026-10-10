@@ -322,6 +322,17 @@ mirror may accompany it. List responses use smaller projections than single-docu
 filters apply before pagination. Previewed documents have no persistent identity, so an id
 observed during a preview must not be reused.
 
+Every actor result carries `itemCount`. The `items` array appears only when `actor.get` or
+`actor.get-many` receives `include: ["items"]`, or `items.flags` or `items.effects`, which imply
+it. Each returned item carries `effectCount`, and its own `flags` and `effects` only when those
+are included. Actor create, update, clone, import, and ownership results return the count
+without the items.
+
+`system.info` returns `moduleCount` and `activeModuleCount`. With `include: ["modules"]` it adds
+`modules`, one `{id, title, version, active}` entry per installed module. It carries no command
+inventory. The bridge handshake advertises the commands, and `commands` or MCP `command_list`
+report them under the world's policy.
+
 Broadcast actions report `dispatched` and target users rather than a confirmed player-side result.
 The active/inactive split is included where knowable.
 
@@ -598,7 +609,10 @@ error. Cached delivery replaces `data` with `resultId`, UTF-8 `byteLength`, a te
 retains the operation outcome when its payload exceeds cache capacity. Cached data expires after
 15 minutes and the process retains at most 50 results and 64 MiB.
 `inlineResultBytes` bounds the serialized tool result, including its text copy, structured content,
-and server identity metadata. It excludes the outer JSON-RPC message framing.
+and server identity metadata. It excludes the outer JSON-RPC message framing. The default is
+32 KiB (32,768 bytes) for `mcp serve` and the Claude Desktop extension; `--inline-result-bytes`
+overrides it for `mcp serve`. Because the result appears twice, command data fits
+inline at the default only up to roughly 14 KiB.
 
 A delivery error after completion also returns `delivery.mode: unavailable`, with the delivery
 error code in `reason`. It preserves the operation's status, outcome, correlation and confirmation;

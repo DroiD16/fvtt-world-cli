@@ -26,7 +26,9 @@ known, world search otherwise, and a compendium index for one pack. Page until `
 when the task requires the complete set. List rows are discovery projections, not write payloads.
 
 Read each complete target before editing. Address documents by id because names are not unique.
-Keep the complete parent chain for embedded ids, such as actor, item, and effect.
+Keep the complete parent chain for embedded ids, such as actor, item, and effect. Actor reads
+report `itemCount` in place of owned items; request `include: ["items"]` (CLI `--include items`)
+when the task needs them, or read them through the `actor.item` commands.
 
 ## preview
 
