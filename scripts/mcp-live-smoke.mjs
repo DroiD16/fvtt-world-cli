@@ -40,15 +40,6 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const cliPath = resolve(repoRoot, "packages/cli/bin/fvtt-world-cli.js");
 const configHome =
   process.env.FVTT_WORLD_CLI_TEST_XDG_CONFIG_HOME || resolve(repoRoot, ".local/testing/xdg-config");
-const serverHome = mkdtempSync(join(tmpdir(), "fvtt-world-cli-mcp-smoke-home-"));
-const serverEnvironment = Object.fromEntries(
-  Object.entries({
-    ...process.env,
-    FVTT_WORLD_CLI_FORCE_SRC: "1",
-    HOME: serverHome,
-    XDG_CONFIG_HOME: configHome
-  }).filter((entry) => entry[1] !== undefined)
-);
 const DECLARED_TOOLS = JSON.parse(
   readFileSync(resolve(repoRoot, "packages/mcp-server/mcpb/manifest.template.json"), "utf8")
 ).tools.map((tool) => tool.name);
@@ -188,11 +179,11 @@ function skip(summary, branch, reason) {
   summary.skipped.push({ branch, reason });
 }
 
-async function openMcp(allowedDirectories) {
+async function openMcp(environment, allowedDirectories) {
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [cliPath, "mcp", "serve", ...allowedDirectories.flatMap((directory) => ["--allow-dir", directory])],
-    env: serverEnvironment,
+    env: environment,
     cwd: repoRoot,
     stderr: "pipe"
   });
@@ -371,6 +362,15 @@ async function main(options) {
   };
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const localDirectory = mkdtempSync(join(tmpdir(), "fvtt-world-cli mcp smoke Ünïcode "));
+  const serverHome = mkdtempSync(join(tmpdir(), "fvtt-world-cli-mcp-smoke-home-"));
+  const serverEnvironment = Object.fromEntries(
+    Object.entries({
+      ...process.env,
+      FVTT_WORLD_CLI_FORCE_SRC: "1",
+      HOME: serverHome,
+      XDG_CONFIG_HOME: configHome
+    }).filter((entry) => entry[1] !== undefined)
+  );
   const created = { journalCreations: [], journals: [], files: [], run: null };
   const sessions = [];
   let session = null;
@@ -382,7 +382,7 @@ async function main(options) {
     if (!step(summary, "actor.fixture", Boolean(options.actorId), { actorId: options.actorId }))
       return summary;
 
-    const bare = await openMcp([]);
+    const bare = await openMcp(serverEnvironment, []);
     sessions.push(bare);
     const first = (await readFullResult(bare, await call(bare, "bridge_status"))).value;
     daemonManaged = daemonOwnership(first);
@@ -401,7 +401,7 @@ async function main(options) {
       { tools: bareTools }
     );
 
-    session = await openMcp([localDirectory]);
+    session = await openMcp(serverEnvironment, [localDirectory]);
     sessions.push(session);
     summary.environment.mcpProtocolVersion = session.client.getNegotiatedProtocolVersion();
     const tools = (await session.client.listTools()).tools.map((tool) => tool.name).sort();
@@ -865,7 +865,7 @@ async function main(options) {
       !cleanup &&
       (created.journalCreations.length > 0 || created.files.length > 0 || daemonManaged !== false)
     ) {
-      cleanup = await openMcp([]).catch(() => null);
+      cleanup = await openMcp(serverEnvironment, []).catch(() => null);
       if (cleanup) sessions.push(cleanup);
       summary.notes.push(
         interruption.signal.aborted
