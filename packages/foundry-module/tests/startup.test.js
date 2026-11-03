@@ -49,7 +49,7 @@ describe("bridge startup warnings", () => {
     [
       "an unavailable daemon",
       () => getDaemonUnavailableWarningMessage(),
-      expect.stringMatching(/stopped:.*not reachable/)
+      expect.stringContaining("the local helper was not reachable.")
     ],
     [
       "a rejected credential",

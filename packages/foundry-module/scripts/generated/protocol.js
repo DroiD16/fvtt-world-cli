@@ -3,7 +3,7 @@
 // The bundler strips the JSDoc that types the canonical source, so this copy is not type-checked.
 
 // packages/protocol/src/constants.js
-var PROTOCOL_VERSION = "1.1.2";
+var PROTOCOL_VERSION = "1.2.0";
 var PROTOCOL_COMPONENTS = Object.freeze({
   MODULE: "module",
   CLI_DAEMON: "cli-daemon",
@@ -206,6 +206,7 @@ var ERROR_CODES = Object.freeze({
   TILE_NOT_FOUND: "TILE_NOT_FOUND",
   SOUND_NOT_FOUND: "SOUND_NOT_FOUND",
   WALL_NOT_FOUND: "WALL_NOT_FOUND",
+  LEVEL_NOT_FOUND: "LEVEL_NOT_FOUND",
   NOTE_NOT_FOUND: "NOTE_NOT_FOUND",
   DRAWING_NOT_FOUND: "DRAWING_NOT_FOUND",
   LIGHT_NOT_FOUND: "LIGHT_NOT_FOUND",
@@ -3418,6 +3419,68 @@ var executableBehaviorPatchSchema = {
   additionalProperties: true,
   minProperties: 1
 };
+var nullableNumberSchema = { type: ["number", "null"] };
+var levelImageProperties = {
+  src: nullableStringSchema,
+  tint: { type: "string", minLength: 1 },
+  alphaThreshold: { type: "number" }
+};
+var levelCreateSchema = {
+  type: "object",
+  required: ["name"],
+  properties: {
+    name: { type: "string", minLength: 1 },
+    elevation: {
+      type: "object",
+      required: [],
+      properties: { bottom: nullableNumberSchema, top: nullableNumberSchema },
+      additionalProperties: false
+    },
+    background: {
+      type: "object",
+      required: [],
+      properties: { color: { type: "string", minLength: 1 }, ...levelImageProperties },
+      additionalProperties: false
+    },
+    foreground: {
+      type: "object",
+      required: [],
+      properties: levelImageProperties,
+      additionalProperties: false
+    },
+    fog: {
+      type: "object",
+      required: [],
+      properties: { src: nullableStringSchema },
+      additionalProperties: false
+    },
+    textures: {
+      type: "object",
+      required: [],
+      properties: {
+        anchorX: { type: "number" },
+        anchorY: { type: "number" },
+        offsetX: { type: "integer" },
+        offsetY: { type: "integer" },
+        fit: { type: "string", minLength: 1 },
+        scaleX: { type: "number" },
+        scaleY: { type: "number" },
+        rotation: { type: "number" }
+      },
+      additionalProperties: false
+    },
+    visibility: {
+      type: "object",
+      required: [],
+      properties: { levels: { type: "array", items: { type: "string", minLength: 1 } } },
+      additionalProperties: false
+    },
+    sort: { type: "integer" },
+    flags: freeformObjectSchema
+  },
+  additionalProperties: false
+};
+var levelPatchSchema = patchFrom(levelCreateSchema);
 var sceneEmbeddedCommands = {
   "scene.token.list": cmd(
     {
@@ -4065,6 +4128,95 @@ var sceneEmbeddedCommands = {
     createSchema: wallCreateSchema,
     patchSchema: wallPatchSchema
   }),
+  "scene.level.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
+    },
+    { description: "List the levels of a Foundry v14 scene." }
+  ),
+  "scene.level.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "levelId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        levelId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
+    },
+    { description: "Read one level of a Foundry v14 scene." }
+  ),
+  "scene.level.create": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "data"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        data: levelCreateSchema,
+        ...dryRunProperty,
+        ...idempotencyKeyProperty
+      },
+      additionalProperties: false
+    },
+    { description: "Add a level to a Foundry v14 scene.", mutation: true }
+  ),
+  "scene.level.update": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "levelId", "patch"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        levelId: { type: "string", minLength: 1 },
+        patch: levelPatchSchema,
+        ...dryRunProperty
+      },
+      additionalProperties: false
+    },
+    { description: "Patch the stored fields of a scene level.", mutation: true }
+  ),
+  "scene.level.delete": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "levelId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        levelId: { type: "string", minLength: 1 },
+        ...dryRunProperty
+      },
+      additionalProperties: false
+    },
+    {
+      description: "Remove a level from a scene, together with the tokens on it and the placeables that belong only to it.",
+      mutation: true
+    }
+  ),
+  "scene.level.clone": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "levelId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        levelId: { type: "string", minLength: 1 },
+        patch: levelPatchSchema,
+        ...dryRunProperty,
+        ...idempotencyKeyProperty
+      },
+      additionalProperties: false
+    },
+    { description: "Duplicate a level on its scene, optionally with field overrides.", mutation: true }
+  ),
+  ...batchWriteCommands("scene.level", {
+    noun: "scene level",
+    scopeProperties: sceneScopeProperties,
+    createSchema: levelCreateSchema,
+    patchSchema: levelPatchSchema
+  }),
   "scene.note.list": cmd(
     {
       type: "object",
@@ -4653,6 +4805,10 @@ var sceneBackgroundSchema = {
     scaleX: { type: "number" },
     scaleY: { type: "number" },
     rotation: { type: "number" },
+    anchorX: { type: "number" },
+    anchorY: { type: "number" },
+    fit: { type: "string", minLength: 1 },
+    alphaThreshold: { type: "number" },
     tint: { type: "string", minLength: 1 }
   },
   additionalProperties: false,
@@ -4664,15 +4820,12 @@ var sceneGridSchema = {
   properties: {
     type: { type: "number" },
     size: { type: "number" },
-    sizeX: { type: "number" },
-    sizeY: { type: "number" },
     distance: { type: "number" },
     units: { type: "string" },
     style: { type: "string" },
     thickness: { type: "number" },
     color: { type: "string", minLength: 1 },
-    alpha: { type: "number" },
-    diagonals: { type: "number" }
+    alpha: { type: "number" }
   },
   additionalProperties: false,
   minProperties: 1
@@ -4682,6 +4835,7 @@ var sceneCreateSchema = {
   required: ["name"],
   properties: {
     name: { type: "string", minLength: 1 },
+    folder: nullableStringSchema,
     active: { type: "boolean" },
     navigation: { type: "boolean" },
     navOrder: { type: "number" },
@@ -4698,7 +4852,7 @@ var sceneCreateSchema = {
     navName: nullableStringSchema,
     thumb: nullableStringSchema,
     sort: { type: "number" },
-    initialLevel: nullableStringSchema,
+    levels: { type: "array", minItems: 1, items: levelCreateSchema },
     playlist: nullableStringSchema,
     playlistSound: nullableStringSchema,
     journal: nullableStringSchema,
@@ -4713,7 +4867,10 @@ var sceneCreateSchema = {
   },
   additionalProperties: false
 };
-var scenePatchSchema = patchFrom(sceneCreateSchema);
+var scenePatchSchema = patchFrom(sceneCreateSchema, {
+  omit: ["levels"],
+  prepend: { initialLevel: nullableStringSchema }
+});
 var sceneCommands = {
   "scene.list": cmd(nameFilteredListSchema, {
     description: "List the scenes of the world with optional name filter and pagination."
@@ -6335,6 +6492,15 @@ var DEFAULT_COMMAND_PROFILE = deepFreeze({
   "scene.wall.create-many": "allow",
   "scene.wall.update-many": "allow",
   "scene.wall.delete-many": "approve",
+  "scene.level.list": "allow",
+  "scene.level.get": "allow",
+  "scene.level.create": "allow",
+  "scene.level.update": "allow",
+  "scene.level.delete": "approve",
+  "scene.level.clone": "allow",
+  "scene.level.create-many": "allow",
+  "scene.level.update-many": "allow",
+  "scene.level.delete-many": "approve",
   "scene.note.list": "allow",
   "scene.note.get": "allow",
   "scene.note.create": "allow",

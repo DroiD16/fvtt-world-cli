@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   serializeActiveEffect,
@@ -86,6 +86,10 @@ class PreparedSystem {
 function assertStructuredCloneable(value) {
   expect(() => structuredClone(value)).not.toThrow();
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("serializeScene", () => {
   it("prefers the plain source grid from toObject() over a runtime grid object", () => {
@@ -202,6 +206,10 @@ describe("serializeScene", () => {
       scaleX: 1,
       scaleY: 1,
       rotation: 0,
+      anchorX: 0,
+      anchorY: 0,
+      fit: "fill",
+      alphaThreshold: 0,
       tint: "#8080ff"
     });
     expect("color" in background).toBe(false);
@@ -289,7 +297,11 @@ describe("serializeScene", () => {
     expect(serializeScene(scene, { flags: true }).flags).toEqual({});
   });
 
-  it("reads embedded-collection counts from live collection sizes for all v13/v14 collections", () => {
+  it.each([
+    [13, { templates: 0 }],
+    [14, { levels: 2 }]
+  ])("counts only the embedded collections Foundry v%i has, from live sizes", (generation, versionCounts) => {
+    vi.stubGlobal("game", { release: { generation } });
     const collection = (size) => ({ size });
     const scene = {
       id: "scene-3",
@@ -301,8 +313,10 @@ describe("serializeScene", () => {
       notes: collection(5),
       drawings: collection(1),
       lights: collection(6),
-      templates: collection(0),
-
+      get templates() {
+        if (generation >= 14) throw new Error("Scene#templates is deprecated");
+        return collection(0);
+      },
       levels: collection(2),
       regions: collection(2),
       toObject() {
@@ -319,9 +333,8 @@ describe("serializeScene", () => {
       notes: 5,
       drawings: 1,
       lights: 6,
-      templates: 0,
-      levels: 2,
-      regions: 2
+      regions: 2,
+      ...versionCounts
     });
     assertStructuredCloneable(result);
   });
@@ -351,9 +364,44 @@ describe("serializeScene", () => {
       drawings: 0,
       lights: 0,
       templates: 0,
-      levels: 0,
       regions: 0
     });
+  });
+});
+
+describe("placeable level membership", () => {
+  const placeable = (source) => ({ id: source._id, toObject: () => structuredClone(source) });
+  /** @type {Array<[string, (document: any) => any, (document: any) => any, string, unknown]>} */
+  const families = [
+    ["token", serializeToken, serializeTokenSummary, "level", "lvlUpper000000000"],
+    ["tile", serializeTile, serializeTileSummary, "levels", ["lvlUpper000000000"]],
+    ["sound", serializeSound, serializeSoundSummary, "levels", ["lvlUpper000000000"]],
+    ["wall", serializeWall, serializeWallSummary, "levels", ["lvlUpper000000000"]],
+    ["note", serializeNote, serializeNoteSummary, "levels", ["lvlUpper000000000"]],
+    ["drawing", serializeDrawing, serializeDrawingSummary, "levels", []],
+    ["light", serializeAmbientLight, serializeAmbientLightSummary, "levels", ["a", "b"]],
+    ["region", serializeRegion, serializeRegionSummary, "levels", ["lvlUpper000000000"]]
+  ];
+
+  it.each(families)(
+    "%s full and summary reads carry the stored %s on Foundry v14",
+    (_family, serialize, serializeSummary, key, value) => {
+      vi.stubGlobal("game", { release: { generation: 14 } });
+      const document = placeable({ _id: "doc1", [key]: value });
+      for (const result of [serialize(document), serializeSummary(document)]) {
+        expect(result[key]).toEqual(value);
+        assertStructuredCloneable(result);
+      }
+    }
+  );
+
+  it.each(families)("%s reads carry no level key on Foundry v13", (_family, serialize, serializeSummary) => {
+    vi.stubGlobal("game", { release: { generation: 13 } });
+    const document = placeable({ _id: "doc1" });
+    for (const result of [serialize(document), serializeSummary(document)]) {
+      expect(result).not.toHaveProperty("level");
+      expect(result).not.toHaveProperty("levels");
+    }
   });
 });
 

@@ -233,6 +233,8 @@ command scene update
   summary=Patch the stored fields of a scene.
   opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
   opt --name <name> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=New scene name
+  opt --folder <folder> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=New folder id
+  opt --clear-folder | parser=- | conflicts=["folder"] | choices=- | required=false | hidden=false | default=- | help=Explicitly set folder to null
   opt --active <active> | parser=parseBoolean | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene active state
   opt --navigation <navigation> | parser=parseBoolean | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene navigation visibility
   opt --nav-order <navOrder> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene navigation order
@@ -245,10 +247,10 @@ command scene update
   opt --shift-y <shiftY> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Background Y shift
   opt --nav-name <navName> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Navigation label
   opt --thumb <thumb> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Thumbnail image path
-  opt --foreground <foreground> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image path
-  opt --foreground-elevation <foregroundElevation> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image elevation
+  opt --foreground <foreground> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image path (Foundry v13)
+  opt --foreground-elevation <foregroundElevation> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image elevation (Foundry v13)
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Sort order
-  opt --initial-level <initialLevel> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Initial elevation level id
+  opt --initial-level <initialLevel> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Initial level id (Foundry v14)
   opt --playlist <playlistId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked playlist id
   opt --playlist-sound <playlistSoundId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked playlist sound id
   opt --journal <journalId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked journal id
@@ -258,7 +260,7 @@ command scene update
   opt --initial-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene initial view position as JSON object
   opt --transition-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene transition config as JSON object
   opt --grid-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene grid patch as JSON object
-  opt --background-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene background patch as JSON object
+  opt --background-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene background patch as JSON object (Foundry v13)
   opt --patch-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra scene patch fields (e.g. flags) as a JSON object (merged last)
 
 command scene create
@@ -266,6 +268,8 @@ command scene create
   summary=Create a scene.
   opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
   opt --name <name> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene name
+  opt --folder <folder> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Folder id
+  opt --clear-folder | parser=- | conflicts=["folder"] | choices=- | required=false | hidden=false | default=- | help=Explicitly set folder to null
   opt --active <active> | parser=parseBoolean | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene active state
   opt --navigation <navigation> | parser=parseBoolean | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene navigation visibility
   opt --nav-order <navOrder> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene navigation order
@@ -278,10 +282,9 @@ command scene create
   opt --shift-y <shiftY> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Background Y shift
   opt --nav-name <navName> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Navigation label
   opt --thumb <thumb> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Thumbnail image path
-  opt --foreground <foreground> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image path
-  opt --foreground-elevation <foregroundElevation> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image elevation
+  opt --foreground <foreground> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image path (Foundry v13)
+  opt --foreground-elevation <foregroundElevation> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image elevation (Foundry v13)
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Sort order
-  opt --initial-level <initialLevel> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Initial elevation level id
   opt --playlist <playlistId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked playlist id
   opt --playlist-sound <playlistSoundId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked playlist sound id
   opt --journal <journalId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked journal id
@@ -291,7 +294,7 @@ command scene create
   opt --initial-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene initial view position as JSON object
   opt --transition-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene transition config as JSON object
   opt --grid-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene grid as JSON object
-  opt --background-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene background as JSON object
+  opt --background-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene background as JSON object (Foundry v13)
   opt --data-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra scene fields (e.g. flags) as a JSON object (merged last)
 
 command scene clone
@@ -300,6 +303,8 @@ command scene clone
   opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
   opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Source scene id
   opt --name <name> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Name override for the clone
+  opt --folder <folder> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Folder id override
+  opt --clear-folder | parser=- | conflicts=["folder"] | choices=- | required=false | hidden=false | default=- | help=Explicitly set folder to null
   opt --active <active> | parser=parseBoolean | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene active state
   opt --navigation <navigation> | parser=parseBoolean | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene navigation visibility
   opt --nav-order <navOrder> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene navigation order
@@ -312,10 +317,10 @@ command scene clone
   opt --shift-y <shiftY> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Background Y shift
   opt --nav-name <navName> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Navigation label
   opt --thumb <thumb> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Thumbnail image path
-  opt --foreground <foreground> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image path
-  opt --foreground-elevation <foregroundElevation> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image elevation
+  opt --foreground <foreground> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image path (Foundry v13)
+  opt --foreground-elevation <foregroundElevation> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image elevation (Foundry v13)
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Sort order
-  opt --initial-level <initialLevel> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Initial elevation level id
+  opt --initial-level <initialLevel> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Initial level id (Foundry v14)
   opt --playlist <playlistId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked playlist id
   opt --playlist-sound <playlistSoundId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked playlist sound id
   opt --journal <journalId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked journal id
@@ -325,7 +330,7 @@ command scene clone
   opt --initial-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene initial view position as JSON object
   opt --transition-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene transition config as JSON object
   opt --grid-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene grid override as JSON object
-  opt --background-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene background override as JSON object
+  opt --background-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene background override as JSON object (Foundry v13)
 
 command scene delete
   aliases=[]
@@ -960,6 +965,72 @@ command scene wall delete-many
   opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
   opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
   opt --ids <list> | parser=parseIdList | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Comma-separated wall ids
+
+command scene level
+  aliases=[]
+  summary=Scene level commands (Foundry v14)
+
+command scene level list
+  aliases=[]
+  summary=List the levels of a Foundry v14 scene.
+  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
+  opt --limit <n> | parser=parsePositiveInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Maximum number of entries to return
+  opt --offset <n> | parser=parseNonNegativeInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Number of entries to skip before this page
+
+command scene level get
+  aliases=[]
+  summary=Read one level of a Foundry v14 scene.
+  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
+  opt --level-id <levelId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Level id
+
+command scene level create
+  aliases=[]
+  summary=Add a level to a Foundry v14 scene.
+  opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
+  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
+  opt --data-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Level data as a JSON object (name is required; e.g. elevation/background)
+
+command scene level update
+  aliases=[]
+  summary=Patch the stored fields of a scene level.
+  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
+  opt --level-id <levelId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Level id
+  opt --patch-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Level patch as a JSON object (e.g. background/foreground/elevation)
+
+command scene level clone
+  aliases=[]
+  summary=Duplicate a level on its scene, optionally with field overrides.
+  opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
+  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
+  opt --level-id <levelId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Source level id
+  opt --patch-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Override fields for the clone as a JSON object
+
+command scene level delete
+  aliases=[]
+  summary=Remove a level from a scene, together with the tokens on it and the placeables that belong only to it.
+  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
+  opt --level-id <levelId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Level id
+
+command scene level create-many
+  aliases=[]
+  summary=Create several scene level documents in one request and report each element's outcome.
+  opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
+  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
+  opt --data-json <json> | parser=<anonymous> | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Level data as a JSON ARRAY of objects
+
+command scene level update-many
+  aliases=[]
+  summary=Patch several scene level documents in one request and report each element's outcome.
+  opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
+  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
+  opt --patches-json <json> | parser=<anonymous> | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Level patches as a JSON ARRAY of {"id","patch"} objects
+
+command scene level delete-many
+  aliases=[]
+  summary=Delete several scene level documents in one request and report each element's outcome.
+  opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
+  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
+  opt --ids <list> | parser=parseIdList | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Comma-separated level ids
 
 command scene note
   aliases=[]

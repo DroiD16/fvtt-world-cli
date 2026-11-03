@@ -45,6 +45,12 @@ will wait for the GM.
 
 CLI example: global `--dry-run`. MCP example: `params.dryRun: true` where accepted by the schema.
 
+On Foundry v14, scene maps live on levels: pass `levels` in `scene.create`, then use
+`scene.level.*`. Level ids in a preview are provisional. Deleting a level also deletes its tokens
+and every placeable only on that level, and the preview does not list them: read the scene's
+placeables (token `level`, others' `levels`) and tell the user what the delete removes before
+running it.
+
 ## execute
 
 Send the reviewed content. Use one stable idempotency key per logical operation when the command

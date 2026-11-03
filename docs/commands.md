@@ -29,6 +29,7 @@ Use these families to narrow your search, then check their help for supported op
 | Edit world content | `actor`, `item`, `journal`, `scene`, `macro`, `playlist`, `table`, `cards` |
 | Edit embedded content | Nested families such as `actor.item`, `playlist.sound`, `table.result`, and `*.effect` |
 | Edit scene placeables | `scene.token`, `scene.wall`, `scene.region`, and related families |
+| Edit scene levels (v14) | `scene.level` |
 | Manage encounters | `combat`, `combat.combatant`, `combat.group` |
 | Organize content and access | `folder`, `*.ownership.set`, `user` |
 | Manage chat and settings | `chat`, `setting` |
@@ -62,6 +63,29 @@ Supply the complete parent ID chain. Read the parent to find missing IDs:
 fvtt-world-cli scene token list --scene-id <sceneId> --json
 fvtt-world-cli scene token get --scene-id <sceneId> --token-id <tokenId> --json
 ```
+
+### Build a scene with levels
+
+On Foundry v14 a scene's maps live on its levels. Pass the levels when you create the scene:
+
+```bash
+fvtt-world-cli scene create --name "Tower" --json \
+  --data-json '{"levels":[{"name":"Ground","background":{"src":"worlds/<worldId>/maps/ground.webp"}},
+                          {"name":"Roof","elevation":{"bottom":20,"top":40}}]}'
+fvtt-world-cli scene level list --scene-id <sceneId> --json
+fvtt-world-cli scene level update --scene-id <sceneId> --level-id <levelId> \
+  --patch-json '{"foreground":{"src":"worlds/<worldId>/maps/roof.webp"}}' --json
+```
+
+The first supplied level becomes the initial one. To start players on another level, run `scene
+update --scene-id <sceneId> --initial-level <levelId>`; `--patch-json '{"initialLevel":null}'` goes
+back to the first level. A scene keeps at least one level, so `scene level delete` and `delete-many`
+refuse to remove the last one.
+
+Deleting a level also deletes its tokens and every placeable that exists only on that level. A dry
+run does not list them, so read the scene's placeables before deleting a level.
+
+[Compatibility](compatibility.md) lists the scene map fields each Foundry version accepts.
 
 ### Send a batch of commands
 
@@ -131,18 +155,8 @@ List rows contain fewer fields than `get` results. Read the target with `get` be
 update. Reads return authored state; some commands accept `include` options for derived or expensive
 data. Check the command's help for available projections and filters.
 
-World actor results report `itemCount` instead of the owned items, because items make up most
-of a character's size. `actor get` and `actor get-many` return them with `--include items`;
-`items.flags` and `items.effects` imply `items`. Write, clone, import, and ownership results
-for actors carry only the count. The count, the included items, and each included item's
-`effectCount` and effects come from the stored actor source, so an item or effect that failed
-Foundry's validation appears there. `actor item list`, `actor item get`, and the
-`actor item effect` reads return the loaded documents and leave such an item or effect out. No
-`actor item` or `actor item effect` command can read or write one either. Addressing such an item
-returns `ITEM_NOT_FOUND`, and addressing such an effect on a loaded item returns
-`EFFECT_NOT_FOUND`. `compendium get` returns an Actor entry as stored, items included.
-`system info` reports `moduleCount` and `activeModuleCount`; `--include modules` adds the module
-list. The command inventory comes from `commands`, which also applies the world's policy.
+Actor results carry `itemCount` in place of the owned items; `actor get` and `actor get-many`
+return the items with `--include items`. `system info --include modules` lists installed modules.
 
 ### Updates and merge semantics
 

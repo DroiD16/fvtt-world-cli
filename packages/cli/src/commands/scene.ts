@@ -15,6 +15,9 @@ import {
   createSceneDrawingCloneParams,
   createSceneDrawingCreateParams,
   createSceneDrawingUpdateParams,
+  createSceneLevelCloneParams,
+  createSceneLevelCreateParams,
+  createSceneLevelUpdateParams,
   createSceneLightCloneParams,
   createSceneLightCreateParams,
   createSceneLightUpdateParams,
@@ -111,6 +114,10 @@ interface SceneSoundScopeOptions extends SceneScopeOptions {
 
 interface SceneWallScopeOptions extends SceneScopeOptions {
   wallId: string;
+}
+
+interface SceneLevelScopeOptions extends SceneScopeOptions {
+  levelId: string;
 }
 
 interface SceneNoteScopeOptions extends SceneScopeOptions {
@@ -261,6 +268,20 @@ interface UpdateSceneWallOptions extends SceneWallScopeOptions {
 }
 
 interface CloneSceneWallOptions extends SceneWallScopeOptions {
+  patchJson?: string;
+}
+
+interface ListSceneLevelsOptions extends SceneScopeOptions, PaginationOptions {}
+
+interface CreateSceneLevelOptions extends SceneScopeOptions {
+  dataJson?: string;
+}
+
+interface UpdateSceneLevelOptions extends SceneLevelScopeOptions {
+  patchJson?: string;
+}
+
+interface CloneSceneLevelOptions extends SceneLevelScopeOptions {
   patchJson?: string;
 }
 
@@ -1149,6 +1170,80 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     });
 
   registerBatchWriteCommands(sceneWall, { prefix: "scene.wall", noun: "wall" });
+
+  const sceneLevel = scene.command("level").description("Scene level commands (Foundry v14)");
+  addPaginationOptions(
+    bindProtocolCommand(sceneLevel.command("list"), "scene.level.list").requiredOption(
+      "--scene-id <sceneId>",
+      "Scene id"
+    )
+  ).action(async function listSceneLevels(options: ListSceneLevelsOptions) {
+    await executeRemoteCommand({
+      commandName: "scene.level.list",
+      params: { sceneId: options.sceneId, ...paginationParams(options) },
+      command: this,
+      dependencies
+    });
+  });
+  bindProtocolCommand(sceneLevel.command("get"), "scene.level.get")
+    .requiredOption("--scene-id <sceneId>", "Scene id")
+    .requiredOption("--level-id <levelId>", "Level id")
+    .action(async function getSceneLevel(options: SceneLevelScopeOptions) {
+      await executeRemoteCommand({
+        commandName: "scene.level.get",
+        params: { sceneId: options.sceneId, levelId: options.levelId },
+        command: this,
+        dependencies
+      });
+    });
+  addIdempotencyKeyOption(bindProtocolCommand(sceneLevel.command("create"), "scene.level.create"))
+    .requiredOption("--scene-id <sceneId>", "Scene id")
+    .option("--data-json <json>", "Level data as a JSON object (name is required; e.g. elevation/background)")
+    .action(async function createSceneLevel(options: CreateSceneLevelOptions) {
+      await executeRemoteCommand({
+        commandName: "scene.level.create",
+        params: createSceneLevelCreateParams(options),
+        command: this,
+        dependencies
+      });
+    });
+  bindProtocolCommand(sceneLevel.command("update"), "scene.level.update")
+    .requiredOption("--scene-id <sceneId>", "Scene id")
+    .requiredOption("--level-id <levelId>", "Level id")
+    .option("--patch-json <json>", "Level patch as a JSON object (e.g. background/foreground/elevation)")
+    .action(async function updateSceneLevel(options: UpdateSceneLevelOptions) {
+      await executeRemoteCommand({
+        commandName: "scene.level.update",
+        params: createSceneLevelUpdateParams(options),
+        command: this,
+        dependencies
+      });
+    });
+  addIdempotencyKeyOption(bindProtocolCommand(sceneLevel.command("clone"), "scene.level.clone"))
+    .requiredOption("--scene-id <sceneId>", "Scene id")
+    .requiredOption("--level-id <levelId>", "Source level id")
+    .option("--patch-json <json>", "Override fields for the clone as a JSON object")
+    .action(async function cloneSceneLevel(options: CloneSceneLevelOptions) {
+      await executeRemoteCommand({
+        commandName: "scene.level.clone",
+        params: createSceneLevelCloneParams(options),
+        command: this,
+        dependencies
+      });
+    });
+  bindProtocolCommand(sceneLevel.command("delete"), "scene.level.delete")
+    .requiredOption("--scene-id <sceneId>", "Scene id")
+    .requiredOption("--level-id <levelId>", "Level id")
+    .action(async function deleteSceneLevel(options: SceneLevelScopeOptions) {
+      await executeRemoteCommand({
+        commandName: "scene.level.delete",
+        params: { sceneId: options.sceneId, levelId: options.levelId },
+        command: this,
+        dependencies
+      });
+    });
+
+  registerBatchWriteCommands(sceneLevel, { prefix: "scene.level", noun: "level" });
 
   const sceneNote = scene.command("note").description("Scene-embedded note (map pin) commands");
   addPaginationOptions(

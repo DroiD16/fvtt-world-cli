@@ -31,7 +31,7 @@ async function harness(
     start: vi.fn(),
     client: async () => ({ send, requestControl }),
     info: async () => ({
-      protocolVersion: "1.1.2",
+      protocolVersion: PROTOCOL_VERSION,
       instanceId: "11111111-1111-1111-1111-111111111111",
       bridge: { connected: false, worldId: "world" }
     }),
