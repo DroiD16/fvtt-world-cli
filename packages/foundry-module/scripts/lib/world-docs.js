@@ -68,7 +68,7 @@ export async function createWorldDocument(type, data, { keepId = false } = {}) {
   return document;
 }
 
-export async function updateWorldDocumentMany(type, entries) {
+export async function updateWorldDocumentMany(type, entries, { diff = true } = {}) {
   const DocumentClass = resolveWorldDocumentClass(type);
   if (typeof DocumentClass?.updateDocuments !== "function") {
     throw createBridgeError(
@@ -76,7 +76,7 @@ export async function updateWorldDocumentMany(type, entries) {
       `Foundry ${type} batch update API is not available`
     );
   }
-  return DocumentClass.updateDocuments(entries, { diff: true, render: true });
+  return DocumentClass.updateDocuments(entries, { diff, render: true });
 }
 
 export async function deleteWorldDocumentMany(type, ids) {
@@ -95,7 +95,7 @@ export function getWorldDocumentCollection(type) {
   return WORLD_DOCUMENT_COLLECTIONS[type]?.() ?? null;
 }
 
-/** @param {"Item"|"Actor"|"JournalEntry"} type */
+/** @param {"Item"|"Actor"|"JournalEntry"|"Macro"} type */
 export function getWorldDocumentClass(type) {
   return (WORLD_DOCUMENT_COLLECTIONS[type] ? resolveWorldDocumentClass(type) : null) ?? null;
 }

@@ -77,6 +77,8 @@ A macro that throws fails `macro.execute` with a partial outcome — read what i
 retrying — while a macro that catches its own errors still returns `null`, which proves nothing;
 verify effects with reads, and treat `MACRO_TIMEOUT` as indeterminate — the macro may still be
 running.
+To make a script macro with `foundryApproved: false` runnable, use `macro approve`; never copy its
+command into a new macro.
 On Foundry v14 maps live on levels: pass `levels` in `scene.create`, then use `scene.level.*`;
 level ids in a preview are provisional.
 Deleting a level also deletes its tokens and every placeable only on that level, and the dry run
@@ -186,9 +188,9 @@ Classify a failure before reacting:
 - `APPROVAL_DENIED`, `APPROVAL_TIMEOUT`, and `APPROVAL_CANCELLED` mean nothing ran. Report the outcome
   and wait for user direction. `APPROVAL_QUEUE_FULL` also means nothing ran, but it can clear after
   earlier requests settle.
-- `APPROVAL_STALE` means the GM allowed a macro execution whose body or type changed — or whose
-  macro was deleted — after it was shown, so nothing ran. Read the macro again and re-send the execution if the current content is
-  still what the user wants; that opens a fresh approval.
+- `APPROVAL_STALE` means the GM allowed a `macro execute`, `macro approve`, or `macro approve-many`
+  whose macro changed or was deleted after it was shown, so nothing ran. Read the macro again and re-send the command if
+  the current content is still what the user wants; that opens a fresh approval.
 - `APPROVAL_UNKNOWN` and unconfirmed cancellation are indeterminate. Read the affected documents,
   report the result, and use a fresh key if the operation still needs to run.
 - For an update `INTERNAL_ERROR` with `details.partial: true` or `details.indeterminate: true`,

@@ -3289,6 +3289,58 @@ export function createUserDocument(id, data = {}) {
   return user;
 }
 
+function emulateMacroApproval(macro) {
+  Object.defineProperty(macro, "isApproved", {
+    get() {
+      if (this.approver === globalThis.CONST.MACRO_APPROVAL_REQUIRED) return false;
+      const role = (id) => globalThis.game.users.get(id)?.role ?? FAKE_USER_ROLES.NONE;
+      if (role(this.approver) >= FAKE_USER_ROLES.ASSISTANT) return true;
+      return role(this.author) >= FAKE_USER_ROLES.TRUSTED;
+    },
+    enumerable: false,
+    configurable: true
+  });
+  const clone = macro.clone;
+  macro.clone = vi.fn(async (...args) => emulateMacroApproval(await clone(...args)));
+  return macro;
+}
+
+export function createApprovableMacro(id, data = {}) {
+  const macro = emulateMacroApproval(
+    createDocument(id, {
+      name: "Player Macro",
+      type: "script",
+      command: "ui.notifications.info('hi');",
+      img: null,
+      folder: null,
+      scope: "global",
+      author: "player-1",
+      approver: "required",
+      flags: {},
+      ...data
+    })
+  );
+  globalThis.game.macros.set(macro);
+  return macro;
+}
+
+export function installMacroApproval() {
+  const macros = globalThis.game.macros;
+  globalThis.CONST.MACRO_APPROVAL_REQUIRED = "required";
+  macros.documentClass.schema = { has: (field) => field === "approver" };
+  macros.documentClass.updateDocuments = vi.fn(async (entries = []) =>
+    entries.map((entry) => {
+      const { _id, ...patch } = entry;
+      return macros.get(_id)?.applyStoredWrite(patch);
+    })
+  );
+  for (const macro of macros) {
+    macro.author = "user-1";
+    macro.approver = null;
+    emulateMacroApproval(macro);
+  }
+}
+
 export function installFakeFoundry() {
   ensureFilePickerNamespace();
   const directoryContents = new Map([

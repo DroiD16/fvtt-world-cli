@@ -2,6 +2,7 @@ import { MACRO_EXECUTE_TIMEOUT_MAX_MS } from "../constants.js";
 import { ownershipLevelSchema, ownershipSetSchema } from "./ownership-users.js";
 import {
   batchIdsProperty,
+  batchWriteIdsProperty,
   cmd,
   compendiumImportSchema,
   dryRunProperty,
@@ -129,6 +130,30 @@ export const macroCommands = {
         macroId: { type: "string", minLength: 1 },
         scope: macroExecuteScopeSchema,
         timeoutMs: { type: "integer", minimum: 1, maximum: MACRO_EXECUTE_TIMEOUT_MAX_MS },
+        ...dryRunProperty
+      },
+      additionalProperties: false
+    },
+    { mutation: true }
+  ),
+  "macro.approve": cmd(
+    {
+      type: "object",
+      required: ["macroId"],
+      properties: {
+        macroId: { type: "string", minLength: 1 },
+        ...dryRunProperty
+      },
+      additionalProperties: false
+    },
+    { mutation: true }
+  ),
+  "macro.approve-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: {
+        ...batchWriteIdsProperty,
         ...dryRunProperty
       },
       additionalProperties: false

@@ -625,6 +625,10 @@ const EXPECTED_FAMILY_FIELDS = Object.freeze({
 // scope id and no document family declares its verb.
 const NON_DOCUMENT_BULK_WRITES = Object.freeze(["setting.set-many"]);
 
+// A bulk write that applies one fixed change to the documents its ids name, so it carries no payload
+// and no create/update/delete family declares its verb.
+const FIXED_CHANGE_BULK_WRITES = Object.freeze(["macro.approve-many"]);
+
 function collectPayloadSchemas() {
   const payloads = [];
   for (const [command, definition] of Object.entries(COMMAND_DEFINITIONS)) {
@@ -871,6 +875,8 @@ const MUTATION_BASES = Object.freeze({
   "macro.delete": { macroId: "macro-1" },
   "macro.clone": { macroId: "macro-1" },
   "macro.execute": { macroId: "macro-1" },
+  "macro.approve": { macroId: "macro-1" },
+  "macro.approve-many": { ids: ["macro-1"] },
   "actor.create": { data: { name: "X", type: "npc" } },
   "actor.update": { actorId: "actor-1", patch: { name: "X" } },
   "actor.delete": { actorId: "actor-1" },
@@ -2490,7 +2496,9 @@ describe("protocol contract", () => {
         "system.reload",
         "user.create",
         "canvas.pan",
-        "canvas.view-scene"
+        "canvas.view-scene",
+        "macro.approve",
+        "macro.approve-many"
       ]);
 
       for (const command of APPROVE_EXTRA_COMMANDS) {
@@ -2595,7 +2603,9 @@ describe("protocol contract", () => {
       "system.reload",
       "user.create",
       "canvas.pan",
-      "canvas.view-scene"
+      "canvas.view-scene",
+      "macro.approve",
+      "macro.approve-many"
     ];
     const DESTRUCTIVE_SUFFIXES = [".delete", ".delete-many"];
 
@@ -2636,7 +2646,7 @@ describe("protocol contract", () => {
       expect(DEFAULT_COMMAND_PROFILE["actor.get"]).toBe("allow");
     });
 
-    it("counts 65 approve-listed, 8 denied and 290 self-running commands in a registry of 363", () => {
+    it("counts 67 approve-listed, 8 denied and 290 self-running commands in a registry of 365", () => {
       const bucket = (behavior) =>
         COMMAND_NAMES.filter((command) => DEFAULT_COMMAND_PROFILE[command] === behavior).length;
 
@@ -2648,10 +2658,10 @@ describe("protocol contract", () => {
           allow: bucket("allow")
         },
         "the totals moved: re-check the default-policy prose in docs/commands.md and docs/security.md (they name the buckets, not the counts) in the same change"
-      ).toEqual({ commands: 363, approve: 65, deny: 8, allow: 290 });
+      ).toEqual({ commands: 365, approve: 67, deny: 8, allow: 290 });
     });
 
-    it("leaves 358 governed commands in 21 top-level groups once the exempt ones are removed", () => {
+    it("leaves 360 governed commands in 21 top-level groups once the exempt ones are removed", () => {
       const exempt = new Set(POLICY_EXEMPT_COMMANDS);
       const governed = COMMAND_NAMES.filter((command) => !exempt.has(command));
 
@@ -2661,7 +2671,7 @@ describe("protocol contract", () => {
           groups: new Set(governed.map((command) => command.split(".")[0])).size
         },
         "the window totals moved: the permissions window renders one section per top-level group, so re-check its rendering assumptions in the same change"
-      ).toEqual({ governed: 358, groups: 21 });
+      ).toEqual({ governed: 360, groups: 21 });
     });
 
     it("cannot be mutated in place", () => {
@@ -5524,12 +5534,13 @@ describe("protocol contract", () => {
 
       const attributed = new Set([
         ...ALL_BATCHED_FAMILIES.flatMap((family) => manyVerbsOf(family)),
-        ...NON_DOCUMENT_BULK_WRITES
+        ...NON_DOCUMENT_BULK_WRITES,
+        ...FIXED_CHANGE_BULK_WRITES
       ]);
       const strays = COMMAND_NAMES.filter(
         (name) => name.endsWith("-many") && COMMAND_DEFINITIONS[name].mutation && !attributed.has(name)
       );
-      for (const command of NON_DOCUMENT_BULK_WRITES) {
+      for (const command of [...NON_DOCUMENT_BULK_WRITES, ...FIXED_CHANGE_BULK_WRITES]) {
         expect(COMMAND_NAMES, `${command} must be a registry command`).toContain(command);
         expect(COMMAND_DEFINITIONS[command].mutation, `${command} must be a mutation`).toBe(true);
       }
@@ -7327,6 +7338,8 @@ describe("protocol contract", () => {
       "scene.region.behavior.executable.update",
       "scene.region.behavior.executable.clone",
       "macro.execute",
+      "macro.approve",
+      "macro.approve-many",
       "chat.flush",
       "game.pause",
       "setting.set",
@@ -7378,6 +7391,7 @@ describe("protocol contract", () => {
       "journal.get-many.paramsSchema.properties.ids",
       "scene.get-many.paramsSchema.properties.ids",
       "macro.get-many.paramsSchema.properties.ids",
+      "macro.approve-many.paramsSchema.properties.ids",
       "playlist.get-many.paramsSchema.properties.ids",
       "table.get-many.paramsSchema.properties.ids",
       "cards.get-many.paramsSchema.properties.ids",
@@ -7912,6 +7926,22 @@ describe("protocol contract", () => {
         "timeoutMs"
       );
       expectRejected("macro.execute", { macroId: "macro-1", command: "x" }, "not allowed");
+    });
+
+    it("accepts a macro approval by id alone, singly or as a bounded list", () => {
+      expectValid("macro.approve", { macroId: "macro-1" });
+      expectValid("macro.approve", { macroId: "macro-1", dryRun: true });
+      expectRejected("macro.approve", {}, "$.params.macroId is required");
+      expectRejected("macro.approve", { macroId: "macro-1", approver: "user-1" }, "not allowed");
+      expect(COMMAND_DEFINITIONS["macro.update"].paramsSchema.properties.patch.properties).not.toHaveProperty(
+        "approver"
+      );
+
+      const ids = COMMAND_DEFINITIONS["macro.approve-many"].paramsSchema.properties.ids;
+      expect(ids).toMatchObject({ type: "array", minItems: 1, maxItems: BATCH_WRITE_MAX_ITEMS });
+      expectValid("macro.approve-many", { ids: ["macro-1", "macro-2"], dryRun: true });
+      expectRejected("macro.approve-many", { ids: [] }, "$.params.ids");
+      expectRejected("macro.approve-many", { ids: ["macro-1"], idempotencyKey: "k" }, "not allowed");
     });
 
     it("rejects a macro argument name that is not a plain identifier", () => {

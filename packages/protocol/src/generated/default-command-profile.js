@@ -199,6 +199,8 @@ export const DEFAULT_COMMAND_PROFILE = deepFreeze({
   "macro.delete": "approve",
   "macro.clone": "allow",
   "macro.execute": "deny",
+  "macro.approve": "approve",
+  "macro.approve-many": "approve",
   "macro.import-from-compendium": "allow",
   "macro.ownership.set": "allow",
   "playlist.list": "allow",

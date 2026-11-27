@@ -674,12 +674,54 @@ describe("serializeMacro", () => {
       img: "heal.webp",
       folder: null,
       scope: "global",
+      author: null,
+      approver: null,
+      foundryApproved: null,
       flags: { "midi-qol": { onUseMacroName: "heal" } },
 
       compendiumSource: null,
       duplicateSource: null
     });
     assertStructuredCloneable(result);
+  });
+
+  it("reports the stored author and approver, and Foundry's own verdict as a separate derived field", () => {
+    const macro = {
+      id: "macro-3",
+      name: "Player Script",
+      type: "script",
+      author: { id: "player-1", name: "Hrelga" },
+      isApproved: false,
+      toObject() {
+        return {
+          _id: "macro-3",
+          name: "Player Script",
+          type: "script",
+          author: "player-1",
+          approver: "required"
+        };
+      }
+    };
+
+    expect(serializeMacro(macro)).toMatchObject({
+      author: "player-1",
+      approver: "required",
+      foundryApproved: false
+    });
+    expect(serializeMacro({ ...macro, isApproved: true }).foundryApproved).toBe(true);
+  });
+
+  it("keeps the stored author id of a macro whose author no longer exists", () => {
+    const macro = {
+      id: "macro-4",
+      author: null,
+      isApproved: false,
+      toObject() {
+        return { _id: "macro-4", author: "deleted-user", approver: null };
+      }
+    };
+
+    expect(serializeMacro(macro).author).toBe("deleted-user");
   });
 
   it("defaults flags to an empty object when the macro has none", () => {
@@ -736,11 +778,27 @@ describe("serializeMacroSummary", () => {
       type: "script",
       img: "heal.webp",
       folder: null,
-      scope: "global"
+      scope: "global",
+      approver: null,
+      foundryApproved: null
     });
     expect("command" in result).toBe(false);
     expect("flags" in result).toBe(false);
     assertStructuredCloneable(result);
+  });
+
+  it("lists the stored approver so an unapproved macro can be found without reading each one", () => {
+    const waiting = {
+      id: "macro-3",
+      name: "Player Script",
+      _source: { approver: "required" },
+      approver: "required"
+    };
+    const approved = { id: "macro-5", name: "GM Script", approver: "user-1", isApproved: true };
+
+    expect(serializeMacroSummary(waiting)).toMatchObject({ approver: "required", foundryApproved: null });
+    expect(serializeMacroSummary({ ...waiting, isApproved: false }).foundryApproved).toBe(false);
+    expect(serializeMacroSummary(approved)).toMatchObject({ approver: "user-1", foundryApproved: true });
   });
 });
 

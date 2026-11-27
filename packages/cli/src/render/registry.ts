@@ -51,7 +51,12 @@ import {
   renderJournalPageDetails,
   renderJournalShowResult
 } from "./journals.js";
-import { renderMacroDetails, renderMacroExecuteResult } from "./macros.js";
+import {
+  renderMacroApproveResult,
+  renderMacroDetails,
+  renderMacroExecuteResult,
+  renderMacroSummaryLine
+} from "./macros.js";
 import { renderPlaylistDetails, renderPlaylistSoundDetails } from "./playlists.js";
 import {
   renderDrawingDetails,
@@ -913,7 +918,7 @@ export const RENDERERS = registerRenderers([
     key: "macros",
     empty: "No macros found.",
     heading: "Macros",
-    row: (m) => `${m.id}\t${m.name}\t${m.type ?? ""}\t${m.scope ?? ""}`
+    row: (m) => renderMacroSummaryLine(m)
   }),
   detailRenderer(
     ["macro.get", "macro.create", "macro.update", "macro.clone", "macro.import-from-compendium"],
@@ -922,10 +927,12 @@ export const RENDERERS = registerRenderers([
   getManyRenderer("macro.get-many", {
     key: "macros",
     heading: "Macros",
-    rows: (m) => [`${m.id}\t${m.name}\t${m.type ?? ""}\t${m.scope ?? ""}`, ...batchOwnershipLines(m)]
+    rows: (m) => [renderMacroSummaryLine(m), ...batchOwnershipLines(m)]
   }),
   deleteRenderer("macro.delete", "macro"),
   detailRenderer("macro.execute", (result) => renderMacroExecuteResult(result)),
+  detailRenderer("macro.approve", (result) => renderMacroApproveResult(result)),
+  detailRenderer("macro.approve-many", (result, command) => renderBatchWriteResult(command, result)),
 
   listRenderer("playlist.list", {
     key: "playlists",

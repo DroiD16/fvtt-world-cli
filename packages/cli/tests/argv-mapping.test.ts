@@ -3438,6 +3438,17 @@ describe("fvtt-world-cli commands", () => {
       "macro.execute",
       { macroId: "macro-1", timeoutMs: 5000 }
     ],
+    [["macro", "approve", "--macro-id", "macro-1"], "macro.approve", { macroId: "macro-1" }],
+    [
+      ["--dry-run", "macro", "approve", "--macro-id", "macro-1"],
+      "macro.approve",
+      { macroId: "macro-1", dryRun: true }
+    ],
+    [
+      ["macro", "approve-many", "--ids", "macro-1, macro-2 ,"],
+      "macro.approve-many",
+      { ids: ["macro-1", "macro-2"] }
+    ],
 
     [["scene", "activate", "--scene-id", "scene-1"], "scene.activate", { sceneId: "scene-1" }],
     [["scene", "pull-users", "--scene-id", "scene-1"], "scene.pull-users", { sceneId: "scene-1" }],

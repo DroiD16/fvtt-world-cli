@@ -11,7 +11,9 @@ export const APPROVE_EXTRA_COMMANDS = Object.freeze([
   "system.reload",
   "user.create",
   "canvas.pan",
-  "canvas.view-scene"
+  "canvas.view-scene",
+  "macro.approve",
+  "macro.approve-many"
 ]);
 
 export const DENIED_BY_DEFAULT_COMMANDS = Object.freeze([

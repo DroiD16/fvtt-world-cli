@@ -47,7 +47,11 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
   const macro = program.command("macro").description("Foundry macro commands");
   macro.addHelpText(
     "afterAll",
-    "\nResult key (--json): .result.macro (single/write) / .result.macros[] (list, get-many)."
+    "\nResult key (--json): .result.macro (single/write) / .result.macros[] (list, get-many)." +
+      '\n`approver` is the stored Foundry field: null, a user id, or "required" for a macro waiting' +
+      " for a Gamemaster. `foundryApproved` is DERIVED from it and from the author's role" +
+      " (Macro#isApproved): a script macro that reads false runs for its author only. Both read null" +
+      " on a Foundry version without macro approval."
   );
   registerOwnershipSet(macro, {
     idFlag: "--macro-id <macroId>",
@@ -198,6 +202,41 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
       await executeRemoteCommand({
         commandName: "macro.execute",
         params: createMacroExecuteParams(options),
+        command: this,
+        dependencies
+      });
+    });
+
+  macro
+    .command("approve")
+    .description("Give a script macro Foundry's approval, so users other than its author can run it")
+    .requiredOption("--macro-id <macroId>", "Macro id")
+    .addHelpText(
+      "after",
+      "\nResult key (--json): .result.macro and .result.changed (false for a macro Foundry already counts as approved; nothing is written then)."
+    )
+    .action(async function approveMacroCommand(options: { macroId: string }) {
+      await executeRemoteCommand({
+        commandName: "macro.approve",
+        params: { macroId: options.macroId },
+        command: this,
+        dependencies
+      });
+    });
+  macro
+    .command("approve-many")
+    .description(
+      "Give many script macros Foundry's approval in ONE call (an already approved macro reports `unchanged`)"
+    )
+    .requiredOption("--ids <list>", "Comma-separated macro ids", parseIdList)
+    .addHelpText(
+      "after",
+      "\nResult key (--json): .result.complete and .result.outcomes[] ({index, id, status, name} per element), plus .result.failure on a partial commit."
+    )
+    .action(async function approveManyMacros(options: { ids: string[] }) {
+      await executeRemoteCommand({
+        commandName: "macro.approve-many",
+        params: { ids: options.ids },
         command: this,
         dependencies
       });

@@ -71,8 +71,9 @@ reads, writes, bulk commands, and dry runs. Permissions belong to that browser p
 paired browser can have a different policy.
 
 By default, code execution, setting writes, and user role or permission changes are denied.
-Destructive operations, GM-client reload, user creation, and moving the GM client's view
-(`canvas.pan`, `canvas.view-scene`) require approval. The Command permissions
+Destructive operations, GM-client reload, user creation, moving the GM client's view
+(`canvas.pan`, `canvas.view-scene`), and setting Foundry's macro approver (`macro.approve`,
+`macro.approve-many`) require approval. The Command permissions
 window shows the full current policy. State checks and internal approval controls remain available;
 daemon-side `auth` commands are outside this policy.
 
@@ -89,8 +90,9 @@ cancellation and lost-state handling.
 ### What the approval window shows
 
 The GM-only window shows the command, targets, parameters, and remaining time. Binary uploads
-appear by size. Text over 16,384 characters, including macro bodies, is replaced by its character
-count. For `macro.execute`, inspect longer bodies in Foundry's macro editor before approving.
+appear by size. Text over 16,384 characters is replaced by its character count, including the body
+`macro.execute` would run. Inspect such a body in Foundry's macro editor before approving.
+`macro.approve` and `macro.approve-many` show every macro body in full, whatever its length.
 Proposed `macro.create` or `macro.update` content may not exist there yet; inspect it separately
 or decline if the window does not show enough to review.
 

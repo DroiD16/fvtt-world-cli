@@ -146,6 +146,69 @@ describe("policy-gated command output", () => {
     expect(result.stdout).toContain("command length: 12 characters");
   });
 
+  it("marks Foundry's approval of a macro as derived and lists its stored approver", async () => {
+    const macro = {
+      id: "macro-1",
+      name: "Heal",
+      type: "script",
+      scope: "global",
+      author: "player-1",
+      approver: "required",
+      foundryApproved: false,
+      command: "x"
+    };
+    const detail = await runCommand(["macro", "get", "--macro-id", "macro-1"], respond({ macro }));
+    const list = await runCommand(["macro", "list"], respond({ macros: [macro], total: 1, hasMore: false }));
+
+    expect(detail.stdout).toContain("author: player-1");
+    expect(detail.stdout).toContain("approver: required");
+    expect(detail.stdout).toContain("foundryApproved (derived): false");
+    expect(list.stdout).toContain(
+      "macro-1\tHeal\tscript\tglobal\tapprover=required\tfoundryApproved(derived)=false"
+    );
+  });
+
+  it("leaves the derived approval blank on a Foundry version that has none", async () => {
+    const result = await runCommand(
+      ["macro", "get", "--macro-id", "macro-1"],
+      respond({ macro: { id: "macro-1", name: "Heal", author: null, approver: null, foundryApproved: null } })
+    );
+
+    expect(result.stdout).toMatch(/^foundryApproved \(derived\): $/m);
+  });
+
+  it("says whether a macro approval wrote anything, in a real call and in a preview", async () => {
+    const macro = { id: "macro-1", name: "Heal", approver: "user-1", foundryApproved: true };
+    const run = (argv: string[], result: Record<string, unknown>) =>
+      runCommand([...argv, "macro", "approve", "--macro-id", "macro-1"], respond({ macro, ...result }));
+
+    expect((await run([], { changed: true })).stdout).toContain("approver of macro macro-1");
+    expect((await run([], { changed: false })).stdout).toContain("as approved; nothing was written");
+    expect((await run(["--dry-run"], { changed: true, dryRun: true })).stdout).toContain(
+      "[dry-run] would set this GM user"
+    );
+    expect((await run(["--dry-run"], { changed: false, dryRun: true })).stdout).toContain(
+      "nothing would be written"
+    );
+  });
+
+  it("prints a bulk macro approval as one status row per macro", async () => {
+    const result = await runCommand(
+      ["macro", "approve-many", "--ids", "macro-1,macro-2"],
+      respond({
+        complete: true,
+        outcomes: [
+          { index: 0, id: "macro-1", status: "unchanged", name: "Heal" },
+          { index: 1, id: "macro-2", status: "updated", name: "Harm" }
+        ]
+      })
+    );
+
+    expect(result.stdout).toContain("macro.approve-many — 2 element(s)");
+    expect(result.stdout).toContain("0\tmacro-1\tunchanged\tHeal");
+    expect(result.stdout).toContain("1\tmacro-2\tupdated\tHarm");
+  });
+
   it("prints a role change as a current → requested diff with the role name", async () => {
     const result = await runCommand(
       ["user", "role", "set", "--user-id", "user-1", "--role", "3"],
