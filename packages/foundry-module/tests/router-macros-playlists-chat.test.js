@@ -902,6 +902,18 @@ describe("macro execution", () => {
     expect(preview.result).toMatchObject({ canExecute: false });
   });
 
+  it("reports a script macro Foundry has not approved instead of asking for ownership", async () => {
+    macroDoc().canExecute = false;
+    macroDoc().isApproved = false;
+
+    const response = await router.route(createRequest("macro.execute", { macroId: "macro-1" }));
+    expect(response.ok).toBe(false);
+    expect(response.error.code).toBe(ERROR_CODES.PERMISSION_DENIED);
+    expect(response.error.details).toEqual({ macroId: "macro-1", foundryApproved: false });
+    expect(response.error.message).toContain("Approve");
+    expect(macroDoc().execute).not.toHaveBeenCalled();
+  });
+
   it("reports the missing execution API on BOTH paths (dry-run too)", async () => {
     macroDoc().execute = undefined;
     for (const dryRun of [false, true]) {

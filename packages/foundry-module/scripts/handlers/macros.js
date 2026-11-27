@@ -397,6 +397,17 @@ export function createMacroHandlers() {
         });
       }
 
+      if (!canExecute && type === "script" && macro.isApproved === false) {
+        throw createBridgeError(
+          ERROR_CODES.PERMISSION_DENIED,
+          `Macro ${params.macroId} is a script macro that Foundry has not approved for users other than its ` +
+            `author, so Foundry refuses to run it for this GM user. A Gamemaster approves it in Foundry, with the ` +
+            `Approve button of the macro's editor after reviewing its command; the bridge cannot approve it. ` +
+            `Nothing was executed`,
+          { macroId: params.macroId, foundryApproved: false }
+        );
+      }
+
       if (!canExecute) {
         throw createBridgeError(
           ERROR_CODES.PERMISSION_DENIED,
