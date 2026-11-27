@@ -1358,6 +1358,22 @@ describe("macro approval", () => {
     expect(globalThis.game.macros.get("macro-a").approver).toBe("required");
   });
 
+  it("refuses duplicate and over-limit ids before reading any macro", async () => {
+    const read = vi.spyOn(globalThis.game.macros, "get");
+
+    const duplicate = await send("macro.approve-many", { ids: ["ghost", "ghost"] });
+    const oversized = await send("macro.approve-many", {
+      ids: Array.from({ length: 101 }, (_unused, index) => `ghost-${index}`)
+    });
+
+    expect(duplicate.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
+    expect(duplicate.error.details).toMatchObject({ index: 1, duplicateOfIndex: 0, id: "ghost" });
+    expect(oversized.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
+    expect(oversized.error.details).toMatchObject({ max: 100, received: 101, field: "ids" });
+    expect(read).not.toHaveBeenCalled();
+    expect(updateDocuments()).not.toHaveBeenCalled();
+  });
+
   it("refuses a batch that names one macro twice", async () => {
     createApprovableMacro("macro-a");
 

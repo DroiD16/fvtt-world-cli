@@ -15,7 +15,13 @@ import {
   previewMacroCreate,
   updateWorldDocumentMany
 } from "../lib/world-docs.js";
-import { BATCH_STATUS, annotateBatchElementFailure, executeBatchUpdate } from "../lib/batch-write.js";
+import {
+  BATCH_STATUS,
+  annotateBatchElementFailure,
+  assertBatchWithinLimit,
+  assertNoDuplicateBatchIds,
+  executeBatchUpdate
+} from "../lib/batch-write.js";
 import { BridgeError, createBridgeError, toFailureSummary } from "../lib/errors.js";
 import {
   applyConfirmedUpdate,
@@ -476,6 +482,8 @@ export function createMacroHandlers() {
     async "macro.approve-many"(params) {
       const command = "macro.approve-many";
       assertMacroApprovalSupported();
+      assertBatchWithinLimit(params.ids, { command, field: "ids" });
+      assertNoDuplicateBatchIds(params.ids, { command, field: "id" });
       const approver = getGame().user.id;
       const elements = params.ids.map((/** @type {string} */ id, /** @type {number} */ index) => {
         try {
