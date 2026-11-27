@@ -722,11 +722,13 @@ if (app) await app.render({ force: true });
 const summary = document.querySelector(".fvtt-world-cli-approval-window .fvtt-world-cli-approval-summary");
 if (!summary) return null;
 const body = summary.querySelector("pre.fvtt-world-cli-approval-json code");
+const bodyBox = body ? body.parentElement : null;
 return {
   rows: Array.from(summary.querySelectorAll("li.fvtt-world-cli-approval-target")).map((row) =>
     Array.from(row.querySelectorAll("span"), (cell) => cell.textContent.trim())
   ),
-  body: body ? body.textContent : null
+  body: body ? body.textContent : null,
+  bodyBox: bodyBox ? { clientHeight: bodyBox.clientHeight, scrollHeight: bodyBox.scrollHeight } : null
 };
 `;
 
@@ -2014,6 +2016,9 @@ async function runMacroApprovalBranches(summary, gmControlUrl, { stamp, gmUserId
       ),
       { ...summarizeCommand(manyRun), outcomes }
     );
+    summary.notes.push(
+      "Macro approval: approve-many ran under the allow-everything policy, so its approval window, which lists every macro's code, and a batch APPROVAL_STALE were not exercised live; unit tests cover them."
+    );
 
     await evaluateInGmPage(
       gmControlUrl,
@@ -2053,6 +2058,8 @@ async function runMacroApprovalBranches(summary, gmControlUrl, { stamp, gmUserId
       Boolean(
         allowClicked === true &&
         allowDetails?.body === "return 11;" &&
+        allowDetails?.bodyBox?.clientHeight > 0 &&
+        allowDetails.bodyBox.clientHeight >= allowDetails.bodyBox.scrollHeight &&
         shownRows(allowDetails).some((row) => row.includes(windowMacro?.name)) &&
         shownRows(allowDetails).some((row) => row.includes(fixture.authorName)) &&
         heldMacro?.foundryApproved === false &&
