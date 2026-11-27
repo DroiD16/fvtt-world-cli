@@ -15254,6 +15254,13 @@ function runExtendedCoverage(
         );
       }
 
+      // dnd5e 6.x throws after an initiative roll on an actor-less combatant (foundryvtt/dnd5e#7531).
+      const actionActorArgs = createdActorId ? ["--actor-id", createdActorId] : [];
+      if (createdActorId) {
+        summary.notes.push(
+          "Combat initiative: the combatants this run rolls, sets and resets initiative for are actor-backed, because dnd5e 6.x throws after an initiative roll on an actor-less combatant (foundryvtt/dnd5e#7531). Initiative on an actor-less combatant was not exercised live."
+        );
+      }
       const actionCombatantIds = [];
       for (const label of ["Alpha", "Bravo"]) {
         const row = expectOk(
@@ -15266,6 +15273,7 @@ function runExtendedCoverage(
             "--combat-id",
             createdCombatId,
             ...(createdSceneId ? ["--scene-id", createdSceneId] : []),
+            ...actionActorArgs,
             "--name",
             `${label} ${stamp}`
           ])
@@ -15707,6 +15715,7 @@ function runExtendedCoverage(
             "--combat-id",
             createdCombatId,
             ...(createdSceneId ? ["--scene-id", createdSceneId] : []),
+            ...actionActorArgs,
             "--name",
             `Charlie ${stamp}`
           ])
@@ -15765,6 +15774,7 @@ function runExtendedCoverage(
             "--combat-id",
             createdCombatId,
             ...(createdSceneId ? ["--scene-id", createdSceneId] : []),
+            ...actionActorArgs,
             "--name",
             `Delta ${stamp}`
           ])
