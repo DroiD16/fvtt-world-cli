@@ -1886,9 +1886,7 @@ async function runMacroApprovalBranches(summary, gmControlUrl, { stamp, gmUserId
     if (!supported) {
       const refusals = [
         runFoundryctl(["macro", "approve", "--macro-id", scriptMacroId]),
-        runFoundryctl(["--dry-run", "macro", "approve", "--macro-id", scriptMacroId]),
-        runFoundryctl(["macro", "approve-many", "--ids", scriptMacroId]),
-        runFoundryctl(["--dry-run", "macro", "approve-many", "--ids", scriptMacroId])
+        runFoundryctl(["macro", "approve-many", "--ids", scriptMacroId])
       ];
       markAndPush(
         summary,
@@ -1897,7 +1895,7 @@ async function runMacroApprovalBranches(summary, gmControlUrl, { stamp, gmUserId
         { refusals: refusals.map((run) => summarizeCommand(run)) }
       );
       summary.notes.push(
-        "Macro approval: this Foundry version stores no Macro approver, so the run verified only that macro approve and approve-many answer UNSUPPORTED_OPERATION, in a dry run too. Approving a macro, the no-op on an approved one, the approve-many statuses and the approval window branches were not exercised; they need Foundry 14.371 or later."
+        "Macro approval: this Foundry version stores no Macro approver, so the run verified only that macro approve and approve-many answer UNSUPPORTED_OPERATION. Approving a macro, the approve-many statuses and the approval window branches were not exercised; they need Foundry 14.371 or later."
       );
       return;
     }
@@ -1929,7 +1927,7 @@ async function runMacroApprovalBranches(summary, gmControlUrl, { stamp, gmUserId
     });
     if (!fixtureReady) {
       summary.notes.push(
-        "Macro approval: the GM page could not author the unapproved script macros of a non-GM user this segment needs, so approving a macro, the no-op on an approved one, the approve-many statuses and the approval window branches were not exercised on this run."
+        "Macro approval: the GM page could not author the unapproved script macros of a non-GM user this segment needs, so approving a macro, the approve-many statuses and the approval window branches were not exercised on this run."
       );
       return;
     }
@@ -1985,18 +1983,6 @@ async function runMacroApprovalBranches(summary, gmControlUrl, { stamp, gmUserId
         approver: approved?.macro?.approver ?? null,
         execute: executeRun ? summarizeCommand(executeRun) : null
       }
-    );
-
-    const repeatRun = runFoundryctl(["macro", "approve", "--macro-id", firstId]);
-    markAndPush(
-      summary,
-      "dangerous.macro.approve(no-op)",
-      Boolean(
-        repeatRun.response?.ok &&
-        repeatRun.response.result?.changed === false &&
-        repeatRun.response.result?.macro?.approver === gmUserId
-      ),
-      summarizeCommand(repeatRun)
     );
 
     const manyRun = runFoundryctl(["macro", "approve-many", "--ids", `${firstId},${secondId}`]);

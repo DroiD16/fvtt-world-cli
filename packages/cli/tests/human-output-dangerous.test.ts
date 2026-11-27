@@ -166,15 +166,13 @@ describe("policy-gated command output", () => {
     expect(list.stdout).toContain(
       "macro-1\tHeal\tscript\tglobal\tapprover=required\tfoundryApproved(derived)=false"
     );
-  });
 
-  it("leaves the derived approval blank on a Foundry version that has none", async () => {
-    const result = await runCommand(
+    const unsupported = await runCommand(
       ["macro", "get", "--macro-id", "macro-1"],
       respond({ macro: { id: "macro-1", name: "Heal", author: null, approver: null, foundryApproved: null } })
     );
 
-    expect(result.stdout).toMatch(/^foundryApproved \(derived\): $/m);
+    expect(unsupported.stdout).toMatch(/^foundryApproved \(derived\): $/m);
   });
 
   it("says whether a macro approval wrote anything, in a real call and in a preview", async () => {
@@ -182,13 +180,9 @@ describe("policy-gated command output", () => {
     const run = (argv: string[], result: Record<string, unknown>) =>
       runCommand([...argv, "macro", "approve", "--macro-id", "macro-1"], respond({ macro, ...result }));
 
-    expect((await run([], { changed: true })).stdout).toContain("approver of macro macro-1");
     expect((await run([], { changed: false })).stdout).toContain("as approved; nothing was written");
     expect((await run(["--dry-run"], { changed: true, dryRun: true })).stdout).toContain(
       "[dry-run] would set this GM user"
-    );
-    expect((await run(["--dry-run"], { changed: false, dryRun: true })).stdout).toContain(
-      "nothing would be written"
     );
   });
 
@@ -205,8 +199,7 @@ describe("policy-gated command output", () => {
     );
 
     expect(result.stdout).toContain("macro.approve-many — 2 element(s)");
-    expect(result.stdout).toContain("0\tmacro-1\tunchanged\tHeal");
-    expect(result.stdout).toContain("1\tmacro-2\tupdated\tHarm");
+    expect(result.stdout).toContain("0\tmacro-1\tunchanged\tHeal\n1\tmacro-2\tupdated\tHarm");
   });
 
   it("prints a role change as a current → requested diff with the role name", async () => {

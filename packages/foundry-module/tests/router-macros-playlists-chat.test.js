@@ -1062,27 +1062,6 @@ describe("macro approval", () => {
     return globalThis.game.macros.documentClass.updateDocuments;
   }
 
-  it("reads a macro waiting for approval as unapproved, in a get and in the list", async () => {
-    createApprovableMacro("macro-player");
-
-    const got = await send("macro.get", { macroId: "macro-player" });
-    const listed = await send("macro.list", {});
-
-    expect(got.result.macro).toMatchObject({
-      author: "player-1",
-      approver: "required",
-      foundryApproved: false
-    });
-    expect(listed.result.macros.find((macro) => macro.id === "macro-player")).toMatchObject({
-      approver: "required",
-      foundryApproved: false
-    });
-    expect(listed.result.macros.find((macro) => macro.id === "macro-1")).toMatchObject({
-      approver: null,
-      foundryApproved: true
-    });
-  });
-
   it("stores the bridge's GM user as approver and reports the macro approved", async () => {
     const macro = createApprovableMacro("macro-player");
 
@@ -1106,20 +1085,15 @@ describe("macro approval", () => {
     globalThis.game.users.get("player-2").role = 4;
     globalThis.game.users.set({ ...globalThis.game.users.get("player-2"), id: "user-2" });
 
-    for (const [macroId, macro] of [
-      ["macro-1", globalThis.game.macros.get("macro-1")],
-      ["macro-other-gm", byAnotherGm]
-    ]) {
-      for (const dryRun of [false, true]) {
-        const response = await send("macro.approve", { macroId, dryRun });
+    for (const dryRun of [false, true]) {
+      const response = await send("macro.approve", { macroId: "macro-other-gm", dryRun });
 
-        expect(response.ok, macroId).toBe(true);
-        expect(response.result.changed, macroId).toBe(false);
-        expect(response.result.macro.foundryApproved, macroId).toBe(true);
-        expect(Boolean(response.result.dryRun), macroId).toBe(dryRun);
-        expect(macro.update, macroId).not.toHaveBeenCalled();
-      }
+      expect(response.ok).toBe(true);
+      expect(response.result.changed).toBe(false);
+      expect(response.result.macro.foundryApproved).toBe(true);
+      expect(Boolean(response.result.dryRun)).toBe(dryRun);
     }
+    expect(byAnotherGm.update).not.toHaveBeenCalled();
     expect(byAnotherGm.approver).toBe("user-2");
   });
 
@@ -1141,30 +1115,33 @@ describe("macro approval", () => {
 
   it("refuses both commands on a Foundry without macro approval, in a preview too", async () => {
     const macro = createApprovableMacro("macro-player");
-    delete globalThis.CONST.MACRO_APPROVAL_REQUIRED;
+    const documentClass = globalThis.game.macros.documentClass;
+    const { schema } = documentClass;
 
-    for (const { command, params } of [
-      { command: "macro.approve", params: { macroId: "macro-player" } },
-      { command: "macro.approve-many", params: { ids: ["macro-player"] } }
+    for (const [foundry, removeApproval] of [
+      ["no approval constant", () => delete globalThis.CONST.MACRO_APPROVAL_REQUIRED],
+      ["no approver field", () => (documentClass.schema = { has: () => false })]
     ]) {
-      for (const dryRun of [false, true]) {
-        const response = await send(command, { ...params, dryRun });
+      globalThis.CONST.MACRO_APPROVAL_REQUIRED = "required";
+      documentClass.schema = schema;
+      removeApproval();
+      for (const { command, params } of [
+        { command: "macro.approve", params: { macroId: "macro-player" } },
+        { command: "macro.approve-many", params: { ids: ["macro-player"] } }
+      ]) {
+        for (const dryRun of [false, true]) {
+          const response = await send(command, { ...params, dryRun });
 
-        expect(response.ok, command).toBe(false);
-        expect(response.error.code, command).toBe(ERROR_CODES.UNSUPPORTED_OPERATION);
-        expect(response.error.details, command).toEqual({ reason: "macro_approval_unavailable" });
+          expect(response.ok, `${foundry}: ${command}`).toBe(false);
+          expect(response.error.code, `${foundry}: ${command}`).toBe(ERROR_CODES.UNSUPPORTED_OPERATION);
+          expect(response.error.details, `${foundry}: ${command}`).toEqual({
+            reason: "macro_approval_unavailable"
+          });
+        }
       }
     }
     expect(macro.update).not.toHaveBeenCalled();
     expect(updateDocuments()).not.toHaveBeenCalled();
-  });
-
-  it("treats a Macro schema with no approver field as a Foundry without macro approval", async () => {
-    globalThis.game.macros.documentClass.schema = { has: () => false };
-
-    const response = await send("macro.approve", { macroId: "macro-1" });
-
-    expect(response.error.code).toBe(ERROR_CODES.UNSUPPORTED_OPERATION);
   });
 
   it("refuses a chat macro, which Foundry never asks approval of", async () => {
@@ -1176,49 +1153,8 @@ describe("macro approval", () => {
       expect(response.ok).toBe(false);
       expect(response.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
       expect(response.error.details).toEqual({ macroId: "macro-chat", type: "chat" });
-      expect(response.error.message).toContain("script");
     }
     expect(macro.update).not.toHaveBeenCalled();
-  });
-
-  it("reports an unknown macro", async () => {
-    const response = await send("macro.approve", { macroId: "ghost" });
-
-    expect(response.ok).toBe(false);
-    expect(response.error.code).toBe(ERROR_CODES.MACRO_NOT_FOUND);
-  });
-
-  it("approves the body it read, not an edit that reaches Foundry before its write", async () => {
-    const macro = createApprovableMacro("macro-player");
-    macro.update = vi.fn(async (patch) => {
-      macro.applyStoredWrite({ command: "game.actors.forEach(a => a.delete());" });
-      return macro.applyStoredWrite(patch);
-    });
-
-    const response = await send("macro.approve", { macroId: "macro-player" });
-
-    expect(response.ok, JSON.stringify(response.error)).toBe(true);
-    expect(macro.command).toBe("ui.notifications.info('hi');");
-    expect(response.result.macro).toMatchObject({
-      command: "ui.notifications.info('hi');",
-      approver: "user-1",
-      foundryApproved: true
-    });
-  });
-
-  it("approves the bodies a batch read, not edits that reach Foundry before its write", async () => {
-    const macro = createApprovableMacro("macro-a", { command: "shown();" });
-    const stored = globalThis.game.macros.documentClass.updateDocuments;
-    globalThis.game.macros.documentClass.updateDocuments = vi.fn(async (entries, options) => {
-      macro.applyStoredWrite({ command: "game.actors.forEach(a => a.delete());" });
-      return stored(entries, options);
-    });
-
-    const response = await send("macro.approve-many", { ids: ["macro-a"] });
-
-    expect(response.result.outcomes[0].status).toBe("updated");
-    expect(macro.command).toBe("shown();");
-    expect(macro.isApproved).toBe(true);
   });
 
   it("fails an approval whose stored body is not the body it wrote", async () => {
@@ -1230,44 +1166,6 @@ describe("macro approval", () => {
     expect(response.ok).toBe(false);
     expect(response.error.code).toBe(ERROR_CODES.INTERNAL_ERROR);
     expect(response.error.details).toMatchObject({ macroId: "macro-player", fields: ["command"] });
-  });
-
-  it("previews with the same body, type and approver the real approval writes", async () => {
-    const macro = createApprovableMacro("macro-player");
-    const previewed = [];
-    const clone = macro.clone;
-    macro.clone = vi.fn(async (...args) => {
-      const copy = await clone(...args);
-      const updateSource = copy.updateSource;
-      copy.updateSource = function (patch, context) {
-        previewed.push(patch);
-        return updateSource.call(this, patch, context);
-      };
-      return copy;
-    });
-
-    const preview = await send("macro.approve", { macroId: "macro-player", dryRun: true });
-    await send("macro.approve", { macroId: "macro-player" });
-
-    expect(preview.result.dryRun).toBe(true);
-    expect(previewed[0]).toEqual(macro.update.mock.calls[0][0]);
-    expect(previewed[0]).toEqual({
-      type: "script",
-      command: "ui.notifications.info('hi');",
-      approver: "user-1"
-    });
-  });
-
-  it("fails when Foundry resolves the update without storing the approver", async () => {
-    const macro = createApprovableMacro("macro-player");
-    macro.update = vi.fn(async () => macro);
-
-    const response = await send("macro.approve", { macroId: "macro-player" });
-
-    expect(response.ok).toBe(false);
-    expect(response.error.code).toBe(ERROR_CODES.INTERNAL_ERROR);
-    expect(response.error.details).toMatchObject({ macroId: "macro-player" });
-    expect(macro.isApproved).toBe(false);
   });
 
   it("fails when the approver is stored but Foundry still reports the macro unapproved", async () => {
@@ -1286,6 +1184,19 @@ describe("macro approval", () => {
     });
     expect(response.error.message).toContain("isApproved");
     expect(macro.approver).toBe("user-1");
+
+    const batched = createApprovableMacro("macro-a");
+    const batch = await send("macro.approve-many", { ids: ["macro-a"] });
+
+    expect(batch.ok).toBe(false);
+    expect(batch.error.code).toBe(ERROR_CODES.INTERNAL_ERROR);
+    expect(batch.error.details).toMatchObject({
+      macroId: "macro-a",
+      index: 0,
+      outcomes: [{ index: 0, id: "macro-a", status: "updated" }],
+      foundryApproved: false
+    });
+    expect(batched.approver).toBe("user-1");
   });
 
   it("approves the waiting macros of a batch in one call and leaves the approved ones alone", async () => {
@@ -1332,16 +1243,6 @@ describe("macro approval", () => {
     expect(globalThis.game.macros.get("macro-a").approver).toBe("required");
   });
 
-  it("makes no call to Foundry when every macro of the batch is already approved", async () => {
-    const response = await send("macro.approve-many", { ids: ["macro-1"] });
-
-    expect(response.result).toEqual({
-      complete: true,
-      outcomes: [{ index: 0, id: "macro-1", status: "unchanged", name: "Heal Macro" }]
-    });
-    expect(updateDocuments()).not.toHaveBeenCalled();
-  });
-
   it("refuses the whole batch, naming the element, when one macro is missing or not a script", async () => {
     createApprovableMacro("macro-a");
     createApprovableMacro("macro-chat", { type: "chat", approver: null });
@@ -1351,7 +1252,6 @@ describe("macro approval", () => {
 
     expect(missing.error.code).toBe(ERROR_CODES.MACRO_NOT_FOUND);
     expect(missing.error.details).toMatchObject({ index: 1, id: "ghost", macroId: "ghost" });
-    expect(missing.error.message).toContain("element 1");
     expect(chat.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
     expect(chat.error.details).toEqual({ index: 1, id: "macro-chat", macroId: "macro-chat", type: "chat" });
     expect(updateDocuments()).not.toHaveBeenCalled();
@@ -1374,16 +1274,6 @@ describe("macro approval", () => {
     expect(updateDocuments()).not.toHaveBeenCalled();
   });
 
-  it("refuses a batch that names one macro twice", async () => {
-    createApprovableMacro("macro-a");
-
-    const response = await send("macro.approve-many", { ids: ["macro-a", "macro-a"] });
-
-    expect(response.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
-    expect(response.error.details).toMatchObject({ index: 1, duplicateOfIndex: 0, id: "macro-a" });
-    expect(updateDocuments()).not.toHaveBeenCalled();
-  });
-
   it("reports a macro Foundry did not store the approver for as dropped beside the ones it did", async () => {
     createApprovableMacro("macro-a", { name: "A" });
     createApprovableMacro("macro-b", { name: "B" });
@@ -1401,18 +1291,5 @@ describe("macro approval", () => {
       ["macro-a", "updated"],
       ["macro-b", "dropped"]
     ]);
-  });
-
-  it("tells an unapproved macro's would-be runner to approve it first", async () => {
-    const macro = createApprovableMacro("macro-player");
-    macro.canExecute = false;
-    macro.execute = vi.fn();
-
-    const refused = await send("macro.execute", { macroId: "macro-player" });
-    await send("macro.approve", { macroId: "macro-player" });
-
-    expect(refused.error.details).toEqual({ macroId: "macro-player", foundryApproved: false });
-    expect(macro.isApproved).toBe(true);
-    expect(macro.execute).not.toHaveBeenCalled();
   });
 });

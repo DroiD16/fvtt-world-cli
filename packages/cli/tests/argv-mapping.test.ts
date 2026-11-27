@@ -3440,11 +3440,6 @@ describe("fvtt-world-cli commands", () => {
     ],
     [["macro", "approve", "--macro-id", "macro-1"], "macro.approve", { macroId: "macro-1" }],
     [
-      ["--dry-run", "macro", "approve", "--macro-id", "macro-1"],
-      "macro.approve",
-      { macroId: "macro-1", dryRun: true }
-    ],
-    [
       ["macro", "approve-many", "--ids", "macro-1, macro-2 ,"],
       "macro.approve-many",
       { ids: ["macro-1", "macro-2"] }

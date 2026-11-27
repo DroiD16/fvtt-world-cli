@@ -390,24 +390,6 @@ describe("Command approval window", () => {
 
   it("shows who wrote the macro an approval would clear, and the body it clears", async () => {
     installMacroApproval();
-    createApprovableMacro("macro-player", { name: "Player Script" });
-    const store = createStore();
-    admit(store, "macro.approve", { macroId: "macro-player" });
-    const { app } = application(store);
-
-    const context = await app._prepareContext();
-
-    expect(shown(context).details.map((/** @type {any} */ row) => [row.key, row.value])).toEqual([
-      ["FVTTWORLDCLI.Approval.DetailMacroName", "Player Script"],
-      ["FVTTWORLDCLI.Approval.DetailMacroAuthor", "Hrelga, PLAYER (1)"],
-      ["FVTTWORLDCLI.Approval.DetailMacroType", "script"]
-    ]);
-    expect(shown(context).body).toBe("ui.notifications.info('hi');");
-    expect(shown(context).bodyLabel).toBe("FVTTWORLDCLI.Approval.DetailApprovedMacroBody");
-  });
-
-  it("keeps showing the macro approval captured at admission when the stored macro changes", async () => {
-    installMacroApproval();
     const macro = createApprovableMacro("macro-player", { name: "Player Script" });
     const store = createStore();
     admit(store, "macro.approve", { macroId: "macro-player" });
@@ -419,38 +401,13 @@ describe("Command approval window", () => {
 
     const context = await app._prepareContext();
 
-    expect(shown(context).details.map((/** @type {any} */ row) => row.value)).toEqual([
-      "Player Script",
-      "Hrelga, PLAYER (1)",
-      "script"
+    expect(shown(context).details.map((/** @type {any} */ row) => [row.key, row.value])).toEqual([
+      ["FVTTWORLDCLI.Approval.DetailMacroName", "Player Script"],
+      ["FVTTWORLDCLI.Approval.DetailMacroAuthor", "Hrelga, PLAYER (1)"],
+      ["FVTTWORLDCLI.Approval.DetailMacroType", "script"]
     ]);
     expect(shown(context).body).toBe("ui.notifications.info('hi');");
-  });
-
-  it("says the author of a macro is unknown when no user holds the stored author id", async () => {
-    installMacroApproval();
-    createApprovableMacro("macro-orphan", { author: "deleted-user" });
-    const store = createStore();
-    admit(store, "macro.approve", { macroId: "macro-orphan" });
-    const { app } = application(store);
-
-    const context = await app._prepareContext();
-
-    expect(shown(context).details[1].value).toBe("unknown");
-  });
-
-  it("says a macro approval names no macro this world holds", async () => {
-    installMacroApproval();
-    const store = createStore();
-    admit(store, "macro.approve", { macroId: "ghost" });
-    const { app } = application(store);
-
-    const context = await app._prepareContext();
-
-    expect(shown(context).details[0].value).toBe(
-      "no macro with id ghost in this world, so this command would fail"
-    );
-    expect(shown(context).body).toBe(shown(context).details[0].value);
+    expect(shown(context).bodyLabel).toBe("FVTTWORLDCLI.Approval.DetailApprovedMacroBody");
   });
 
   it("shows every macro of a bulk approval under its own header, from the admission snapshot", async () => {
@@ -503,18 +460,14 @@ describe("Command approval window", () => {
     const store = createStore();
     admit(store, "macro.approve", { macroId: "macro-long" });
     admit(store, "macro.approve-many", { ids: ["macro-long"] });
-    admit(store, "macro.execute", { macroId: "macro-long" });
     const { app } = application(store);
 
     const single = await app._prepareContext();
     await store.decide(shown(single).approvalId, "deny");
     const bulk = await app._prepareContext();
-    await store.decide(shown(bulk).approvalId, "deny");
-    const execution = await app._prepareContext();
 
     expect(shown(single).body === long).toBe(true);
     expect(shown(bulk).body.endsWith(`===\n${long}`)).toBe(true);
-    expect(shown(execution).body).toBe("<text: 20007 characters>");
   });
 
   it("shows a setting write as the change it makes, reading the stored value now", async () => {

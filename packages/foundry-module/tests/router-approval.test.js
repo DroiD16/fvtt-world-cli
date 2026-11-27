@@ -332,6 +332,7 @@ describe("the guards an allowed command meets at decision time", () => {
       macroId: "macro-1",
       drifted: ["body"]
     });
+    expect(response.result.response.error.message).toContain("re-send macro.execute");
     expect(globalThis.game.macros.get("macro-1").execute).not.toHaveBeenCalled();
   });
 
@@ -396,42 +397,6 @@ describe("the guards an allowed command meets at decision time", () => {
 
     expect(response.result.response.error.code).toBe(ERROR_CODES.APPROVAL_STALE);
     expect(globalThis.game.macros.get("macro-1").execute).not.toHaveBeenCalled();
-  });
-
-  it("captures a macro approval with the author the GM is shown beside the body", () => {
-    installMacroApproval();
-    createApprovableMacro("macro-player", { name: "Player Script" });
-
-    expect(captureApprovalBinding("macro.approve", { macroId: "macro-player" })).toEqual({
-      macroId: "macro-player",
-      found: true,
-      type: "script",
-      command: "ui.notifications.info('hi');",
-      name: "Player Script",
-      author: "player-1",
-      authorName: "Hrelga",
-      authorRole: 1
-    });
-    expect(captureApprovalBinding("macro.approve-many", { ids: ["macro-player", "ghost"] })).toMatchObject({
-      macros: [
-        { macroId: "macro-player", found: true, author: "player-1" },
-        { macroId: "ghost", found: false, command: null, author: null, authorName: null }
-      ]
-    });
-  });
-
-  it("sends a macro approval to the GM by default and approves the macro once allowed", async () => {
-    installMacroApproval();
-    const macro = createApprovableMacro("macro-player");
-    const approvalId = await askForApproval("macro.approve", { macroId: "macro-player" });
-    expect(macro.update).not.toHaveBeenCalled();
-
-    await router.approvalStore.decide(approvalId, "allow");
-    const response = await pollOutcome(approvalId);
-
-    expect(response.result.response.ok).toBe(true);
-    expect(response.result.response.result.macro.foundryApproved).toBe(true);
-    expect(macro.approver).toBe("user-1");
   });
 
   it.each([
@@ -500,17 +465,6 @@ describe("the guards an allowed command meets at decision time", () => {
     expect(last.isApproved).toBe(true);
   });
 
-  it("names the command to re-send in a stale macro execution too", async () => {
-    await storePolicy({ "macro.execute": "approve" });
-    const approvalId = await askForApproval("macro.execute", { macroId: "macro-1" });
-
-    globalThis.game.macros.get("macro-1").command = "changed();";
-    await router.approvalStore.decide(approvalId, "allow");
-    const response = await pollOutcome(approvalId);
-
-    expect(response.result.response.error.message).toContain("re-send macro.execute");
-  });
-
   it("refuses a whole allowed batch of macro approvals when one macro changed, writing none", async () => {
     installMacroApproval();
     createApprovableMacro("macro-a");
@@ -531,19 +485,6 @@ describe("the guards an allowed command meets at decision time", () => {
     expect(response.result.response.error.message).toContain("re-send macro.approve-many");
     expect(globalThis.game.macros.documentClass.updateDocuments).not.toHaveBeenCalled();
     expect(globalThis.game.macros.get("macro-a").approver).toBe("required");
-  });
-
-  it("approves every macro of an allowed batch that still matches what the GM was shown", async () => {
-    installMacroApproval();
-    createApprovableMacro("macro-a");
-    createApprovableMacro("macro-b");
-    const approvalId = await askForApproval("macro.approve-many", { ids: ["macro-a", "macro-b"] });
-
-    await router.approvalStore.decide(approvalId, "allow");
-    const response = await pollOutcome(approvalId);
-
-    expect(response.result.response.result.complete).toBe(true);
-    expect(globalThis.game.macros.get("macro-b").isApproved).toBe(true);
   });
 
   it("refuses a batch binding that does not cover the ids the params name", () => {

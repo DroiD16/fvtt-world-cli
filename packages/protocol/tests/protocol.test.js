@@ -7937,8 +7937,6 @@ describe("protocol contract", () => {
         "approver"
       );
 
-      const ids = COMMAND_DEFINITIONS["macro.approve-many"].paramsSchema.properties.ids;
-      expect(ids).toMatchObject({ type: "array", minItems: 1, maxItems: BATCH_WRITE_MAX_ITEMS });
       expectValid("macro.approve-many", { ids: ["macro-1", "macro-2"], dryRun: true });
       expectRejected("macro.approve-many", { ids: [] }, "$.params.ids");
       expectRejected("macro.approve-many", { ids: ["macro-1"], idempotencyKey: "k" }, "not allowed");

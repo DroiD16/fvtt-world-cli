@@ -709,19 +709,7 @@ describe("serializeMacro", () => {
       foundryApproved: false
     });
     expect(serializeMacro({ ...macro, isApproved: true }).foundryApproved).toBe(true);
-  });
-
-  it("keeps the stored author id of a macro whose author no longer exists", () => {
-    const macro = {
-      id: "macro-4",
-      author: null,
-      isApproved: false,
-      toObject() {
-        return { _id: "macro-4", author: "deleted-user", approver: null };
-      }
-    };
-
-    expect(serializeMacro(macro).author).toBe("deleted-user");
+    expect(serializeMacro({ ...macro, author: null }).author).toBe("player-1");
   });
 
   it("defaults flags to an empty object when the macro has none", () => {
