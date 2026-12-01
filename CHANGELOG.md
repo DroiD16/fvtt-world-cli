@@ -2,6 +2,28 @@
 
 All notable user-visible changes to fvtt-world-cli will be recorded in this file.
 
+## [1.5.1] - 2026-12-01
+
+### New
+
+- Agents can approve script macros that Foundry 14.371 holds until a Gamemaster approves them,
+  one at a time or many at once. The approval window shows the GM each macro's author and its
+  full code, and nothing is approved until the GM allows it.
+- Macro reads show who wrote a macro and whether Foundry counts it as approved.
+
+### Improvements
+
+- When Foundry refuses to run a macro that is waiting for approval, the agent is told so and how to
+  get it approved. Before, it was told it lacked ownership of the macro.
+- The approval window shows a macro's whole code. Before, the code could shrink to a thin strip.
+- The CLI install is smaller, 8 MB instead of 20 MB, and no longer warns about a blocked esbuild
+  install script.
+
+### Compatibility
+
+- Macro approval needs Foundry 14.371 or later. On earlier versions the approve commands report
+  that they are not supported, and everything else works as before.
+
 ## [1.5.0] - 2026-11-23
 
 ### New

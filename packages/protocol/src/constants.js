@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "1.5.0";
+export const PROTOCOL_VERSION = "1.5.1";
 
 export const PROTOCOL_COMPONENTS = Object.freeze({
   MODULE: "module",
