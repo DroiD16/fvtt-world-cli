@@ -1,16 +1,27 @@
 import { BATCH_GET_MAX_IDS, ERROR_CODES, MACRO_EXECUTE_TIMEOUT_DEFAULT_MS } from "../generated/protocol.js";
 import { deriveChatCaptureStatus, startAuthoredChatCapture } from "../lib/chat-capture.js";
 import { filterByFolder } from "../lib/folders.js";
-import { getActorById, getMacroById, getMacrosCollection } from "../lib/game-collections.js";
+import { hasMacroApproval } from "../lib/foundry-capabilities.js";
+import { getActorById, getGame, getMacroById, getMacrosCollection } from "../lib/game-collections.js";
 import { getSceneEmbeddedById } from "../lib/scene-embedded.js";
 import { omissionFields, serializeValueWithOmissions } from "../lib/setting-values.js";
 import {
   cloneDocument,
+  computeDocumentUpdateDiff,
   createMacro,
   deleteDocument,
+  getWorldDocumentClass,
   previewDocumentUpdate,
-  previewMacroCreate
+  previewMacroCreate,
+  updateWorldDocumentMany
 } from "../lib/world-docs.js";
+import {
+  BATCH_STATUS,
+  annotateBatchElementFailure,
+  assertBatchWithinLimit,
+  assertNoDuplicateBatchIds,
+  executeBatchUpdate
+} from "../lib/batch-write.js";
 import { BridgeError, createBridgeError, toFailureSummary } from "../lib/errors.js";
 import {
   applyConfirmedUpdate,
@@ -19,7 +30,13 @@ import {
 } from "../lib/write-confirmation.js";
 import { dryRunResponse, isDryRun } from "../lib/dry-run.js";
 import { canonicalizeFilePathFields } from "../lib/file-access.js";
-import { filterByName, paginate, serializeMacro, serializeMacroSummary } from "../lib/serializers.js";
+import {
+  filterByName,
+  paginate,
+  serializeMacro,
+  serializeMacroSummary,
+  worldDocumentName
+} from "../lib/serializers.js";
 
 const RESERVED_MACRO_ARGUMENT_NAMES = Object.freeze(["speaker", "actor", "token", "character", "scope"]);
 
@@ -270,6 +287,66 @@ function macroRunFailure(error, macroId) {
   );
 }
 
+function assertMacroApprovalSupported() {
+  if (hasMacroApproval()) {
+    return;
+  }
+
+  throw createBridgeError(
+    ERROR_CODES.UNSUPPORTED_OPERATION,
+    "This Foundry version has no macro approval: its Macro documents store no `approver`, so no script macro " +
+      "waits for one and there is nothing to approve. A macro that will not run here is held back by ownership " +
+      "instead; see the error `macro execute` reports for it. Nothing was written",
+    { reason: "macro_approval_unavailable" }
+  );
+}
+
+/**
+ * The patch restates the type and body read here together with the approver, and is sent undiffed,
+ * so the content Foundry stores as approved is the content this call read and never an edit that
+ * reached the server first. Callers run this before their first await: an allowed approval then
+ * reads the macro in the same turn that checked it against what the GM was shown.
+ * @param {string} macroId
+ * @param {string} approver
+ */
+function prepareMacroApproval(macroId, approver) {
+  const macro = getMacroById(macroId);
+  const id = macro.id ?? macroId;
+  const type = macro.type ?? null;
+  if (type !== "script") {
+    throw createBridgeError(
+      ERROR_CODES.INVALID_PARAMS,
+      `Macro ${id} is not a script macro (its type is ${type ?? "unknown"}), and Foundry asks approval of script ` +
+        `macros only: any user who may see a chat macro can already run it. Nothing was written`,
+      { macroId: id, type }
+    );
+  }
+
+  const approved = macro.isApproved === true;
+  const command = typeof macro.command === "string" ? macro.command : "";
+  return { macro, id, approved, patch: approved ? {} : { type, command, approver } };
+}
+
+/**
+ * @param {any} macro
+ * @param {string} approver
+ * @param {Record<string, unknown>} details
+ */
+function assertFoundryReportsApproved(macro, approver, details) {
+  if (macro.isApproved === true) {
+    return;
+  }
+
+  throw createBridgeError(
+    ERROR_CODES.INTERNAL_ERROR,
+    `Macro ${details.macroId} now stores this GM user as its approver, yet Foundry still reports it unapproved ` +
+      `(Macro#isApproved), so the approval could not be confirmed. Foundry counts an approver only while that ` +
+      `user holds a Gamemaster role; if this user's role changed during the call, a current Gamemaster has to ` +
+      `approve the macro again. Read it with \`macro get\` before retrying`,
+    { ...details, approver, foundryApproved: false, indeterminate: true }
+  );
+}
+
 export function createMacroHandlers() {
   return {
     async "macro.list"(params) {
@@ -374,6 +451,74 @@ export function createMacroHandlers() {
       };
     },
 
+    async "macro.approve"(params) {
+      assertMacroApprovalSupported();
+      const approver = getGame().user.id;
+      const { macro, id, approved, patch } = prepareMacroApproval(params.macroId, approver);
+      if (approved) {
+        const unchanged = { macro: serializeMacro(macro), changed: false };
+        return isDryRun(params) ? dryRunResponse(unchanged) : unchanged;
+      }
+
+      const subject = `Macro ${id}`;
+      if (isDryRun(params)) {
+        await assertRequestedWriteStorable({ document: macro, patch, subject, details: { macroId: id } });
+        const preview = await previewDocumentUpdate(macro, patch);
+        return dryRunResponse({ macro: serializeMacro(preview), changed: true });
+      }
+
+      await applyConfirmedUpdate({
+        document: macro,
+        patch,
+        write: (payload) => macro.update(payload, { diff: false, render: true }),
+        subject,
+        hookName: "preUpdateMacro",
+        details: { macroId: id }
+      });
+      assertFoundryReportsApproved(macro, approver, { macroId: id });
+      return { macro: serializeMacro(macro), changed: true };
+    },
+
+    async "macro.approve-many"(params) {
+      const command = "macro.approve-many";
+      assertMacroApprovalSupported();
+      assertBatchWithinLimit(params.ids, { command, field: "ids" });
+      assertNoDuplicateBatchIds(params.ids, { command, field: "id" });
+      const approver = getGame().user.id;
+      const elements = params.ids.map((/** @type {string} */ id, /** @type {number} */ index) => {
+        try {
+          return prepareMacroApproval(id, approver);
+        } catch (error) {
+          throw annotateBatchElementFailure(error, { command, index, id });
+        }
+      });
+      const result = await executeBatchUpdate({
+        command,
+        patches: elements.map(({ id, patch }) => ({ id, patch })),
+        dryRun: isDryRun(params),
+        resolve: (_id, index) => elements[index].macro,
+        prepare: (patch) => patch,
+        documentClass: getWorldDocumentClass("Macro"),
+        diff: (document, patch) => computeDocumentUpdateDiff(document, patch),
+        mergePreview: (document, patch) => previewDocumentUpdate(document, patch),
+        update: (entries) => updateWorldDocumentMany("Macro", entries, { diff: false }),
+        summarize: (document) => ({ name: document ? worldDocumentName(document) : null })
+      });
+
+      if (!isDryRun(params)) {
+        for (const outcome of result.outcomes) {
+          if (outcome.status === BATCH_STATUS.UPDATED) {
+            assertFoundryReportsApproved(elements[outcome.index].macro, approver, {
+              macroId: outcome.id,
+              index: outcome.index,
+              outcomes: result.outcomes
+            });
+          }
+        }
+      }
+      return result;
+    },
+
     async "macro.execute"(params) {
       const macro = getMacroById(params.macroId);
       const scope = resolveMacroScope(params.scope);
@@ -395,6 +540,18 @@ export function createMacroHandlers() {
           canExecute,
           commandLength: command.length
         });
+      }
+
+      if (!canExecute && type === "script" && macro.isApproved === false) {
+        throw createBridgeError(
+          ERROR_CODES.PERMISSION_DENIED,
+          `Macro ${params.macroId} is a script macro that Foundry has not approved for users other than its ` +
+            `author, so Foundry refuses to run it for this GM user. Approve it with \`macro approve\` once its ` +
+            `command has been reviewed, then run it again; a Gamemaster can also approve it in Foundry, with the ` +
+            `Approve button of the macro's editor. Do not copy its command into a new macro to run it ` +
+            `unreviewed. Nothing was executed`,
+          { macroId: params.macroId, foundryApproved: false }
+        );
       }
 
       if (!canExecute) {

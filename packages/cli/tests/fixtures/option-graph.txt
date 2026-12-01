@@ -1987,6 +1987,16 @@ command macro execute
   opt --args-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra scope values as a JSON object, reachable as `scope` in the macro
   opt --macro-timeout-ms <ms> | parser=parsePositiveInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=How long the GM client waits for the macro, in ms (default 30000, max 300000). The CLI waits 5 s longer; the daemon's forward timeout (bridge serve --request-timeout-ms, default 120000) still applies.
 
+command macro approve
+  aliases=[]
+  summary=Give a script macro Foundry's approval, so users other than its author can run it
+  opt --macro-id <macroId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Macro id
+
+command macro approve-many
+  aliases=[]
+  summary=Give many script macros Foundry's approval in ONE call (an already approved macro reports `unchanged`)
+  opt --ids <list> | parser=parseIdList | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Comma-separated macro ids
+
 command macro import-from-compendium
   aliases=[]
   summary=Import a compendium macro into the world, under the entry's id unless the world already uses it (provenance is reported as compendiumSource)

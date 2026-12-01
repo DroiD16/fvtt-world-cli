@@ -620,6 +620,11 @@ const DANGEROUS_SEGMENT_BRANCHES = Object.freeze([
     branch: "a chat macro's created message is captured in chatMessageIds"
   },
   {
+    step: "dangerous.macro.approve(capability)",
+    branch:
+      "macro approve and approve-many approve an unapproved script macro where Foundry has macro approval, and answer UNSUPPORTED_OPERATION where it has none"
+  },
+  {
     step: "dangerous.setting.protected",
     branch: "a setting write to this module's own namespace is refused"
   },
@@ -708,6 +713,22 @@ return {
   approvalId: button.dataset.approvalId || null,
   command: name ? name.textContent.trim() : null,
   executing: button.disabled === true
+};
+`;
+
+const APPROVAL_WINDOW_DETAILS_SCRIPT = `
+const app = foundry.applications.instances.get("fvtt-world-cli-command-approval");
+if (app) await app.render({ force: true });
+const summary = document.querySelector(".fvtt-world-cli-approval-window .fvtt-world-cli-approval-summary");
+if (!summary) return null;
+const body = summary.querySelector("pre.fvtt-world-cli-approval-json code");
+const bodyBox = body ? body.parentElement : null;
+return {
+  rows: Array.from(summary.querySelectorAll("li.fvtt-world-cli-approval-target")).map((row) =>
+    Array.from(row.querySelectorAll("span"), (cell) => cell.textContent.trim())
+  ),
+  body: body ? body.textContent : null,
+  bodyBox: bodyBox ? { clientHeight: bodyBox.clientHeight, scrollHeight: bodyBox.scrollHeight } : null
 };
 `;
 
@@ -1797,6 +1818,328 @@ async function runReferenceGmCoverage(summary, { gmControlUrl, gmUserId, scriptM
   }
 }
 
+// Foundry approves a script macro for everyone but its author, so the fixture needs macros a non-GM
+// user authored and Foundry still holds back. Only the GM page can author them that way: the bridge
+// writes neither `author` nor `approver`.
+async function runMacroApprovalBranches(summary, gmControlUrl, { stamp, gmUserId, scriptMacroId }) {
+  let macroIds = [];
+  let scratchUserId = null;
+
+  try {
+    const fixture = await evaluateInGmPage(
+      gmControlUrl,
+      `const supported =
+        typeof CONST.MACRO_APPROVAL_REQUIRED === "string" &&
+        game.macros.documentClass.schema.has("approver");
+      if (!supported) return { supported };
+      const existing = game.users.find((user) => !user.isGM) ?? null;
+      const author =
+        existing ??
+        (await User.create({
+          name: ${JSON.stringify(`CLI Smoke Macro Author ${stamp}`)},
+          role: CONST.USER_ROLES.PLAYER
+        }));
+      return {
+        supported,
+        authorId: author.id,
+        authorName: author.name,
+        scratchUserId: existing ? null : author.id
+      };`
+    );
+    const supported = fixture?.supported === true;
+    scratchUserId = fixture?.scratchUserId ?? null;
+    if (supported) {
+      macroIds = await evaluateInGmPage(
+        gmControlUrl,
+        `const macros = await Macro.createDocuments(
+          ${JSON.stringify(["A", "B", "C", "D"].map((label) => `CLI Smoke Unapproved ${label} ${stamp}`))}.map(
+            (name) => ({
+              name,
+              type: "script",
+              command: "return 11;",
+              author: ${JSON.stringify(fixture.authorId)},
+              approver: CONST.MACRO_APPROVAL_REQUIRED
+            })
+          )
+        );
+        return macros.map((macro) => macro.id);`
+      );
+    }
+
+    const ownMacroRun = runFoundryctl(["macro", "get", "--macro-id", scriptMacroId]);
+    const ownMacro = ownMacroRun.response?.result?.macro ?? null;
+    markAndPush(
+      summary,
+      "dangerous.macro.approve(capability)",
+      Boolean(
+        ownMacroRun.response?.ok &&
+        (supported ? ownMacro?.foundryApproved === true : ownMacro?.foundryApproved === null)
+      ),
+      {
+        ...summarizeCommand(ownMacroRun),
+        supported,
+        foundryApproved: ownMacro?.foundryApproved,
+        approver: ownMacro?.approver
+      }
+    );
+
+    if (!supported) {
+      const refusals = [
+        runFoundryctl(["macro", "approve", "--macro-id", scriptMacroId]),
+        runFoundryctl(["macro", "approve-many", "--ids", scriptMacroId])
+      ];
+      markAndPush(
+        summary,
+        "dangerous.macro.approve(unsupported)",
+        refusals.every((run) => isExpectedError(run, ERROR_CODES.UNSUPPORTED_OPERATION)),
+        { refusals: refusals.map((run) => summarizeCommand(run)) }
+      );
+      summary.notes.push(
+        "Macro approval: this Foundry version stores no Macro approver, so the run verified only that macro approve and approve-many answer UNSUPPORTED_OPERATION. Approving a macro, the approve-many statuses and the approval window branches were not exercised; they need Foundry 14.371 or later."
+      );
+      return;
+    }
+
+    const [firstId, secondId, windowId, staleId] = macroIds;
+    const readMacro = (macroId) => runFoundryctl(["macro", "get", "--macro-id", macroId]);
+    const fixtureRun = firstId ? readMacro(firstId) : null;
+    const fixtureMacro = fixtureRun?.response?.result?.macro ?? null;
+    const listRun = runFoundryctl([
+      "macro",
+      "list",
+      "--name",
+      fixtureMacro?.name ?? `CLI Smoke Unapproved ${stamp}`
+    ]);
+    const fixtureReady = Boolean(
+      macroIds.length === 4 &&
+      fixtureMacro?.author === fixture.authorId &&
+      fixtureMacro?.approver === "required" &&
+      fixtureMacro?.foundryApproved === false &&
+      findById(listRun.response?.result?.macros, firstId)?.approver === "required"
+    );
+    markAndPush(summary, "dangerous.macro.approve(fixture)", fixtureReady, {
+      fixture,
+      read: fixtureRun ? summarizeCommand(fixtureRun) : null,
+      author: fixtureMacro?.author ?? null,
+      approver: fixtureMacro?.approver ?? null,
+      foundryApproved: fixtureMacro?.foundryApproved ?? null,
+      list: summarizeCommand(listRun)
+    });
+    if (!fixtureReady) {
+      summary.notes.push(
+        "Macro approval: the GM page could not author the unapproved script macros of a non-GM user this segment needs, so approving a macro, the approve-many statuses and the approval window branches were not exercised on this run."
+      );
+      return;
+    }
+
+    const refusedRun = runFoundryctl(["macro", "execute", "--macro-id", firstId]);
+    markAndPush(
+      summary,
+      "dangerous.macro.approve(execute refused)",
+      isExpectedError(refusedRun, ERROR_CODES.PERMISSION_DENIED) &&
+        refusedRun.response.error.details?.foundryApproved === false,
+      summarizeCommand(refusedRun)
+    );
+
+    const previewRun = runFoundryctl(["--dry-run", "macro", "approve", "--macro-id", firstId]);
+    const afterPreview = readMacro(firstId).response?.result?.macro ?? null;
+    markAndPush(
+      summary,
+      "dangerous.macro.approve(dry-run)",
+      Boolean(
+        previewRun.response?.ok &&
+        previewRun.response.result?.dryRun === true &&
+        previewRun.response.result?.changed === true &&
+        previewRun.response.result?.macro?.foundryApproved === true &&
+        afterPreview?.approver === "required" &&
+        afterPreview?.foundryApproved === false
+      ),
+      {
+        ...summarizeCommand(previewRun),
+        previewFoundryApproved: previewRun.response?.result?.macro?.foundryApproved ?? null,
+        storedApprover: afterPreview?.approver ?? null
+      }
+    );
+
+    const approveRun = runFoundryctl(["macro", "approve", "--macro-id", firstId]);
+    const approved = approveRun.response?.result ?? null;
+    const executeRun = approveRun.response?.ok
+      ? runFoundryctl(["macro", "execute", "--macro-id", firstId])
+      : null;
+    markAndPush(
+      summary,
+      "dangerous.macro.approve",
+      Boolean(
+        approveRun.response?.ok &&
+        approved?.changed === true &&
+        approved?.macro?.approver === gmUserId &&
+        approved?.macro?.foundryApproved === true &&
+        readMacro(firstId).response?.result?.macro?.foundryApproved === true &&
+        executeRun?.response?.ok &&
+        executeRun.response.result?.returned === 11
+      ),
+      {
+        ...summarizeCommand(approveRun),
+        approver: approved?.macro?.approver ?? null,
+        execute: executeRun ? summarizeCommand(executeRun) : null
+      }
+    );
+
+    const manyRun = runFoundryctl(["macro", "approve-many", "--ids", `${firstId},${secondId}`]);
+    const outcomes = manyRun.response?.result?.outcomes ?? [];
+    markAndPush(
+      summary,
+      "dangerous.macro.approve-many",
+      Boolean(
+        manyRun.response?.ok &&
+        manyRun.response.result?.complete === true &&
+        outcomes.length === 2 &&
+        outcomes[0]?.id === firstId &&
+        outcomes[0]?.status === "unchanged" &&
+        outcomes[1]?.id === secondId &&
+        outcomes[1]?.status === "updated" &&
+        readMacro(secondId).response?.result?.macro?.foundryApproved === true
+      ),
+      { ...summarizeCommand(manyRun), outcomes }
+    );
+    summary.notes.push(
+      "Macro approval: approve-many ran under the allow-everything policy, so its approval window, which lists every macro's code, and a batch APPROVAL_STALE were not exercised live; unit tests cover them."
+    );
+
+    await evaluateInGmPage(
+      gmControlUrl,
+      moduleSettingWriteScript(POLICY_SETTING_KEY, scratchPolicy({ "macro.approve": "approve" }))
+    );
+    const handledApprovalIds = new Set();
+    const windowMacro = readMacro(windowId).response?.result?.macro ?? null;
+    const shownRows = (details) => (details?.rows ?? []).map((row) => row.join(" "));
+
+    const allowHold = await holdForApproval(gmControlUrl, handledApprovalIds, "macro.approve", [
+      "macro",
+      "approve",
+      "--macro-id",
+      windowId
+    ]);
+    const allowDetails = allowHold.window
+      ? await evaluateInGmPage(gmControlUrl, APPROVAL_WINDOW_DETAILS_SCRIPT)
+      : null;
+    const heldMacro = readMacro(windowId).response?.result?.macro ?? null;
+    const allowClicked = allowHold.window
+      ? await evaluateInGmPage(gmControlUrl, approvalClickScript("allow", allowHold.window.approvalId))
+      : false;
+    if (allowClicked !== true) {
+      await interruptApprovalWait(summary, allowHold.call, "dangerous.macro.approve(window allow)");
+      await approvalWindowCleared(
+        summary,
+        gmControlUrl,
+        handledApprovalIds,
+        "dangerous.macro.approve(window allow)"
+      );
+    }
+    const allowRun = await settleFoundryctl(allowHold.call, APPROVAL_DECISION_WAIT_MS);
+    const allowedMacro = readMacro(windowId).response?.result?.macro ?? null;
+    markAndPush(
+      summary,
+      "dangerous.macro.approve(window allow)",
+      Boolean(
+        allowClicked === true &&
+        allowDetails?.body === "return 11;" &&
+        allowDetails?.bodyBox?.clientHeight > 0 &&
+        allowDetails.bodyBox.clientHeight >= allowDetails.bodyBox.scrollHeight &&
+        shownRows(allowDetails).some((row) => row.includes(windowMacro?.name)) &&
+        shownRows(allowDetails).some((row) => row.includes(fixture.authorName)) &&
+        heldMacro?.foundryApproved === false &&
+        allowRun.response?.ok &&
+        allowRun.response.result?.changed === true &&
+        allowedMacro?.approver === gmUserId &&
+        allowedMacro?.foundryApproved === true &&
+        allowedMacro?.command === "return 11;"
+      ),
+      {
+        ...summarizeCommand(allowRun),
+        approvalWindow: allowHold.window,
+        details: allowDetails,
+        clicked: allowClicked,
+        heldFoundryApproved: heldMacro?.foundryApproved ?? null,
+        storedApprover: allowedMacro?.approver ?? null
+      }
+    );
+
+    const staleHold = await holdForApproval(gmControlUrl, handledApprovalIds, "macro.approve", [
+      "macro",
+      "approve",
+      "--macro-id",
+      staleId
+    ]);
+    const editedCommand = staleHold.window
+      ? await evaluateInGmPage(
+          gmControlUrl,
+          `const macro = game.macros.get(${JSON.stringify(staleId)});
+          await macro.update({ command: "return 12;" });
+          return macro._source.command;`
+        )
+      : null;
+    const staleDetails = staleHold.window
+      ? await evaluateInGmPage(gmControlUrl, APPROVAL_WINDOW_DETAILS_SCRIPT)
+      : null;
+    const staleClicked = staleHold.window
+      ? await evaluateInGmPage(gmControlUrl, approvalClickScript("allow", staleHold.window.approvalId))
+      : false;
+    if (staleClicked !== true) {
+      await interruptApprovalWait(summary, staleHold.call, "dangerous.macro.approve(stale)");
+      await approvalWindowCleared(
+        summary,
+        gmControlUrl,
+        handledApprovalIds,
+        "dangerous.macro.approve(stale)"
+      );
+    }
+    const staleRun = await settleFoundryctl(staleHold.call, APPROVAL_DECISION_WAIT_MS);
+    const staleMacro = readMacro(staleId).response?.result?.macro ?? null;
+    markAndPush(
+      summary,
+      "dangerous.macro.approve(stale)",
+      Boolean(
+        staleClicked === true &&
+        editedCommand === "return 12;" &&
+        staleDetails?.body === "return 11;" &&
+        isExpectedError(staleRun, ERROR_CODES.APPROVAL_STALE) &&
+        staleRun.response.error.details?.drifted?.includes("body") &&
+        staleMacro?.approver === "required" &&
+        staleMacro?.foundryApproved === false &&
+        staleMacro?.command === "return 12;"
+      ),
+      {
+        ...summarizeCommand(staleRun),
+        approvalWindow: staleHold.window,
+        shownBody: staleDetails?.body ?? null,
+        clicked: staleClicked,
+        storedApprover: staleMacro?.approver ?? null,
+        storedCommand: staleMacro?.command ?? null
+      }
+    );
+  } finally {
+    await evaluateInGmPage(
+      gmControlUrl,
+      moduleSettingWriteScript(POLICY_SETTING_KEY, scratchPolicy({}))
+    ).catch(() => null);
+    for (const macroId of macroIds) {
+      expectOk(
+        summary,
+        "macro.delete(macro approval cleanup)",
+        runFoundryctl(["macro", "delete", "--macro-id", macroId])
+      );
+    }
+    if (scratchUserId) {
+      expectOk(
+        summary,
+        "user.delete(macro approval cleanup)",
+        runFoundryctl(["user", "delete", "--user-id", scratchUserId])
+      );
+    }
+  }
+}
+
 /** @returns {Promise<boolean>} whether the run may still issue the system.reload branch */
 async function runDangerousSegment(summary, options, { stamp, coverage }) {
   const gmControlUrl = options.gmControlUrl;
@@ -1916,6 +2259,8 @@ async function runDangerousSegment(summary, options, { stamp, coverage }) {
         chatCapture: chatResult?.chatCapture ?? null
       }
     );
+
+    await runMacroApprovalBranches(summary, gmControlUrl, { stamp, gmUserId, scriptMacroId });
 
     expectErr(
       summary,
@@ -14902,6 +15247,13 @@ function runExtendedCoverage(
         );
       }
 
+      // dnd5e 6.x throws after an initiative roll on an actor-less combatant (foundryvtt/dnd5e#7531).
+      const actionActorArgs = createdActorId ? ["--actor-id", createdActorId] : [];
+      if (createdActorId) {
+        summary.notes.push(
+          "Combat initiative: the combatants this run rolls, sets and resets initiative for are actor-backed, because dnd5e 6.x throws after an initiative roll on an actor-less combatant (foundryvtt/dnd5e#7531). Initiative on an actor-less combatant was not exercised live."
+        );
+      }
       const actionCombatantIds = [];
       for (const label of ["Alpha", "Bravo"]) {
         const row = expectOk(
@@ -14914,6 +15266,7 @@ function runExtendedCoverage(
             "--combat-id",
             createdCombatId,
             ...(createdSceneId ? ["--scene-id", createdSceneId] : []),
+            ...actionActorArgs,
             "--name",
             `${label} ${stamp}`
           ])
@@ -15355,6 +15708,7 @@ function runExtendedCoverage(
             "--combat-id",
             createdCombatId,
             ...(createdSceneId ? ["--scene-id", createdSceneId] : []),
+            ...actionActorArgs,
             "--name",
             `Charlie ${stamp}`
           ])
@@ -15413,6 +15767,7 @@ function runExtendedCoverage(
             "--combat-id",
             createdCombatId,
             ...(createdSceneId ? ["--scene-id", createdSceneId] : []),
+            ...actionActorArgs,
             "--name",
             `Delta ${stamp}`
           ])

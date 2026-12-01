@@ -58,6 +58,8 @@ describe("Result key help", () => {
     ["scene wall delete", ".result.deleted"],
     ["chat delete", ".result.deleted"],
     ["macro execute", ".result.returned"],
+    ["macro approve", ".result.changed"],
+    ["macro approve-many", ".result.outcomes[]"],
     ["system reload", ".result.reloading"],
     ["scene activate", ".result.wasActive"],
     ["scene token restore-delta", ".result.discarded"],

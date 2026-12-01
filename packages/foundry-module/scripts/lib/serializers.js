@@ -282,6 +282,9 @@ export function serializeMacro(macro, { ownership = false } = {}) {
     img: macro.img ?? data.img ?? null,
     folder: macro.folder?.id ?? macro.folder ?? data.folder ?? null,
     scope: macro.scope ?? data.scope ?? null,
+    author: macro.author?.id ?? macro.author ?? data.author ?? null,
+    approver: data.approver ?? null,
+    foundryApproved: typeof macro.isApproved === "boolean" ? macro.isApproved : null,
     flags: cloneValue(data.flags ?? {}),
 
     ...provenanceFields(data),
@@ -297,7 +300,9 @@ export function serializeMacroSummary(macro) {
     type: macro.type ?? data.type ?? null,
     img: macro.img ?? data.img ?? null,
     folder: macro.folder?.id ?? macro.folder ?? data.folder ?? null,
-    scope: macro.scope ?? data.scope ?? null
+    scope: macro.scope ?? data.scope ?? null,
+    approver: macro._source?.approver ?? data.approver ?? null,
+    foundryApproved: typeof macro?.isApproved === "boolean" ? macro.isApproved : null
   };
 }
 

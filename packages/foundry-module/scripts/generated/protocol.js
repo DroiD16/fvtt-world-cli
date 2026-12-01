@@ -414,7 +414,7 @@ function batchUpdateManyProperties(patchSchema) {
     }
   };
 }
-var batchDeleteManyProperties = {
+var batchWriteIdsProperty = {
   ids: {
     type: "array",
     minItems: 1,
@@ -460,7 +460,7 @@ function batchWriteCommands(prefix, {
       }
       return build("update-many", "patches", batchUpdateManyProperties(patchSchema));
     },
-    "delete-many": () => build("delete-many", "ids", batchDeleteManyProperties)
+    "delete-many": () => build("delete-many", "ids", batchWriteIdsProperty)
   };
   return Object.fromEntries(verbs.map((suffix) => [`${prefix}.${suffix}`, builders[suffix]()]));
 }
@@ -2805,6 +2805,30 @@ var macroCommands = {
         macroId: { type: "string", minLength: 1 },
         scope: macroExecuteScopeSchema,
         timeoutMs: { type: "integer", minimum: 1, maximum: MACRO_EXECUTE_TIMEOUT_MAX_MS },
+        ...dryRunProperty
+      },
+      additionalProperties: false
+    },
+    { mutation: true }
+  ),
+  "macro.approve": cmd(
+    {
+      type: "object",
+      required: ["macroId"],
+      properties: {
+        macroId: { type: "string", minLength: 1 },
+        ...dryRunProperty
+      },
+      additionalProperties: false
+    },
+    { mutation: true }
+  ),
+  "macro.approve-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: {
+        ...batchWriteIdsProperty,
         ...dryRunProperty
       },
       additionalProperties: false
@@ -5816,6 +5840,8 @@ var DEFAULT_COMMAND_PROFILE = deepFreeze({
   "macro.delete": "approve",
   "macro.clone": "allow",
   "macro.execute": "deny",
+  "macro.approve": "approve",
+  "macro.approve-many": "approve",
   "macro.import-from-compendium": "allow",
   "macro.ownership.set": "allow",
   "playlist.list": "allow",
@@ -6000,7 +6026,9 @@ var APPROVE_EXTRA_COMMANDS = Object.freeze([
   "system.reload",
   "user.create",
   "canvas.pan",
-  "canvas.view-scene"
+  "canvas.view-scene",
+  "macro.approve",
+  "macro.approve-many"
 ]);
 var DENIED_BY_DEFAULT_COMMANDS = Object.freeze([
   "macro.execute",

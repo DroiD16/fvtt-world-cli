@@ -12,13 +12,18 @@ import {
   formatApprovalParams
 } from "../scripts/command-approval.js";
 import { createCommandRouter } from "../scripts/command-router.js";
-import { COMMAND_DEFINITIONS, MODULE_ID } from "../scripts/generated/protocol.js";
+import { BATCH_WRITE_MAX_ITEMS, COMMAND_DEFINITIONS, MODULE_ID } from "../scripts/generated/protocol.js";
 import { captureApprovalBinding } from "../scripts/lib/approval-bindings.js";
 import { ApprovalStore } from "../scripts/lib/approval-store.js";
 import { resolveApprovalTargets } from "../scripts/lib/approval-targets.js";
 import { MODULE_SETTING_KEYS } from "../scripts/lib/validators.js";
 
-import { createRequest, installFakeFoundry } from "./helpers/fake-foundry.js";
+import {
+  createApprovableMacro,
+  createRequest,
+  installFakeFoundry,
+  installMacroApproval
+} from "./helpers/fake-foundry.js";
 import { createEnglishI18n } from "./helpers/i18n.js";
 
 const MODULE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -343,7 +348,9 @@ describe("Command approval window", () => {
       ["FVTTWORLDCLI.Approval.DetailMacroType", null, "script"],
       ["FVTTWORLDCLI.Approval.DetailTimeout", null, "45 seconds"]
     ]);
+    expect(shown(context).bodyLabel).toBe("FVTTWORLDCLI.Approval.DetailMacroBody");
     expect(TEMPLATE).toContain("{{request.body}}");
+    expect(TEMPLATE).toContain("{{localize request.bodyLabel}}");
     expect(TEMPLATE).toMatch(/localize\s+this\.key/);
   });
 
@@ -379,6 +386,88 @@ describe("Command approval window", () => {
     const context = await app._prepareContext();
 
     expect(shown(context).body).toBe("console.log('heal');");
+  });
+
+  it("shows who wrote the macro an approval would clear, and the body it clears", async () => {
+    installMacroApproval();
+    const macro = createApprovableMacro("macro-player", { name: "Player Script" });
+    const store = createStore();
+    admit(store, "macro.approve", { macroId: "macro-player" });
+    macro.name = "Renamed";
+    macro.command = "game.actors.forEach(a => a.delete());";
+    macro.author = "user-1";
+    globalThis.game.users.get("player-1").name = "Someone Else";
+    const { app } = application(store);
+
+    const context = await app._prepareContext();
+
+    expect(shown(context).details.map((/** @type {any} */ row) => [row.key, row.value])).toEqual([
+      ["FVTTWORLDCLI.Approval.DetailMacroName", "Player Script"],
+      ["FVTTWORLDCLI.Approval.DetailMacroAuthor", "Hrelga, PLAYER (1)"],
+      ["FVTTWORLDCLI.Approval.DetailMacroType", "script"]
+    ]);
+    expect(shown(context).body).toBe("ui.notifications.info('hi');");
+    expect(shown(context).bodyLabel).toBe("FVTTWORLDCLI.Approval.DetailApprovedMacroBody");
+  });
+
+  it("shows every macro of a bulk approval under its own header, from the admission snapshot", async () => {
+    installMacroApproval();
+    createApprovableMacro("macro-a", { name: "Alpha", command: "alpha();" });
+    createApprovableMacro("macro-b", { name: "Beta", command: "beta();", author: "deleted-user" });
+    const store = createStore();
+    admit(store, "macro.approve-many", { ids: ["macro-a", "macro-b", "ghost"] });
+    globalThis.game.macros.get("macro-a").command = "changed();";
+    const { app } = application(store);
+
+    const context = await app._prepareContext();
+
+    expect(shown(context).details).toEqual([
+      { key: null, name: "Alpha [macro-a]", value: "script, by Hrelga, PLAYER (1)" },
+      { key: null, name: "Beta [macro-b]", value: "script, by unknown" },
+      { key: null, name: "ghost", value: "no macro with id ghost in this world, so this command would fail" }
+    ]);
+    expect(shown(context).detailsOmitted).toBe(0);
+    expect(shown(context).body).toBe(
+      [
+        "=== Alpha [macro-a] ===\nalpha();",
+        "=== Beta [macro-b] ===\nbeta();",
+        "=== ghost ===\nno macro with id ghost in this world, so this command would fail"
+      ].join("\n\n")
+    );
+  });
+
+  it("shows the body of every macro a full-size bulk approval names, leaving none out", async () => {
+    installMacroApproval();
+    const ids = Array.from({ length: BATCH_WRITE_MAX_ITEMS }, (_unused, index) => `macro-bulk-${index}`);
+    for (const id of ids) createApprovableMacro(id, { name: id, command: `run("${id}");` });
+    const store = createStore();
+    admit(store, "macro.approve-many", { ids });
+    const { app } = application(store);
+
+    const context = await app._prepareContext();
+
+    expect(shown(context).details).toHaveLength(BATCH_WRITE_MAX_ITEMS);
+    expect(shown(context).detailsOmitted).toBe(0);
+    expect(ids.filter((id) => !shown(context).body.includes(`=== ${id} [${id}] ===\nrun("${id}");`))).toEqual(
+      []
+    );
+  });
+
+  it("shows a macro body over the text display limit in full when an Allow would approve it", async () => {
+    installMacroApproval();
+    const long = `${"x".repeat(20_000)}tail();`;
+    createApprovableMacro("macro-long", { command: long });
+    const store = createStore();
+    admit(store, "macro.approve", { macroId: "macro-long" });
+    admit(store, "macro.approve-many", { ids: ["macro-long"] });
+    const { app } = application(store);
+
+    const single = await app._prepareContext();
+    await store.decide(shown(single).approvalId, "deny");
+    const bulk = await app._prepareContext();
+
+    expect(shown(single).body === long).toBe(true);
+    expect(shown(bulk).body.endsWith(`===\n${long}`)).toBe(true);
   });
 
   it("shows a setting write as the change it makes, reading the stored value now", async () => {

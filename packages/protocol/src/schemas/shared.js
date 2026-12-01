@@ -171,7 +171,7 @@ function batchUpdateManyProperties(patchSchema) {
   };
 }
 
-const batchDeleteManyProperties = {
+export const batchWriteIdsProperty = {
   ids: {
     type: "array",
     minItems: 1,
@@ -227,7 +227,7 @@ export function batchWriteCommands(
       }
       return build("update-many", "patches", batchUpdateManyProperties(patchSchema));
     },
-    "delete-many": () => build("delete-many", "ids", batchDeleteManyProperties)
+    "delete-many": () => build("delete-many", "ids", batchWriteIdsProperty)
   };
 
   return Object.fromEntries(verbs.map((suffix) => [`${prefix}.${suffix}`, builders[suffix]()]));

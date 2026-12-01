@@ -82,7 +82,7 @@
 
       {{#if request.body}}
       <div class="fvtt-world-cli-approval-section">
-        <span class="fvtt-world-cli-approval-label">{{localize "FVTTWORLDCLI.Approval.DetailMacroBody"}}</span>
+        <span class="fvtt-world-cli-approval-label">{{localize request.bodyLabel}}</span>
         <pre class="fvtt-world-cli-approval-json"><code>{{request.body}}</code></pre>
       </div>
       {{/if}}
