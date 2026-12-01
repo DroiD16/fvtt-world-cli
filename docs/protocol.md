@@ -213,18 +213,6 @@ observation: `captured` for all expected messages, `not-created` when a chat mac
 effects, while a macro that catches its own errors may return normally. Consumers must verify
 world state when the return value does not establish the effect.
 
-`macro.get`, `macro.get-many`, and macro write results return the stored `author` and `approver`
-and the derived `foundryApproved`. `macro.list` returns `approver` and `foundryApproved` without
-`author`. `foundryApproved` is the value of Foundry's `Macro#isApproved`. `approver` and
-`foundryApproved` are `null` on a Foundry version without macro approval, where `macro.approve` and
-`macro.approve-many` return `UNSUPPORTED_OPERATION`.
-
-`macro.approve` returns `macro` and `changed`. `changed: false` means Foundry already counted the
-macro as approved, so the command wrote nothing. `macro.approve-many` returns bulk `outcomes` and
-reports such a macro as `unchanged`. Both commands write the macro's type and body as they read
-them together with the approver. An edit that reaches Foundry between that read and the write is
-overwritten, so the stored approver always covers the body the command read.
-
 ### Setting results
 
 Setting writes return the observed `value` and its `previous` value, as `game.settings.get`
@@ -393,14 +381,12 @@ The wait has two phases because the decision can outlast a normal request timeou
 - `APPROVAL_UNKNOWN` means the module no longer holds that approval. Reloading the GM client, ending
   its bridge session, or expiry can remove the state. The command may not have started, or it may have
   completed. Read world state before another write.
-- For `macro.execute`, `macro.approve`, and `macro.approve-many`, approval binds the macro body and
-  type captured at admission. `macro.approve` and `macro.approve-many` also bind the author. Drift
-  or a missing capture stops the command before it runs and returns `APPROVAL_STALE` in the approved
-  outcome's `response`. Drift details include `macroId`, `requestedMacroId`, and `drifted`, which names `body`,
-  `type`, `author`, `existence`, or `identity`. `macro.approve-many` writes nothing when any macro
-  drifted and adds the `index` of the first one. A missing capture returns details with `command`
-  instead. Read the current macro before a fresh request, using a new idempotency key because the
-  refusal can be cached. No new approval is created automatically.
+- For `macro.execute`, approval binds the body and type captured at admission. Drift or a missing
+  capture prevents execution and returns `APPROVAL_STALE` in the approved outcome's `response`.
+  Drift details include `macroId`, `requestedMacroId`, and `drifted`, which names `body`, `type`,
+  `existence`, or `identity`. A missing capture returns details with `command` instead. Read the
+  current macro before a fresh request, using a new idempotency key because the refusal can be
+  cached. No new approval is created automatically.
 - A dry run bypasses approval and reports `approvalRequired: true` when the real command would wait.
   The policy still refuses denied commands during a dry run.
 - `policy.snapshot` reports `{ approve: [names], deny: [names] }`. The result is advisory because the
