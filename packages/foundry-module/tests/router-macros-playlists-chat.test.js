@@ -1118,9 +1118,12 @@ describe("macro approval", () => {
     const documentClass = globalThis.game.macros.documentClass;
     const { schema } = documentClass;
 
-    for (const [foundry, removeApproval] of [
-      ["no approval constant", () => delete globalThis.CONST.MACRO_APPROVAL_REQUIRED],
-      ["no approver field", () => (documentClass.schema = { has: () => false })]
+    for (const { foundry, removeApproval } of [
+      {
+        foundry: "no approval constant",
+        removeApproval: () => delete globalThis.CONST.MACRO_APPROVAL_REQUIRED
+      },
+      { foundry: "no approver field", removeApproval: () => (documentClass.schema = { has: () => false }) }
     ]) {
       globalThis.CONST.MACRO_APPROVAL_REQUIRED = "required";
       documentClass.schema = schema;
