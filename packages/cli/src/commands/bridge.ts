@@ -36,7 +36,8 @@ function printable(value: string) {
 function renderVersionRefusal(daemon: DaemonInfo) {
   const refusal = daemon.bridge.versionRefusal;
   if (!refusal) return [];
-  const advice = describeStaleness({ staleComponent: refusal.staleComponent, comparable: true });
+  const reconnect = refusal.staleComponent === "cli-daemon" ? ", then click Connect in Foundry" : "";
+  const advice = describeStaleness({ staleComponent: refusal.staleComponent, comparable: true }) + reconnect;
   return [
     `Refused module: release ${printable(refusal.actualVersion)} at ${printable(refusal.at)}, this daemon is ${printable(refusal.expectedVersion)}; ${advice}`
   ];

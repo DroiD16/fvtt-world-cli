@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createBridgeDaemon } from "../src/bridge/daemon.js";
 import { renderDaemonStatus } from "../src/commands/bridge.js";
+import type { DaemonInfo } from "../src/lifecycle/http-client.js";
 import { createEmptyConfig } from "../src/config.js";
 import { createInMemoryConfigStore, runCommandWithBaseArgs } from "./helpers/cli-harness.js";
 import { DEFAULT_CLIENT_ID, addPairing, freePort, next, open, session } from "./helpers/daemon-harness.js";
@@ -28,6 +29,27 @@ async function startDaemon(options: Partial<Parameters<typeof createBridgeDaemon
   await daemon.start();
   daemons.push(daemon);
   return { daemon, config };
+}
+
+function refusalLine(versionRefusal: NonNullable<DaemonInfo["bridge"]["versionRefusal"]>) {
+  const text = renderDaemonStatus({
+    productVersion: "1.5.1",
+    protocolVersion: "1.5.1",
+    managed: true,
+    instanceId: "11111111-1111-1111-1111-111111111111",
+    pid: 1,
+    startedAt: "2026-12-04T16:19:00.000Z",
+    uptimeMs: 1,
+    daemonUrl: "ws://127.0.0.1:47843/",
+    state: "running",
+    clients: { authorized: 0 },
+    bridge: { connected: false, worldId: null, worldTitle: null, versionRefusal },
+    requests: { pending: 0 },
+    approvals: { pending: 0 },
+    protectedResults: { count: 0, latestExpiresAt: null },
+    idle: { graceMs: null, exitAt: null }
+  });
+  return text.split("\n").find((line) => line.startsWith("Refused module:"));
 }
 
 afterEach(async () => {
@@ -104,36 +126,24 @@ describe("bridge status and bridge stop commands", () => {
   });
 
   it("prints a refusal from a later daemon without its unknown component or unprintable values", () => {
-    const text = renderDaemonStatus({
-      productVersion: "1.5.1",
-      protocolVersion: "1.5.1",
-      managed: true,
-      instanceId: "11111111-1111-1111-1111-111111111111",
-      pid: 1,
-      startedAt: "2026-12-04T16:19:00.000Z",
-      uptimeMs: 1,
-      daemonUrl: "ws://127.0.0.1:47843/",
-      state: "running",
-      clients: { authorized: 0 },
-      bridge: {
-        connected: false,
-        worldId: null,
-        worldTitle: null,
-        versionRefusal: {
-          at: "\u001b]0;at\u0007",
-          expectedVersion: "1.5.1",
-          actualVersion: "1.0.0\u001b[31m",
-          staleComponent: "mcp-server"
-        }
-      },
-      requests: { pending: 0 },
-      approvals: { pending: 0 },
-      protectedResults: { count: 0, latestExpiresAt: null },
-      idle: { graceMs: null, exitAt: null }
+    const refusal = refusalLine({
+      at: "\u001b]0;at\u0007",
+      expectedVersion: "1.5.1",
+      actualVersion: "1.0.0\u001b[31m",
+      staleComponent: "mcp-server"
     });
-    const refusal = text.split("\n").find((line) => line.startsWith("Refused module:"));
     expect(refusal).toContain("1.5.1");
     expect(refusal).not.toMatch(/[\u0000-\u001f]/);
+  });
+
+  it("tells the user to click Connect after updating an older package, because the refused module stays stopped", () => {
+    const refusal = refusalLine({
+      at: "2026-12-04T16:19:00.000Z",
+      expectedVersion: "1.5.1",
+      actualVersion: "1.6.0",
+      staleComponent: "cli-daemon"
+    });
+    expect(refusal).toContain("Connect");
   });
 
   it("reports a structured availability error when no daemon listens", async () => {
