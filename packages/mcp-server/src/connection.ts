@@ -5,6 +5,7 @@ import {
   connectDaemonClient,
   createCliConfigStore,
   DaemonTransportError,
+  DAEMON_HTTP_TIMEOUT_MS,
   ensureDaemon,
   readDaemonInfo,
   readDaemonShutdownFact,
@@ -176,7 +177,17 @@ export function createMcpConnection({
     },
     async info(scope) {
       await started(scope);
-      return readDaemonInfo(control());
+      const timeoutMs = Math.max(1, Math.min(DAEMON_HTTP_TIMEOUT_MS, scope.deadlineAt - Date.now()));
+      try {
+        return await readDaemonInfo({
+          ...control(),
+          timeoutMs,
+          ...(scope.signal ? { signal: scope.signal } : {})
+        });
+      } catch (error) {
+        if (scope.signal?.aborted) throw cancelled();
+        throw error;
+      }
     },
     async stop(scope) {
       await started(scope);

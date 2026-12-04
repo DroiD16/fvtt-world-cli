@@ -17,7 +17,7 @@ export {
 } from "./config.js";
 export { localErrorEnvelope, localSuccessEnvelope } from "./envelopes.js";
 export { ensureDaemon } from "./lifecycle/ensure.js";
-export { readDaemonInfo, type DaemonInfo } from "./lifecycle/http-client.js";
+export { DAEMON_HTTP_TIMEOUT_MS, readDaemonInfo, type DaemonInfo } from "./lifecycle/http-client.js";
 export { readDaemonShutdownFact } from "./lifecycle/shutdown-fact.js";
 export { createDetachedDaemonSpawner, type DaemonSpawner } from "./lifecycle/spawn.js";
 export { stopDaemon, type StopDaemonResult } from "./lifecycle/stop.js";
