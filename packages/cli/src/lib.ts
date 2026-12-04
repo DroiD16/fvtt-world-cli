@@ -1,6 +1,7 @@
 export { createApprovalWait, readPendingApproval, type ApprovalWait } from "./approval-wait.js";
 export { runManagedDaemon } from "./bridge/serve.js";
 export { requestControl } from "./client/control.js";
+export { commandRunWaitMs } from "./command-wait.js";
 export { connectDaemonClient, type PersistentDaemonClient } from "./client/send-command.js";
 export {
   createCliConfigStore,

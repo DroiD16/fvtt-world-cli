@@ -1,17 +1,17 @@
 import { createInterface } from "node:readline";
 
-import { ERROR_CODES, MACRO_EXECUTE_TIMEOUT_DEFAULT_MS, isWriteCommand } from "@fvtt-world-cli/protocol";
+import { ERROR_CODES, isWriteCommand } from "@fvtt-world-cli/protocol";
 import { Command, CommanderError } from "commander";
 
 import type { CommandResponseEnvelope } from "./transport-util.js";
 import { awaitApprovalOutcome } from "./approval-wait.js";
 import { DEFAULT_CLIENT_TIMEOUT_MS } from "./bridge/session-store.js";
 import { connectDaemonClient, type PersistentDaemonClient } from "./client/send-command.js";
+import { commandRunWaitMs } from "./command-wait.js";
 import { clientMaxPayloadOption, getCommandConfig } from "./config-io.js";
 import { type CliDependencies, write } from "./deps.js";
 import { localErrorEnvelope, toTransportErrorEnvelope } from "./envelopes.js";
 import { ExecConnectError, exitCodeForErrorCode, renderProtocolError } from "./errors.js";
-import { AWAIT_FLOOR_MARGIN_MS } from "./park-polling.js";
 import { humanizeCommandResult } from "./render/registry.js";
 
 function isApprovalPending(response: CommandResponseEnvelope) {
@@ -23,13 +23,8 @@ function clientTimeoutFor(
   params: Record<string, unknown>,
   timeoutMs: number | undefined
 ) {
-  if (commandName !== "macro.execute") {
-    return timeoutMs;
-  }
-  const macroTimeoutMs =
-    typeof params.timeoutMs === "number" ? params.timeoutMs : MACRO_EXECUTE_TIMEOUT_DEFAULT_MS;
-  const neededMs = macroTimeoutMs + AWAIT_FLOOR_MARGIN_MS;
-  return neededMs > (timeoutMs ?? DEFAULT_CLIENT_TIMEOUT_MS) ? neededMs : timeoutMs;
+  const neededMs = commandRunWaitMs(commandName, params);
+  return neededMs !== undefined && neededMs > (timeoutMs ?? DEFAULT_CLIENT_TIMEOUT_MS) ? neededMs : timeoutMs;
 }
 
 interface RemoteCommandRequest {

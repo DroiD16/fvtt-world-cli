@@ -221,6 +221,7 @@ export function createApprovalManager(
         tool?: string;
         identity?: Operation;
         finalize?: (response: CommandResponseEnvelope) => Promise<unknown>;
+        inlineDeadlineAt?: number;
       } = {}
     ): Promise<OperationResult> {
       prune();
@@ -242,10 +243,14 @@ export function createApprovalManager(
       active.add(context);
       let dispatched = false;
       return withCall(scope, async (call) => {
+        const inlineCall = {
+          ...call,
+          deadlineAt: Math.min(call.deadlineAt, options.inlineDeadlineAt ?? Infinity)
+        };
         try {
-          const client = await connection.client(scope);
+          const client = await connection.client({ ...scope, deadlineAt: inlineCall.deadlineAt });
           const info = await untilAborted(
-            connection.info(call).catch(() => null),
+            connection.info(inlineCall).catch(() => null),
             call.signal
           );
           if (info)
@@ -254,7 +259,7 @@ export function createApprovalManager(
               daemonInstanceId: info.instanceId,
               worldId: info.bridge.worldId
             };
-          if (call.signal.aborted || Date.now() >= call.deadlineAt)
+          if (call.signal.aborted || Date.now() >= inlineCall.deadlineAt)
             throw new McpAdapterError("DAEMON_UNAVAILABLE", "The call expired before command dispatch", {
               delivery: "not_sent"
             });
@@ -275,7 +280,7 @@ export function createApprovalManager(
           });
           context.identity.requestId = response.id;
           const pendingContext = attachPending(context, response);
-          if (pendingContext) return await resume(pendingContext, call);
+          if (pendingContext) return await resume(pendingContext, inlineCall);
           return await finish(context, response, call);
         } catch (error) {
           if (!dispatched && error instanceof McpAdapterError && error.code === "MCP_RESULT_BUDGET_TOO_SMALL")

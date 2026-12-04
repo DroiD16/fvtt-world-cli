@@ -123,6 +123,41 @@ describe("MCP tools", () => {
       expect(settled.structuredContent).toMatchObject({ operation: { status: "succeeded", requestId } });
     }
   );
+  it("waits a macro execution's own timeout plus margin instead of the inline call wait", async () => {
+    const { call, send } = await harness();
+    send.mockResolvedValue(localSuccessEnvelope({ returned: 1 }));
+    await call("command_write", { name: "macro.execute", params: { macroId: "m", timeoutMs: 120000 } });
+    await call("command_write", { name: "macro.execute", params: { macroId: "m" } });
+    await call("command_write", { name: "actor.delete", params: { actorId: "a" } });
+    const timeouts = (send.mock.calls as unknown as [{ timeoutMs: number }][]).map(
+      ([request]) => request.timeoutMs
+    );
+    expect(timeouts[0]).toBeGreaterThan(120000);
+    expect(timeouts[0]).toBeLessThanOrEqual(125000);
+    expect(timeouts[1]).toBeGreaterThan(30000);
+    expect(timeouts[1]).toBeLessThanOrEqual(35000);
+    expect(timeouts[2]).toBeLessThanOrEqual(50);
+  });
+  it("returns a held macro execution as pending within the inline wait", async () => {
+    const { call, send } = await harness();
+    const approvalId = "B".repeat(22);
+    send.mockResolvedValueOnce(
+      localErrorEnvelope("APPROVAL_PENDING", "Waiting for GM", {
+        approvalId,
+        expiresAt: Date.now() + 600000,
+        command: "macro.execute",
+        createdForRequest: true
+      })
+    );
+    send.mockResolvedValue(localSuccessEnvelope({ status: "pending" }));
+    const started = Date.now();
+    const result = await call("command_write", {
+      name: "macro.execute",
+      params: { macroId: "m", timeoutMs: 120000 }
+    });
+    expect(result.operation).toMatchObject({ status: "approval_pending", approvalId });
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
   it("exposes the compact tool set and lossless offline discovery", async () => {
     const { client, call } = await harness();
     const list = await client.listTools();
