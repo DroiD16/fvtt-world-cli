@@ -55,6 +55,6 @@ export function createInstructions(allowedDirectories: string[]) {
     "Large results use resultId and result_fetch with JSON Pointer and bounded UTF-8 fragments. Cache loss never justifies repeating a mutation. Call bridge_stop only on an explicit user request.",
     allowedDirectories.length
       ? "Local file tools are available. Inspect allowed roots with bridge_status and local_file_list, then choose the exact path. Read workflow_guide(files) before file work."
-      : "Local file tools are unavailable. Configure allowed directories with --allow-dir or the host settings and restart this MCP connection for local file access."
+      : "Local file tools are unavailable. Configure allowed directories with --allow-dir or the fileSourceDirectories config key and restart this MCP connection for local file access."
   ].join("\n\n");
 }

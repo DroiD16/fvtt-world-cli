@@ -44,6 +44,8 @@ describe("MCP serve command", () => {
           "/example/Map art",
           "--allow-dir",
           "/example/Карты",
+          "--allow-dir",
+          "/example/odd;name:,'&(1)",
           "--inline-result-bytes",
           "8192",
           "--idle-minutes",
@@ -54,7 +56,7 @@ describe("MCP serve command", () => {
     ).toBe(0);
     expect(startStdio).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        allowedDirectories: ["/example/Map art", "/example/Карты"],
+        allowedDirectories: ["/example/Map art", "/example/Карты", "/example/odd;name:,'&(1)"],
         inlineResultBytes: 8192,
         idleMinutes: 3
       })
