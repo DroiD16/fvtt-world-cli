@@ -64,7 +64,7 @@ function requireCommand(name: string) {
 export function registerCommandTools(registry: ToolRegistry) {
   registry.register(
     "command_list",
-    'List available command names, descriptions and current world policy. Example: {"family":"actor"}. Search with words matched in names, descriptions and parameter names, best match first: {"query":"move file"}. Without a connected world policy is unknown; presence never grants permission.',
+    'List available command names, descriptions and current world policy. Example: {"family":"actor"}. Search with words matched in names, descriptions and parameter names, best match first: {"query":"move file"}. Without a connected world, policy is unknown; presence never grants permission.',
     z
       .object({
         family: z.string().optional(),

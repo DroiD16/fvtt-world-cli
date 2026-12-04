@@ -226,42 +226,20 @@ release without the routes, or a non-managed one is left alone. Neither the CLI 
 ever ends a process by pid: an unresponsive daemon yields a diagnostic and is handled with the
 operating system's tools.
 
-The configuration directory holds two locks: the start lock `daemon.lock` and the config lock
-`config.json.lock`. Both record the holder's pid and a random token and are published with a hard
-link, so a crash never leaves an empty lock behind. Both follow one reclaim rule. A lock is
-reclaimed only when its record is readable and the recorded process is gone. Reclaimers take turns
-through a guard directory beside the lock (`daemon.lock.reclaim` or `config.json.lock.reclaim`) and
-re-read the record before removing it, so a lock that another process published in the meantime
-survives. A lock without a readable record, and a guard left behind by an interrupted reclaim, are
-never removed automatically; the waiting process fails and its message names what it found. A
-holder removes only its own lock.
-
-The start lock keeps two concurrent starts from creating two credentials or two daemons. It is
-reclaimed only once it is also older than a minute, and a start that waits too long fails with
-`DAEMON_START_FAILED`.
-
-Every writer of the configuration file, the daemon included, reads it, applies its change, and
-saves it while holding the config lock. A credential rotation in the daemon and a
-`config set-upload-limit` or skill install in another process therefore cannot overwrite each
-other, and a stale copy cannot bring back a rotated credential or page token. The config lock's age
-plays no part: a writer waits while the recorded process is alive, however long it has held the
-lock, and fails after five seconds with a message naming the lock. A file system that refuses the
-hard link fails the write at once with that error. When a writer's removal of its own lock fails,
-the lock is reclaimed by the same process's next write or once the process exits.
+Starting the daemon and writing the configuration file each take a lock in the configuration
+directory. A lock is reclaimed only when its recorded process is gone; anything else is left for
+the user and named in the error. Every writer, the daemon included, reads, changes, and saves the
+file under the config lock, so a stale copy cannot restore a rotated credential or page token.
 
 The daemon changes its in-memory credentials and pairings only after the config file has saved
-them. A rotation, revocation, prune, or approval that cannot be saved fails with `INTERNAL_ERROR`
-and leaves both the file and the running daemon as they were. The old credential keeps working
-after a failed rotation, and a revocation the daemon reported cannot be undone by a restart.
+them. A rotation, revocation, prune, or approval that cannot be saved fails and leaves both the
+file and the running daemon as they were. The old credential keeps working after a failed
+rotation, and a revocation the daemon reported cannot be undone by a restart.
 
 The shutdown record `daemon-shutdown.json` names the stopped instance and the reason so that a
-client which missed the close frame does not restart a daemon the user stopped on purpose. A record
-that names another instance, or one that cannot be parsed, gives such a client a diagnostic instead
-of a new daemon; only a missing record leaves a fresh start open. A daemon that cannot write the
-record refuses a requested stop and keeps running after an operator signal, naming the cause; a
-second signal forces an exit without a record or a stop notice. The detached daemon's `logs/daemon.log` contains what the daemon prints,
-never a credential. Processes of the same OS user can read all of these files, as they can read
-the configuration.
+client which missed the close frame does not restart a daemon the user stopped on purpose. The
+detached daemon's `logs/daemon.log` contains what the daemon prints, never a credential. Processes
+of the same OS user can read both files, as they can read the configuration.
 
 ## Local image files
 
@@ -321,11 +299,10 @@ Fixes land in the latest release; earlier releases are not patched separately.
 
 ## MCP and local files
 
-The MCP server uses local stdio and the authenticated daemon client. stdout belongs exclusively to
-MCP; diagnostics go to stderr. Public command dispatch excludes internal approval and policy
-operations. Pairing approval remains a human decision. The agent can ask the daemon to open the
+The MCP server uses local stdio and the authenticated daemon client. Public command dispatch
+excludes internal approval and policy operations. Pairing approval remains a human decision. The agent can ask the daemon to open the
 pairing page with `pairing_open`, but no tool accepts a pairing code or approves a request, and
-neither the page address nor its token reaches the agent.
+no tool returns the page address or its token.
 
 Local file tools require an explicit nonempty list of allowed directories. Launch flags override
 the optional `fileSourceDirectories` config array. Listing is shallow and bounded. Transfers check
@@ -349,13 +326,6 @@ and never replace the command policy or a GM decision in Foundry. An *always all
 `command_write` therefore also covers commands such as `macro.execute`; only the world's command
 policy limits them.
 
-The MCP server keeps no files of its own. The configuration, the device credential, the pairing
-page token, the pairings, and `logs/daemon.log` live in the per-user configuration directory,
-shared with the CLI. Removing the MCP entry or the npm package leaves them in place, so a
-reinstall reuses the existing pairings. A daemon that was running exits after its idle grace once
-nothing holds it, and a newer release replaces an idle one of an older release under
-the rules in [Daemon lifecycle](#daemon-lifecycle). Cleanup is manual. The daemon performs
-`auth list`, `auth revoke <pairingId>`, and `auth prune`, so these commands work only while a
-daemon runs; deleting the configuration directory removes all local state without one.
-[Getting started](getting-started.md#removing-the-local-state) lists the paths and how to run a
-daemon for cleanup.
+The MCP server keeps no files of its own; its state lives in the per-user configuration directory
+shared with the CLI. [Getting started](getting-started.md#removing-the-local-state) explains how to
+remove it.

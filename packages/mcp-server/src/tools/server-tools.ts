@@ -10,7 +10,7 @@ export function registerServerTools(registry: ToolRegistry) {
   const empty = z.object({}).strict();
   registry.register(
     "bridge_status",
-    "Check daemon availability, connected world, policy, pairing requests and allowed local folders before world work. State is diagnostic; this does not undo an intentional stop.",
+    "Check daemon availability, connected world, policy, pairing requests and allowed local folders before world work.",
     empty,
     { readOnly: true },
     async (_args, scope) => {
@@ -151,14 +151,14 @@ export function registerServerTools(registry: ToolRegistry) {
   );
   registry.register(
     "workflow_guide",
-    'Read the shared world-editing workflow. Omit section to list sections; use {"section":"approval"} for approval and retry rules.',
+    'Read the shared world-editing workflow. Omit section to list sections. Example: {"section":"errors"} for retry rules.',
     z.object({ section: z.string().optional() }).strict(),
     { readOnly: true },
     (args) => registry.value("workflow_guide", loadWorkflowGuide(args.section))
   );
   registry.register(
     "bridge_stop",
-    "Stop the shared managed local helper ONLY when the user directly asks. Other MCP/CLI clients lose their connections. This works through authenticated HTTP even when world protocol versions differ.",
+    "Stop the shared managed local helper ONLY when the user directly asks. Other MCP/CLI clients lose their connections.",
     empty,
     { readOnly: false },
     async (_args, scope) => {

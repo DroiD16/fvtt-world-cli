@@ -21,10 +21,9 @@ before preparing a patch; valid data from one version is not automatically valid
 
 ## Operating systems
 
-The repository's live smoke runs the CLI and the MCP server against both supported Foundry versions
-on Linux; that exercises the commands, not an agent app. No agent app has been checked with this
-release yet. On Windows and macOS, the managed daemon that `mcp serve` starts in the background has
-not been verified.
+Live verification runs on Linux only: the repository's live smoke exercises the CLI and the MCP
+server against both supported Foundry versions. The smoke drives the MCP server directly; no agent
+app is part of it. Windows and macOS have not been verified.
 
 ## When an operation is unavailable
 

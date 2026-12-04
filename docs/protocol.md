@@ -80,11 +80,7 @@ registry; the [command guide](commands.md#authorization-commands) covers operato
 Origin. `replaces` is `null`, or `{ pairingId, label, createdAt, lastSeenAt }` of the stored
 pairing that approving this request would re-pair. `lastPageOpen` is `null` until the daemon first
 tries to open the pairing page, then `{ at, trigger, opened }` with `trigger` `automatic` or
-`explicit`, plus `reason` and an optional `cause` when `opened` is false. The daemon accepts an opener
-that is still running after a short grace period. If that opener exits with a non-zero status within
-the next 15 seconds, the entry becomes `opened: false` with `reason: "opener_failed"`. An exit by
-signal or after those 15 seconds leaves the entry as it was. A generic opener may run the browser in
-the foreground, so a later exit says nothing about the page. `auth.approve` returns
+`explicit`, plus `reason` and an optional `cause` when `opened` is false. `auth.approve` returns
 `{ pairing, replaced }`, where `replaced` tells whether an existing profile was re-paired.
 
 `auth.await` returns the earliest live pending request in the public `auth.pending` entry shape, without
@@ -123,9 +119,7 @@ cannot read or save the file, for example because another process has held `conf
 five seconds, the operation returns `INTERNAL_ERROR` with `details.reason: "config_error"` and
 changes nothing. A failed `auth.rotate-client` leaves the old credential and page token valid, and
 a failed `auth.revoke` or `auth.prune` keeps the pairings. Any other unexpected failure returns
-`INTERNAL_ERROR` without that reason. The daemon keeps serving either way. A `lastSeenAt` refresh
-that cannot be saved is logged and skipped, and the hello or disconnect that triggered it goes
-ahead.
+`INTERNAL_ERROR` without that reason. The daemon keeps serving either way.
 
 The active authenticated bridge may use only one control operation: revoking its own pairing.
 It deletes its local credential only after a correlated successful revocation response. A failed
@@ -147,15 +141,9 @@ the bridge session, pending requests, pending GM decisions, and protected result
 the scheduled idle exit time. Reading it registers no client and does not move the idle exit.
 
 `POST /daemon/shutdown` takes `{ instanceId, mode }`. `mode` is `ifIdle` for an automatic
-replacement, which the daemon refuses with `DAEMON_BUSY` while any client, request, GM decision,
-or protected result holds it, or `explicit` for a user's direct request. A GM decision holds the
-daemon until the daemon observes a terminal or unknown outcome. When no local clients remain,
-the heartbeat polls `approval.await`. An `executing` cancellation response and the advertised
-decision deadline do not release the hold, because execution has no deadline. A bridge disconnect
-preserves the hold for reconnect and polling; changing the paired browser or world clears that scope.
-If the bridge stays unreachable, an explicit stop is required to release an unresolved decision.
-An unknown outcome or a lost scope does not confirm whether the operation ran. A stale `instanceId`
-yields `DAEMON_INSTANCE_CHANGED`; a daemon started without `--managed` yields
+replacement, which the daemon refuses with `DAEMON_BUSY` while anything
+[holds it](architecture.md#daemon-lifecycle), or `explicit` for a user's direct request. A stale
+`instanceId` yields `DAEMON_INSTANCE_CHANGED`; a daemon started without `--managed` yields
 `DAEMON_NOT_MANAGED`. The daemon checks its holds, records the shutdown, and flips to `stopping`
 in one step, so a client that authenticates after the decision is turned away with
 `DAEMON_UNAVAILABLE` and `details.reason: "stopping"`. The accepted response is HTTP 202 with
@@ -220,12 +208,6 @@ response carries `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-F
 and `X-Content-Type-Options: nosniff`; the page adds a content security policy that allows only its
 own inline script and style by hash and connections to its own origin. The token gives no access to
 the process control routes, the WebSocket endpoint, or any world command.
-
-A library client that lost its connection without a close frame passes the instance it knew to
-`ensureDaemon` as `recovery`. The daemon's own shutdown record for that instance yields
-`DAEMON_UNAVAILABLE` with `details.reason: "stopped"` and `details.daemonStop`; a record naming
-another instance yields `DAEMON_START_FAILED` with `details.reason: "ambiguous_shutdown_record"`,
-and an unreadable record `corrupt_shutdown_record`. None of the three starts a daemon.
 
 ## Bridge sessions
 
@@ -589,20 +571,14 @@ identity, bounded waits, local save outcomes, and cached-result metadata without
 underlying mutation outcome.
 
 When the MCP server launches, it connects to the daemon and starts a managed one if none is
-running, and it reconnects the same way after an unexpected disconnect. If that connection is still
-being made when a call's inline wait ends, `command_read`, `command_write`, the file transfer tools,
-`pairing_open`, `bridge_stop` and `approval_cancel` return `DAEMON_UNAVAILABLE` with
-`details.starting: true` and `details.delivery: not_sent`. Nothing reached the daemon, so the same
-call can be made again; for `approval_cancel` this means no cancellation was requested.
-`bridge_status` reports this state as `daemon: {available: false, starting: true}`, or as a
+running, and it reconnects the same way after an unexpected disconnect. While that connection is
+being established, `bridge_status` reports `daemon: {available: false, starting: true}`, or a
 `connectionError` with `details.starting` when the daemon answered but the connection is being
-remade. `command_list` and `command_describe` report the policy as `{applied: false, reason:
-"starting"}`, and `approval_await` keeps reporting `approval_pending`. When the daemon cannot be
-reached for another reason, `approval_cancel` reports an unconfirmed cancellation
-(`APPROVAL_UNKNOWN`). When `bridge_stop` cannot read the daemon's info, it returns
-the error that `bridge_status` reports for that connection, such as `DAEMON_PORT_OCCUPIED` or the
-intentional stop. Once the daemon has answered, a failed stop returns the daemon's own error, such
-as `DAEMON_STOP_TIMEOUT` with its pid.
+remade. `command_list` and `command_describe` report the policy reason `starting`, and
+`approval_await` keeps reporting `approval_pending`. `command_read`, `command_write`, `file_upload`,
+`file_download`, `pairing_open`, `bridge_stop`, and `approval_cancel` return `DAEMON_UNAVAILABLE`
+with `details.starting: true` and `details.delivery: not_sent`; nothing was sent. `result_fetch`,
+`local_file_list`, and `workflow_guide` do not use the daemon.
 
 `status: approval_pending` includes the known `approvalId`, expiry, and continuation tool.
 An idempotency key is present only when supplied for the original operation. The status means
@@ -617,10 +593,6 @@ Oversized results return a compact outcome summary and, when retained, a process
 `result_fetch` accepts a JSON Pointer and byte offsets into the selected value's UTF-8 encoding.
 It returns bounded fragments. Cache expiry, capacity limits, and unavailable continuation data
 are retrieval limits, not evidence that the original command failed or can safely be replayed.
-
-Local download creation is exclusive and revalidates its parent and opened target before writing
-content. A concurrent parent replacement can leave an empty file outside the local allowlist;
-no downloaded bytes are written there and the adapter does not remove arbitrary external paths.
 
 For `APPROVAL_PENDING`, `details.createdForRequest` identifies whether this request created the
 pending operation. A cached or coalesced request reports false. MCP shutdown cancels only pending
@@ -670,12 +642,7 @@ pending fields and uses the same file-path omission rule as delivery. The 1,024-
 does not guarantee that every command or key can be admitted.
 
 Download continuation ids have the reserved `mcp-download-` prefix followed by a UUID. They are
-valid only in their creating MCP process. `MCP_OPERATION_CONTEXT_LOST` carries the lost id and
-`indeterminate: true`; check the destination before another download. `MCP_OPERATION_LIMIT`
-refuses new work before sending it when continuation capacity is full.
-`MCP_LOCAL_WRITE_IN_PROGRESS` means cancellation cannot undo a local write that has started.
-`LOCAL_FILE_EXISTS` means exclusive creation refused an existing destination.
-`LOCAL_PATH_CHANGED` with `localOutcome: not-written` and `destinationMayExist: true` means
-revalidation detected a replacement after creation but before bytes were written.
-`LOCAL_FILE_WRITE_FAILED` with `localOutcome: indeterminate` means the destination may contain
-partial data. These local errors describe the entire download, not success of its managed read.
+valid only in their creating MCP process. The local adapter codes are
+`MCP_OPERATION_CONTEXT_LOST`, `MCP_OPERATION_LIMIT`, `MCP_LOCAL_WRITE_IN_PROGRESS`,
+`LOCAL_FILE_EXISTS`, `LOCAL_PATH_CHANGED`, and `LOCAL_FILE_WRITE_FAILED`; they describe the entire
+download, not the success of its managed read.

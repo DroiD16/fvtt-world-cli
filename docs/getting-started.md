@@ -62,9 +62,9 @@ browser needs [pairing](#pair-the-foundry-gm-client).
 Local file listing and transfer need allowed folders. Each folder is two more arguments,
 `--allow-dir` and the folder path, repeated per folder; a path with spaces or Unicode stays one
 argument. Without `--allow-dir`, the `fileSourceDirectories` array in the
-[configuration file](#removing-the-local-state) supplies the folders. Restarting the MCP connection
-applies a change of folders or a package upgrade. With no allowed folders, the file tools are
-absent. [MCP access](commands.md#mcp-access) describes the tools and their results.
+[configuration file](commands.md#local-configuration) supplies the folders. Restarting the MCP
+connection applies a change of folders or a package upgrade. With no allowed folders, the file
+tools are absent. [MCP access](commands.md#mcp-access) describes the tools.
 
 ## Use the CLI
 
@@ -95,24 +95,19 @@ pairing code, and the daemon opens its pairing approval page in your default bro
 
 ![The Authorization window before pairing](images/authorization-window.png)
 
-The daemon on this computer serves that page, not Foundry. The Foundry page that asked to pair
-cannot learn the page's address, show the page inside itself, or approve on it. Any web page can
-send a pairing request, so a request deserves approval only when its Foundry address and code
-match what your Foundry shows.
-
-The page lists the request with its code, world, GM, browser label, client id, and Foundry address.
-Check that the code matches the one Foundry shows, that the Foundry address is the one you open
-Foundry at, and that the rest describes the browser you just paired, then choose *Approve*. The
-page works only while the daemon runs, and its address is private to this computer. It is the main
-way to approve pairing, whichever path started the daemon.
+The page lists each request with its code, world, GM, browser label, client id, and Foundry
+address. A request deserves approval only when its Foundry address is the one you open Foundry at
+and its code matches the one Foundry shows. Any web page can send a pairing request, so the
+address is the check that matters.
 
 If the tab did not appear or you closed it, the page opens again on request: in an MCP app the
 agent calls `pairing_open`, and in a terminal `fvtt-world-cli auth open` does the same. The agent
-can open the page but cannot approve anything itself.
+can open the page but never operates it. Through the CLI it approves a request only when you
+explicitly ask it to.
 
-The terminal is the fallback for the CLI path. `fvtt-world-cli auth pending` lists waiting requests
-and `fvtt-world-cli auth approve <code>` approves one. To wait for a request in the terminal
-instead, run this in your second terminal before choosing *Pair*:
+The terminal is the fallback. `fvtt-world-cli auth pending` lists waiting requests and
+`fvtt-world-cli auth approve <code>` approves one. To wait for a request in the terminal instead,
+run this in your second terminal before or after choosing *Pair*:
 
 ```bash
 fvtt-world-cli auth
@@ -160,19 +155,15 @@ After both sides match, *Connect* or a reload of the GM client brings the bridge
 ## Removing the local state
 
 Pairings, the device credential, and the approval page token live in one per-user configuration
-file that the CLI and `mcp serve` share. If set, `XDG_CONFIG_HOME`
-places it at `$XDG_CONFIG_HOME/fvtt-world-cli/config.json` on every platform. Otherwise:
-
-- Linux: `~/.config/fvtt-world-cli/config.json`.
-- macOS: `~/Library/Application Support/fvtt-world-cli/config.json`.
-- Windows: `%APPDATA%\fvtt-world-cli\config.json`.
+file, `config.json`, that the CLI and `mcp serve` share.
+[Local configuration](commands.md#local-configuration) lists its directory on each platform.
 
 Each process reads `XDG_CONFIG_HOME` from its own environment. The CLI and an agent app use the
 same file only when both resolve to the same directory.
 
 Removing the npm package or the MCP entry leaves this file alone. A managed daemon still running
-at that moment exits by itself after its idle grace, 10 minutes by default, once no client,
-request, or protected result holds it; an open GM browser does not keep it alive.
+at that moment exits by itself after its idle grace, 10 minutes by default, once nothing
+[holds it](architecture.md#daemon-lifecycle); an open GM browser does not keep it alive.
 
 The daemon, not the CLI, changes pairings in the file, so the `auth` commands need a running daemon
 and otherwise fail with `DAEMON_UNAVAILABLE`. `mcp serve` starts one when its server starts and
