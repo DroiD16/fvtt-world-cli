@@ -13,94 +13,60 @@ dialog, paste this manifest URL:
 https://github.com/DroiD16/fvtt-world-cli/releases/latest/download/module.json
 ```
 
-Enable *World CLI for Foundry VTT* in the target world. The module and the agent-side component
+Enable *World CLI for Foundry VTT* in the target world. The module and the npm package
 must come from the same release. If either was already installed, [Updating](#updating) explains
 how to bring them into sync.
 
-Each kind of agent app has one recommended path:
+## Install the package and the skill
 
-| Agent app | Path |
-|---|---|
-| Claude Desktop on Windows or macOS | [The Claude Desktop extension](#claude-desktop) |
-| Codex app and other apps with a form for a local stdio MCP server | [`mcp serve` through npx](#codex-app-and-other-stdio-apps) |
-| Claude Code, Codex CLI, and other terminal agents | [The CLI and its skill](#terminal-agents) |
+Everything outside Foundry comes from the npm package `fvtt-world-cli`. It needs Node.js 20 or
+newer on the computer where the agent app and the GM browser run:
 
-None of these apps has been verified with this release yet; [Compatibility](compatibility.md#agent-apps)
-records what has been checked.
-
-## Claude Desktop
-
-The extension is the file `fvtt-world-cli.mcpb`, attached to every
-[release](https://github.com/DroiD16/fvtt-world-cli/releases/latest). It contains the MCP server,
-the local helper (the daemon), and their dependencies, and runs on the Node.js that Claude Desktop
-provides for extensions. Node.js, npm, and a terminal are not needed. The extension's manifest
-declares Windows and macOS only, so this release offers no extension for Claude Desktop on Linux.
-Whether the Claude Desktop beta for Linux accepts a local stdio server has not been checked;
-[Compatibility](compatibility.md#agent-apps) records what is known.
-
-Claude Desktop's documentation describes the installation of a local extension: *Settings →
-Extensions → Advanced settings → Install Extension…*, then the file and the app's prompts. This
-release does not sign the extension. What Claude Desktop shows for an unsigned extension has not
-been recorded yet.
-
-The extension has one setting, *File folders*. The folders chosen there are the only local places
-the agent can list, upload from, and download into. With no folders, the local file tools do not
-appear. The server reads the folders when it starts, so a changed setting takes effect the next
-time the extension's server starts. Whether Claude Desktop restarts the server by itself after a
-settings change has not been checked yet.
-
-The extension's server starts the daemon when Claude Desktop starts the server. Whether that
-happens when Claude Desktop opens or at the first tool call has not been checked yet. A Foundry
-world that opens while the daemon runs connects by itself. When the world was open first, the
-bridge has already given up on the missing daemon; the agent then reports that the bridge is not
-connected and asks for *Connect* in the *World CLI* group of the scene controls or in the
-Authorization window. The first connection from a browser needs [pairing](#pair-the-foundry-gm-client).
-
-Installing a newer `fvtt-world-cli.mcpb` the same way is expected to update the extension; this
-has not been checked in Claude Desktop yet. A new version first asks an idle daemon of the old
-release to stop and then starts its own. A daemon still serving another client stays up, and the
-agent reports the version mismatch. The extension does not retry on its own, so it connects only
-after that other client has closed and the extension's server starts again. An open world
-reconnects with *Connect* after the replacement. The configuration and pairings live outside the
-extension's files. Removing the extension should therefore leave them in place, so that a later
-installation or the CLI works without pairing again; Claude Desktop's removal has not been
-checked yet. [Removing the local state](#removing-the-local-state) covers the cleanup commands.
-
-## Codex app and other stdio apps
-
-This path needs Node.js 20 or newer, installed once. In the app's MCP server settings, the server
-type is stdio, the command is `npx`, and the arguments are entered separately:
-
-```text
--y
-fvtt-world-cli@latest
-mcp
-serve
+```bash
+npm install -g fvtt-world-cli
+fvtt-world-cli skill install
 ```
 
-With `@latest`, npx asks npm for the newest published release each time the app starts the
-connection. How quickly a cached older copy gives way to a new release has not been checked yet.
-The first connection downloads the package, which can take longer than later ones.
+The package carries the CLI, the MCP server, the local helper (the daemon), and the skill, so they
+share one version. An agent with a shell can run these commands itself, directly or after you
+confirm; otherwise it asks you to run them. [Agent skill](skill.md) explains installation options.
 
-The server starts or reuses the local daemon. When the world opens while the daemon runs, the
-bridge connects by itself; when the world was open first, the agent asks for *Connect* in the
-*World CLI* scene controls or in Authorization once the daemon runs. The first connection from a
+## How the agent reaches Foundry
+
+The agent works through MCP tools or through the CLI. Both go through the same daemon, command
+permissions, and checks, and the choice follows one rule in every agent app:
+
+1. When the fvtt-world-cli MCP tools are connected and available, the agent uses them.
+2. Otherwise the agent runs the CLI, guided by the skill.
+3. When the CLI is blocked, for example because the app has no shell, its sandbox blocks the
+   loopback connection to the daemon, or it asks to approve every command, the agent can suggest
+   connecting the MCP server and explain how.
+
+## Connect an MCP app
+
+Any app that starts a local stdio MCP server uses one entry:
+
+```json
+{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }
+```
+
+Apps store this entry in different formats; the agent can translate it for its own app or tell you
+where it goes.
+
+The server starts or reuses the local daemon. A Foundry world that opens while the daemon runs
+connects by itself. When the world was open first, the bridge has already given up on the missing
+daemon; the agent then reports that the bridge is not connected and asks for *Connect* in the
+*World CLI* group of the scene controls or in the Authorization window. The first connection from a
 browser needs [pairing](#pair-the-foundry-gm-client).
 
 Local file listing and transfer need allowed folders. Each folder is two more arguments,
 `--allow-dir` and the folder path, repeated per folder; a path with spaces or Unicode stays one
-argument. Restarting the MCP connection applies a change of folders or a package upgrade. With
-no allowed folders, the file tools are absent. [MCP access](commands.md#mcp-access) describes the
-tools and their results.
+argument. Without `--allow-dir`, the `fileSourceDirectories` array in the
+[configuration file](#removing-the-local-state) supplies the folders. Restarting the MCP connection
+applies a change of folders or a package upgrade. With no allowed folders, the file tools are
+absent. [MCP access](commands.md#mcp-access) describes the tools and their results.
 
-## Terminal agents
-
-Claude Code, Codex CLI, and other agents with a shell use the CLI directly. The CLI needs Node.js
-20 or newer and runs on the machine where you use your agent and GM browser:
-
-```bash
-npm install -g fvtt-world-cli
-```
+## Use the CLI
 
 The daemon starts with:
 
@@ -115,19 +81,7 @@ remaining commands go to a second terminal.
 With the daemon running, open the world in your GM browser. If the world was already open when
 you started the daemon, choose *Connect* in the World CLI scene controls or reload the client.
 
-The packaged skill gives the agent its operating instructions:
-
-```bash
-fvtt-world-cli skill install
-```
-
-[Agent skill](skill.md) explains installation options and updates. For manual use, start with the
-[common workflows](commands.md#common-workflows).
-
-Codex CLI runs commands in a sandbox. Its `workspace-write` mode blocks network connections by
-default, and that includes the loopback connection from the CLI to the daemon, so CLI commands
-fail there until the `[sandbox_workspace_write]` table of Codex's `config.toml` sets
-`network_access = true`.
+For manual use, start with the [common workflows](commands.md#common-workflows).
 
 ## Pair the Foundry GM client
 
@@ -184,19 +138,21 @@ server of an agent app has started it.
 
 ## Updating
 
-The agent-side component and the Foundry module update to the same release. Components from
+The npm package and the Foundry module update to the same release. Components from
 different releases refuse to connect, even when their command lists look the same.
 
 - Foundry module: *World CLI for Foundry VTT* updates from Foundry's module management screen,
   followed by a reload of the GM client.
-- Claude Desktop: a newer `fvtt-world-cli.mcpb` is expected to install over the old one; this has
-  not been checked in Claude Desktop yet. [Claude Desktop](#claude-desktop) describes how the new
-  version takes over from a running daemon.
-- `mcp serve` through npx: `@latest` resolves the new release when the app restarts the MCP
-  connection. An MCP process that is already running keeps its old version until then.
-- CLI: `npm install -g fvtt-world-cli@latest` installs the new release while the daemon is
-  stopped. Ctrl+C stops the daemon in its terminal, and `fvtt-world-cli bridge serve` then starts
-  the new version.
+- npm package: `npm install -g fvtt-world-cli@latest` installs the new release of the CLI, the MCP
+  server, and the skill. At startup a daemon refreshes unmodified skill copies;
+  [Agent skill](skill.md#staying-up-to-date) covers the rest.
+- Daemon started with `bridge serve`: the new release is installed while that daemon is stopped.
+  Ctrl+C stops it in its terminal, and `fvtt-world-cli bridge serve` then starts the new version.
+- MCP app: restarting the MCP connection starts the new server. It first asks an idle managed
+  daemon of the old release to stop and then starts its own. A daemon still serving another client
+  stays up, and the agent reports the version mismatch until that client has closed and the
+  connection restarts again. `fvtt-world-cli bridge stop`, or the `bridge_stop` tool, stops a
+  managed daemon on request.
 
 After both sides match, *Connect* or a reload of the GM client brings the bridge back, and the
 *World CLI* icon turns green. Existing browser pairings remain valid.
@@ -204,7 +160,7 @@ After both sides match, *Connect* or a reload of the GM client brings the bridge
 ## Removing the local state
 
 Pairings, the device credential, and the approval page token live in one per-user configuration
-file that the CLI, `mcp serve`, and the Claude Desktop extension share. If set, `XDG_CONFIG_HOME`
+file that the CLI and `mcp serve` share. If set, `XDG_CONFIG_HOME`
 places it at `$XDG_CONFIG_HOME/fvtt-world-cli/config.json` on every platform. Otherwise:
 
 - Linux: `~/.config/fvtt-world-cli/config.json`.
@@ -214,25 +170,21 @@ places it at `$XDG_CONFIG_HOME/fvtt-world-cli/config.json` on every platform. Ot
 Each process reads `XDG_CONFIG_HOME` from its own environment. The CLI and an agent app use the
 same file only when both resolve to the same directory.
 
-Removing the npm package leaves this file alone. Removing the extension is expected to leave it
-too; Claude Desktop's removal has not been checked yet. A managed daemon still running
+Removing the npm package or the MCP entry leaves this file alone. A managed daemon still running
 at that moment exits by itself after its idle grace, 10 minutes by default, once no client,
 request, or protected result holds it; an open GM browser does not keep it alive.
 
-The daemon, not the CLI, changes pairings in the file, so the `auth` commands need a running
-daemon and otherwise fail with `DAEMON_UNAVAILABLE`. The extension and `mcp serve` start one when
-their server starts and start it again after an unexpected exit, but not after a daemon was stopped
-on purpose. `fvtt-world-cli bridge serve` in a second terminal starts one when none runs.
-`fvtt-world-cli auth list` shows the pairings and their ids,
-`fvtt-world-cli auth revoke <pairingId>` deletes one, and `fvtt-world-cli auth prune` deletes
-pairings idle for 30 days or a chosen number of days. Without the CLI installed,
-`npx -y fvtt-world-cli@<version>` runs each of these commands, `bridge serve` included. The daemon
-refuses `auth` commands from another release with `UNSUPPORTED_PROTOCOL_VERSION`, so for them
-`<version>` is the release of the running daemon. `bridge status` shows that version, also for a
-daemon of another release. Deleting the
-`fvtt-world-cli` configuration directory needs no daemon. It removes everything, and every
-browser then pairs again. The browser side keeps its credential until *Forget local* in the
-Authorization window removes it.
+The daemon, not the CLI, changes pairings in the file, so the `auth` commands need a running daemon
+and otherwise fail with `DAEMON_UNAVAILABLE`. `mcp serve` starts one when its server starts and
+starts it again after an unexpected exit, but not after a daemon was stopped on purpose.
+`fvtt-world-cli bridge serve` in a second terminal starts one when none runs. `fvtt-world-cli auth
+list` shows the pairings and their ids, `fvtt-world-cli auth revoke <pairingId>` deletes one, and
+`fvtt-world-cli auth prune` deletes pairings idle for 30 days or a chosen number of days. The daemon
+refuses `auth` commands from another release with `UNSUPPORTED_PROTOCOL_VERSION`; `bridge status`
+shows the running daemon's version, also for a daemon of another release. Deleting the
+`fvtt-world-cli` configuration directory needs no daemon. It removes everything, and every browser
+then pairs again. The browser side keeps its credential until *Forget local* in the Authorization
+window removes it.
 
 ## Troubleshooting
 

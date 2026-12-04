@@ -651,9 +651,8 @@ retains the operation outcome when its payload exceeds cache capacity. Cached da
 15 minutes and the process retains at most 50 results and 64 MiB.
 `inlineResultBytes` bounds the serialized tool result, including its text copy, structured content,
 and server identity metadata. It excludes the outer JSON-RPC message framing. The default is
-32 KiB (32,768 bytes) for `mcp serve` and the Claude Desktop extension; `--inline-result-bytes`
-overrides it for `mcp serve`. Because the result appears twice, command data fits
-inline at the default only up to roughly 14 KiB.
+32 KiB (32,768 bytes), and `mcp serve --inline-result-bytes` overrides it. Because the result
+appears twice, command data fits inline at the default only up to roughly 14 KiB.
 
 A delivery error after completion also returns `delivery.mode: unavailable`, with the delivery
 error code in `reason`. It preserves the operation's status, outcome, correlation and confirmation;

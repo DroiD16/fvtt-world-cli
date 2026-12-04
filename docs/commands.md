@@ -396,9 +396,11 @@ reclaimed). None of them contains a credential.
 
 `fvtt-world-cli mcp serve` serves MCP over stdio and starts or reuses the local managed daemon.
 The MCP process holds its daemon connection until the host disconnects. Logs use stderr; stdout
-contains only MCP messages. Configure a stdio client with command `npx` and arguments
-`-y fvtt-world-cli@latest mcp serve`. Restart the connection after upgrading so the process loads
-the new package. The Foundry module and daemon must match the client release.
+contains only MCP messages. A stdio client starts it with an entry such as
+`{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }`. Restart the connection after
+upgrading so the process loads the new package. The Foundry module and daemon must match the
+client release. [Getting started](getting-started.md#how-the-agent-reaches-foundry) describes when
+an agent works through MCP and when through the CLI.
 
 `--allow-dir <path>` is repeatable and grants local file access beneath each selected directory.
 Explicit flags replace the optional `fileSourceDirectories` array in the version 3 local config.
@@ -406,11 +408,6 @@ No directories means no local listing, upload, or download tools. Paths containi
 Unicode stay single arguments. `--inline-result-bytes <bytes>` sets the inline response budget,
 32 KiB (32,768 bytes) by default; `--idle-minutes <minutes>` sets the managed daemon's idle grace
 when starting it.
-
-The Claude Desktop extension runs the same server and tools from its bundle. Its *File folders*
-setting takes the place of `--allow-dir`, and an empty setting means no local file tools. The
-extension starts its managed daemon from the bundle instead of through `bridge serve`, with the
-default idle grace and inline budget.
 
 The tools are:
 

@@ -40,9 +40,22 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const cliPath = resolve(repoRoot, "packages/cli/bin/fvtt-world-cli.js");
 const configHome =
   process.env.FVTT_WORLD_CLI_TEST_XDG_CONFIG_HOME || resolve(repoRoot, ".local/testing/xdg-config");
-const DECLARED_TOOLS = JSON.parse(
-  readFileSync(resolve(repoRoot, "packages/mcp-server/mcpb/manifest.template.json"), "utf8")
-).tools.map((tool) => tool.name);
+const DECLARED_TOOLS = [
+  "bridge_status",
+  "pairing_open",
+  "command_list",
+  "command_describe",
+  "command_read",
+  "command_write",
+  "approval_await",
+  "approval_cancel",
+  "result_fetch",
+  "workflow_guide",
+  "local_file_list",
+  "file_upload",
+  "file_download",
+  "bridge_stop"
+];
 const FILE_TOOLS = ["local_file_list", "file_upload", "file_download"];
 
 const CALL_TIMEOUT_MS = 90_000;

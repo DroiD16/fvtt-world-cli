@@ -46,40 +46,52 @@ the module in the target world.
 https://github.com/DroiD16/fvtt-world-cli/releases/latest/download/module.json
 ```
 
-Everything else happens in the agent app, and each kind of app has one recommended path:
+Everything else starts with the npm package (Node.js 20 or newer) and its packaged skill:
 
-| Agent app | Recommended path |
-|---|---|
-| Claude Desktop | The `fvtt-world-cli.mcpb` extension from the [latest release](https://github.com/DroiD16/fvtt-world-cli/releases/latest). It carries its own server and runs on the Node.js built into Claude Desktop, so it needs no Node.js, npm, or terminal. Its manifest declares Windows and macOS only, so this release offers no extension for Linux. Whether Claude Desktop on Linux accepts a local stdio server has not been checked; [Compatibility](docs/compatibility.md#agent-apps) has the details. |
-| Codex app and other apps with a form for a local stdio MCP server | Node.js 20 or newer, installed once, and the command `npx -y fvtt-world-cli@latest mcp serve` entered in the app's server form. |
-| Claude Code, Codex CLI, and other terminal agents | The CLI and its packaged skill, described under [Terminal agents](#terminal-agents). |
+```bash
+npm install -g fvtt-world-cli
+fvtt-world-cli skill install
+```
 
-None of these apps has been verified with this release yet. [Compatibility](docs/compatibility.md#agent-apps)
-tracks what has been checked on which operating system.
+The simplest setup is to point your AI agent at this repository and ask it to set up World CLI
+for Foundry VTT. Depending on the app, the agent runs these commands itself, runs them after you
+confirm, or asks you to run them.
 
-With the Claude Desktop extension or `mcp serve`, the server starts a local helper, the daemon,
-when the app starts the server. When each app starts its server has not been checked yet. A
-Foundry world that opens while the daemon runs connects on its own. When the world was already
-open, the agent reports that the bridge is not connected and asks for *Connect* in the *World CLI*
-group of Foundry's scene controls. The first
-connection from a browser also needs pairing approval: choosing *Pair* in the module's
-Authorization window opens an approval page from the local helper in the default browser, and the
-request is approved there once its code matches the one Foundry shows.
-[Getting started](docs/getting-started.md) walks through each path.
+The agent then reaches Foundry through one of two interfaces, both backed by the same daemon,
+command permissions, and checks:
 
-### Terminal agents
+- When the fvtt-world-cli MCP tools are connected in the agent's app, the agent uses them.
+- Otherwise the agent runs the CLI, guided by the skill.
+- When the CLI is blocked, for example because the app has no shell, its sandbox blocks the
+  loopback connection to the daemon, or it asks to approve every command, the agent can suggest
+  connecting the MCP server and explain how.
 
-The CLI runs on your machine and connects to the module in your open GM session. The simplest
-setup is to point the agent at this repository and ask it to set up World CLI for Foundry VTT; it
-will most likely ask you to install the module and click *Pair*, and it handles the rest. By hand:
+### MCP
 
-1. Install the CLI (Node.js 20+):
+Any app that starts a local stdio MCP server connects with one entry:
 
-   ```bash
-   npm install -g fvtt-world-cli
-   ```
+```json
+{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }
+```
 
-2. Start the daemon and leave it running:
+The entry starts the installed binary, so the CLI, the skill, the MCP server, and the daemon have
+one version and update together. The MCP server reaches local files only beneath folders named by
+repeated `--allow-dir <folder>` arguments or by the `fileSourceDirectories` configuration key.
+
+The MCP server starts a local helper, the daemon, when the app starts the server. A Foundry world
+that opens while the daemon runs connects on its own. When the world was already open, the agent
+reports that the bridge is not connected and asks for *Connect* in the *World CLI* group of
+Foundry's scene controls. The first connection from a browser also needs pairing approval:
+choosing *Pair* in the module's Authorization window opens an approval page from the local helper
+in the default browser, and the request is approved there once its code matches the one Foundry
+shows. [Getting started](docs/getting-started.md) walks through both interfaces.
+
+### CLI
+
+The CLI runs on your machine and connects to the module in your open GM session. By hand, after
+installing the package and the skill:
+
+1. Start the daemon and leave it running:
 
    ```bash
    fvtt-world-cli bridge serve
@@ -88,7 +100,7 @@ will most likely ask you to install the module and click *Pair*, and it handles 
    Keep this terminal open and use a second terminal for the remaining commands. Keep the target
    world open in Foundry, logged in as a GM.
 
-3. Pair the browser: choose *Pair* in the module's Authorization window, reachable from the
+2. Pair the browser: choose *Pair* in the module's Authorization window, reachable from the
    *World CLI* group in the scene controls or from the module's settings. The daemon opens a
    pairing approval page in your default browser; check that its code matches the one Foundry
    shows and that its Foundry address is yours, then approve it there. The terminal works too.
@@ -98,23 +110,12 @@ will most likely ask you to install the module and click *Pair*, and it handles 
    fvtt-world-cli auth
    ```
 
-4. Check the connection in Foundry. The *World CLI* icon in the scene controls turns green when
+3. Check the connection in Foundry. The *World CLI* icon in the scene controls turns green when
    connected. Open *Bridge status* from the same group to see the connection details.
-
-5. Install the packaged skill into your AI agent; the next section explains what it does:
-
-   ```bash
-   fvtt-world-cli skill install
-   ```
 
 Pairing happens once per browser; afterwards the bridge reconnects on its own whenever the daemon
 and a paired GM client are both up. The canonical executable is `fvtt-world-cli`; `worldctl` is an
 equivalent short alias.
-
-Codex CLI runs commands in a sandbox. Its `workspace-write` mode blocks network connections by
-default, including the loopback connection from the CLI to the daemon, so CLI commands fail there
-until `network_access = true` is set in the `[sandbox_workspace_write]` table of Codex's
-`config.toml`.
 
 ## Handing it to your agent
 

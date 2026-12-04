@@ -11,11 +11,11 @@ export const USER_GUIDANCE = {
   pairingFailed:
     "The approval page could not be opened in your browser. Ask me to try pairing_open again. Pairing approval is completed by you on that page.",
   directories:
-    "Choose allowed folders in the extension settings and restart its MCP connection. If your app has no folder picker, add --allow-dir followed by the folder path to its server launch arguments, then restart the connection.",
+    "Local file access is off. Add --allow-dir followed by a folder path to the mcp serve launch arguments in your app, once per folder, or list the folders under fileSourceDirectories in the fvtt-world-cli configuration file. Then restart the MCP connection.",
   stopped:
     "The local helper was intentionally stopped. Restart the MCP connection in your app when you want to connect again.",
   mismatch:
-    "The client, local helper, and Foundry module must use the same release. Update the Foundry module in Foundry's package manager and update the MCP extension or npm server in your app. Restart the MCP connection, then click Connect in the open Foundry world. A running older client does not update itself."
+    "The client, local helper, and Foundry module must use the same release. Update the npm package with npm i -g fvtt-world-cli@latest and the Foundry module in Foundry's package manager. Restart the MCP connection in your app, then click Connect in the open Foundry world. A running older client does not update itself."
 } as const;
 
 export function guidanceForError(code: string, details?: Record<string, unknown>) {

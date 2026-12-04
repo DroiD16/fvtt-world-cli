@@ -19,42 +19,12 @@ The bridge supports Foundry VTT v13 and v14. Check your connected version with
 Scene placeable fields and available region behavior types also differ. Read the target document
 before preparing a patch; valid data from one version is not automatically valid on the other.
 
-## Agent apps
+## Operating systems
 
-Each cell records whether the path was checked with a real app on that operating system: *works*,
-*does not work* (checked and failed), or *not verified*. A cell changes only after a check with a
-released artifact, and a successful installation alone does not count as a checked workflow. No
-agent app has been checked with this release yet.
-
-| App and path | Windows | macOS |
-|---|---|---|
-| Claude Desktop, Chat tab, extension | Not verified | Not verified |
-| Claude Desktop, Code tab, extension | Not verified | Not verified |
-| Claude Desktop, Cowork tab, extension | Not verified | Not verified |
-| Codex app, `mcp serve` through npx | Not verified | Not verified |
-
-Anthropic's [Cowork architecture overview](https://support.claude.com/en/articles/14479288-claude-cowork-architecture-overview)
-says that a local Cowork session runs local plugin MCP servers on the device, that the Desktop
-setting which blocks MCPB extension servers also applies to local sessions, and that local MCP
-servers don't run in cloud sessions. The Cowork row is therefore expected to depend on the session
-type. Whether this extension reaches a local Cowork session has not been checked.
-
-LM Studio, Jan, Cherry Studio, 5ire, AnythingLLM, Raycast (macOS only), and Perplexity (macOS
-only) accept a local stdio server and are candidates for `npx -y fvtt-world-cli@latest mcp serve`.
-None of them has been verified.
-
-[Claude Desktop on Linux](https://code.claude.com/docs/en/desktop-linux) is in beta for Ubuntu 22.04
-or later and Debian 12 or later, with the Chat, Cowork and Code tabs. The
-[ChatGPT desktop app for Linux](https://learn.chatgpt.com/docs/linux/linux-app), which works with
-Codex, is in preview. Neither page mentions local MCP servers or extensions on Linux, and this
-release has not been checked in either app. The extension manifest declares only the Windows
-and macOS platforms, so this release offers no extension for Linux. Whether the Claude Desktop
-beta on Linux accepts a local stdio server has not been checked. Terminal agents on Linux use the
-CLI and its skill.
-
-The CLI path has no app-specific parts. The repository's live smoke runs the CLI and the MCP
-server against both supported Foundry versions on Linux; that exercises the commands, not any
-agent app.
+The repository's live smoke runs the CLI and the MCP server against both supported Foundry versions
+on Linux; that exercises the commands, not an agent app. No agent app has been checked with this
+release yet. On Windows and macOS, the managed daemon that `mcp serve` starts in the background has
+not been verified.
 
 ## When an operation is unavailable
 
