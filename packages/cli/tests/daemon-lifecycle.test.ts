@@ -594,6 +594,39 @@ describe("recovery after a lost close frame", () => {
     ).toMatchObject({ verdict: "diagnose", error: { details: { reason: "corrupt_shutdown_record" } } });
   });
 
+  it("treats a later release's shutdown record with unknown fields as a deliberate stop and starts nothing", async () => {
+    const dir = tempDir();
+    const store = createCliConfigStore(join(dir, "config.json"));
+    store.update(() => createEmptyConfig());
+    writeFileSync(
+      join(dir, "daemon-shutdown.json"),
+      JSON.stringify({
+        instanceId: KNOWN,
+        reason: "explicit",
+        pid: 1,
+        at: new Date().toISOString(),
+        requestedBy: "bridge_stop",
+        release: "99.0.0"
+      })
+    );
+    let spawned = false;
+
+    await expect(
+      ensureDaemon({
+        configStore: store,
+        env: { FVTT_WORLD_CLI_DAEMON_URL: `ws://127.0.0.1:${await freePort()}` },
+        recovery: { lastKnownInstanceId: KNOWN },
+        spawn: () => {
+          spawned = true;
+        }
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_UNAVAILABLE,
+      details: { reason: "stopped", daemonStop: { instanceId: KNOWN, reason: "explicit" } }
+    });
+    expect(spawned).toBe(false);
+  });
+
   it.each(["explicit", "foreign", "corrupt"])(
     "does not replace an incompatible listener during recovery with a %s shutdown record",
     async (record) => {

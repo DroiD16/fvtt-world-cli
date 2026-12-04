@@ -20,7 +20,7 @@ export const REFUSED_VERSION_PATTERN = "^[0-9A-Za-z.+-]{1,64}$";
 
 const refusedVersionSchema = { type: "string", pattern: REFUSED_VERSION_PATTERN };
 
-// Response schemas stay open: a client must accept fields that a daemon of a later release adds.
+// Schemas a client reads stay open: it must accept fields that a daemon of a later release adds.
 const protocolErrorSchema = {
   type: "object",
   required: ["code", "message"],
@@ -139,8 +139,7 @@ export const DAEMON_STOP_NOTICE_SCHEMA = deepFreeze({
   properties: {
     instanceId: instanceIdSchema,
     reason: { type: "string", enum: [...DAEMON_STOP_REASONS] }
-  },
-  additionalProperties: false
+  }
 });
 
 const utf8 = new TextEncoder();

@@ -8711,7 +8711,7 @@ describe("daemon control contract", () => {
     expect(Object.keys(TRANSPORT_MESSAGE_SCHEMAS)).not.toContain("daemon.info");
   });
 
-  it("closes the schemas the daemon parses, opens the responses clients read, and pins no protocol version", () => {
+  it("closes the request the daemon parses, opens every schema a client reads, and pins no protocol version", () => {
     const closedObjects = (schema) =>
       schema && typeof schema === "object"
         ? [
@@ -8719,16 +8719,12 @@ describe("daemon control contract", () => {
             ...Object.values(schema).flatMap(closedObjects)
           ]
         : [];
-    for (const [name, schema] of Object.entries({
-      DAEMON_SHUTDOWN_REQUEST_SCHEMA,
-      DAEMON_STOP_NOTICE_SCHEMA
-    })) {
-      expect(schema.additionalProperties, name).toBe(false);
-    }
+    expect(DAEMON_SHUTDOWN_REQUEST_SCHEMA.additionalProperties).toBe(false);
     for (const [name, schema] of Object.entries({
       DAEMON_SHUTDOWN_ACCEPTED_SCHEMA,
       DAEMON_INFO_SCHEMA,
-      DAEMON_HTTP_ERROR_SCHEMA
+      DAEMON_HTTP_ERROR_SCHEMA,
+      DAEMON_STOP_NOTICE_SCHEMA
     })) {
       expect(closedObjects(schema), name).toEqual([]);
     }
@@ -8786,7 +8782,7 @@ describe("daemon control contract", () => {
     expect(parseDaemonStopCloseReason(JSON.stringify({ instanceId: INSTANCE_ID }))).toBeNull();
     expect(
       parseDaemonStopCloseReason(JSON.stringify({ instanceId: INSTANCE_ID, reason: "idle", x: 1 }))
-    ).toBeNull();
+    ).toEqual({ instanceId: INSTANCE_ID, reason: "idle" });
     expect(parseDaemonStopCloseReason(`${"x".repeat(DAEMON_STOP_CLOSE_REASON_MAX_BYTES + 1)}`)).toBeNull();
     expect(validateDaemonStopNotice({ instanceId: INSTANCE_ID, reason: "replacement" }).ok).toBe(true);
   });

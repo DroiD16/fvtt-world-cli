@@ -6745,8 +6745,7 @@ var DAEMON_STOP_NOTICE_SCHEMA = deepFreeze({
   properties: {
     instanceId: instanceIdSchema,
     reason: { type: "string", enum: [...DAEMON_STOP_REASONS] }
-  },
-  additionalProperties: false
+  }
 });
 var utf8 = new TextEncoder();
 function byteLength(value) {
