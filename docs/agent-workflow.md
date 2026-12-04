@@ -15,8 +15,9 @@ entry `{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }`.
 Check the bridge status and confirm the intended world and GM before work. Discover the command,
 inspect its request schema, and check the current world policy before dispatch. A static catalog
 without a connected bridge does not establish permission. A denied command is unavailable; report
-that the GM must enable it in Command permissions. Report a command absent from the catalog the
-same way. Do not seek another command with the same effect.
+that the GM must enable it in Command permissions. Report a command absent from the unfiltered
+catalog the same way; a search or family filter that finds nothing is not absence, so search with
+other words or list the family. Do not seek another command with the same effect.
 
 Use typed commands through the bridge. Leave live world files and browser UI untouched. Ordinary
 payloads reject raw ownership; use dedicated ownership commands. Executable region behaviors,

@@ -87,7 +87,7 @@ export function registerDiscovery({ program, dependencies }: RegistrationContext
     )
     .addHelpText(
       "after",
-      "\nResult key (--json): .result[] holds {command, mutation, approval?} entries and .policy sits beside .result. With .policy.applied true the list follows the command policy of the GM client holding the bridge: a denied command is left out, so an absent command is denied or unknown, and approval: true marks one that waits for the GM. With .policy.applied false it is the full static registry. With --query the entries are ordered by match."
+      "\nResult key (--json): .result[] holds {command, mutation, approval?} entries and .policy sits beside .result. With .policy.applied true the list follows the command policy of the GM client holding the bridge: a denied command is left out, so a command absent from the list without --family and --query is denied or unknown, and approval: true marks one that waits for the GM. With .policy.applied false it is the static registry, not filtered by policy."
     )
     .action(async function listCommands(this: Command, options: CommandsOptions) {
       const json = Boolean(this.optsWithGlobals().json);
@@ -135,7 +135,7 @@ export function registerDiscovery({ program, dependencies }: RegistrationContext
       if (!applied) {
         write(
           dependencies.stderr,
-          `warning: the command policy of the GM client holding the bridge could not be read (${discovery.reason}: ${discovery.detail}); this is the full static command registry, so denied commands are still listed and commands needing approval are not marked.\n`
+          `warning: the command policy of the GM client holding the bridge could not be read (${discovery.reason}: ${discovery.detail}); this is the static command registry, so denied commands are still listed and commands needing approval are not marked.\n`
         );
       }
 
