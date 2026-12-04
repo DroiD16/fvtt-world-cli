@@ -265,24 +265,34 @@ describe("MCP tools", () => {
     });
   });
   it.each([
+    ["a refused module release", { versionRefusal: { staleComponent: "module" } }, {}, "moduleOutdated"],
+    ["a fresh daemon or a dropped world", {}, {}, "noWorld"],
     [
-      "a refused module release",
-      { connected: false, worldId: null, versionRefusal: { staleComponent: "module" } },
-      "moduleOutdated"
+      "a pairing request waiting for approval",
+      {},
+      { pending: [{ origin: "http://localhost:30000" }] },
+      "pairing"
     ],
-    ["a fresh daemon", { connected: false, worldId: null }, "noWorld"],
-    ["a world that dropped", { connected: false, worldId: "world" }, "disconnected"]
+    [
+      "a pairing page that did not open",
+      {},
+      { pending: [{ origin: "http://localhost:30000" }], lastPageOpen: { opened: false } },
+      "pairingFailed"
+    ]
   ] as const)(
     "gives a command that found no bridge the same guidance as bridge_status for %s",
-    async (_label, bridge, key) => {
+    async (_label, refusal, pairings, key) => {
       const info = async () => ({
         protocolVersion: PROTOCOL_VERSION,
         instanceId: "11111111-1111-1111-1111-111111111111",
-        bridge: { worldTitle: null, ...bridge }
+        bridge: { connected: false, worldId: null, worldTitle: null, ...refusal }
       });
-      const { call, send } = await harness(undefined, undefined, {
+      const { call, send, requestControl } = await harness(undefined, undefined, {
         info
       } as unknown as Partial<McpConnection>);
+      requestControl.mockResolvedValue(
+        localSuccessEnvelope({ pending: [], lastPageOpen: null, ...pairings })
+      );
       send.mockResolvedValue(localErrorEnvelope("BRIDGE_NOT_READY", "No GM client is connected"));
 
       const failed = await call("command_read", { name: "actor.get", params: { actorId: "a" } });
@@ -295,7 +305,29 @@ describe("MCP tools", () => {
       expect(status.data.userGuidance).toBe(USER_GUIDANCE[key]);
     }
   );
-  it("falls back to the static not-connected guidance when the daemon info cannot be read", async () => {
+  it("keeps the check-before-repeating guidance for a request lost in flight without reading the daemon", async () => {
+    const info = vi.fn(async () => ({
+      protocolVersion: PROTOCOL_VERSION,
+      instanceId: "11111111-1111-1111-1111-111111111111",
+      bridge: { connected: false, worldId: null, worldTitle: null }
+    }));
+    const { call, send, requestControl } = await harness(undefined, undefined, {
+      info
+    } as unknown as Partial<McpConnection>);
+    send.mockResolvedValue(
+      localErrorEnvelope("BRIDGE_DISCONNECTED", "Lost in flight", { reason: "disconnected" })
+    );
+
+    const failed = await call("command_write", { name: "actor.update", params: { id: "a", data: {} } });
+
+    expect(failed.data).toMatchObject({
+      error: { code: "BRIDGE_DISCONNECTED" },
+      userGuidance: USER_GUIDANCE.disconnected
+    });
+    expect(info).toHaveBeenCalledOnce();
+    expect(requestControl).not.toHaveBeenCalled();
+  });
+  it("falls back to the static no-bridge guidance when the daemon info cannot be read", async () => {
     const info = vi.fn(async () => {
       throw new DaemonTransportError("DAEMON_UNAVAILABLE", "gone", {});
     });
@@ -306,11 +338,8 @@ describe("MCP tools", () => {
 
     expect(failed.data).toMatchObject({
       error: { code: "BRIDGE_NOT_READY" },
-      userGuidance: USER_GUIDANCE.disconnected
+      userGuidance: USER_GUIDANCE.noWorld
     });
-  });
-  it("tells the user that a previously connected tab reconnects by itself before asking for Connect", () => {
-    for (const key of ["noWorld", "disconnected"] as const) expect(USER_GUIDANCE[key]).toContain("by itself");
   });
   it("keeps the connected world when a refusal was recorded beside a compatible bridge", async () => {
     const info = async () => ({

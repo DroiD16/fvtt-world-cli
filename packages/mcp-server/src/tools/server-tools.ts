@@ -1,7 +1,13 @@
 import { PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 import { z } from "zod";
 import { McpAdapterError, serializeMcpError } from "../errors.js";
-import { USER_GUIDANCE, guidanceForBridge, guidanceForError } from "../guidance.js";
+import {
+  USER_GUIDANCE,
+  guidanceForBridge,
+  guidanceForError,
+  guidanceForPairing,
+  type PendingPairings
+} from "../guidance.js";
 import { loadWorkflowGuide } from "../instructions.js";
 import type { ToolRegistry } from "../server.js";
 import { readWorldPolicy } from "./command-tools.js";
@@ -54,10 +60,7 @@ export function registerServerTools(registry: ToolRegistry) {
             timeoutMs: 5000
           });
           if (pending.ok) {
-            const data = pending.result as {
-              pending?: Array<Record<string, unknown>>;
-              lastPageOpen?: { opened?: boolean } | null;
-            };
+            const data = pending.result as PendingPairings;
             const requests = Array.isArray(data.pending) ? data.pending : [];
             const lastPageOpen = data.lastPageOpen ?? null;
             status.pairing = {
@@ -76,9 +79,8 @@ export function registerServerTools(registry: ToolRegistry) {
               ),
               lastPageOpen
             };
-            if (requests.length)
-              status.userGuidance =
-                lastPageOpen?.opened === false ? USER_GUIDANCE.pairingFailed : USER_GUIDANCE.pairing;
+            const pairingGuidance = guidanceForPairing(data);
+            if (pairingGuidance) status.userGuidance = pairingGuidance;
           }
           if (info.bridge.connected) {
             const world = await client.send({ command: "system.info", params: {}, timeoutMs: 5000 });

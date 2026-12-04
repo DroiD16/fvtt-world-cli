@@ -1,4 +1,6 @@
 import type { DaemonInfo } from "fvtt-world-cli/lib";
+import { untilAborted } from "./abort.js";
+import type { CallScope } from "./approval.js";
 import type { McpConnection } from "./connection.js";
 
 const BRIDGE_GUIDANCE_INFO_MS = 2000;
@@ -33,10 +35,31 @@ function guidanceForRefusal(staleComponent: string) {
   return USER_GUIDANCE.mismatch;
 }
 
+export interface PendingPairings {
+  pending?: Array<Record<string, unknown>>;
+  lastPageOpen?: { opened?: boolean } | null;
+}
+
+export function guidanceForPairing({ pending, lastPageOpen }: PendingPairings) {
+  if (!Array.isArray(pending) || !pending.length) return undefined;
+  return lastPageOpen?.opened === false ? USER_GUIDANCE.pairingFailed : USER_GUIDANCE.pairing;
+}
+
 export function guidanceForBridge(bridge: DaemonInfo["bridge"]) {
   if (bridge.connected) return undefined;
   if (bridge.versionRefusal) return guidanceForRefusal(bridge.versionRefusal.staleComponent);
-  return bridge.worldId ? USER_GUIDANCE.disconnected : USER_GUIDANCE.noWorld;
+  return USER_GUIDANCE.noWorld;
+}
+
+async function readPendingPairings(connection: McpConnection, scope: CallScope) {
+  const response = await (
+    await connection.client(scope)
+  ).requestControl({
+    operation: "auth.pending",
+    params: {},
+    timeoutMs: Math.max(1, scope.deadlineAt - Date.now())
+  });
+  return response.ok ? (response.result as PendingPairings) : null;
 }
 
 export async function guidanceForFailure(
@@ -45,15 +68,16 @@ export async function guidanceForFailure(
   details?: Record<string, unknown>,
   signal?: AbortSignal
 ) {
-  if (
-    (code === "BRIDGE_NOT_READY" || code === "BRIDGE_DISCONNECTED") &&
-    !details?.daemonStop &&
-    !details?.starting
-  ) {
-    const info = await connection
-      .info({ deadlineAt: Date.now() + BRIDGE_GUIDANCE_INFO_MS, ...(signal ? { signal } : {}) })
-      .catch(() => null);
-    const guidance = info ? guidanceForBridge(info.bridge) : undefined;
+  if (code === "BRIDGE_NOT_READY") {
+    const scope = { deadlineAt: Date.now() + BRIDGE_GUIDANCE_INFO_MS, ...(signal ? { signal } : {}) };
+    const reads = Promise.all([
+      readPendingPairings(connection, scope).catch(() => null),
+      connection.info(scope).catch(() => null)
+    ]);
+    const [pairings, info] = (signal ? await untilAborted(reads, signal) : await reads) ?? [null, null];
+    const guidance =
+      (pairings ? guidanceForPairing(pairings) : undefined) ??
+      (info ? guidanceForBridge(info.bridge) : undefined);
     if (guidance) return guidance;
   }
   return guidanceForError(code, details);
@@ -64,7 +88,8 @@ export function guidanceForError(code: string, details?: Record<string, unknown>
   if (details?.starting) return USER_GUIDANCE.starting;
   if (code === "DAEMON_VERSION_MISMATCH" || code === "UNSUPPORTED_PROTOCOL_VERSION")
     return USER_GUIDANCE.mismatch;
-  if (code === "BRIDGE_NOT_READY" || code === "BRIDGE_DISCONNECTED") return USER_GUIDANCE.disconnected;
+  if (code === "BRIDGE_NOT_READY") return USER_GUIDANCE.noWorld;
+  if (code === "BRIDGE_DISCONNECTED") return USER_GUIDANCE.disconnected;
   if (code === "PAIRING_OPEN_FAILED") return USER_GUIDANCE.pairingFailed;
   if (code.startsWith("DAEMON_")) return USER_GUIDANCE.unavailable;
   return undefined;
