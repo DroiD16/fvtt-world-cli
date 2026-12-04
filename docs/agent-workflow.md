@@ -18,7 +18,8 @@ protected module settings, and compendium editing remain outside the supported w
 
 CLI example: `commands --json`, then `schema <command>` and `<command path> --help`.
 MCP example: `command_list`, then `command_describe`. Use `command_read` only for read-only
-commands, and `command_write` for mutations and other effects, including shows and reloads.
+commands, and `command_write` for mutations and other effects, including shows, reloads, and GM view
+changes.
 
 ## targets
 
@@ -88,12 +89,14 @@ and `canvas.pan` move the screen of a GM who may be working in it; restore the v
 
 Verify changes with fresh reads, especially for open schemas, bulk operations, and actions.
 Values requested through include flags may be derived or version-dependent; write them only when
-explicitly accepted by the update schema. After placing or moving placeables, render the scene with
-`scene.snapshot` and look at the image: it draws the scene's documents over the map and writes
-nothing. To judge lighting or vision, use `canvas.capture`, which captures the GM client's view.
+explicitly accepted by the update schema. Where the interface saves images (CLI `--out`), check
+placed or moved placeables with `scene.snapshot` and look at the image: it draws the scene's
+documents over the map and writes nothing. To judge lighting or vision, use `canvas.capture`, which
+captures the GM client's view. Over MCP, verify placement with reads.
 
 Macros can change state before throwing. A macro that catches its errors can return null without
 proving success. Verify its effects; a macro timeout is indeterminate and it may still be running.
+A macro cannot run past the daemon's forward timeout (120 s by default).
 A setting with `requiresReload: true` needs a GM-client reload. `system.reload` drops the bridge
 and may lose its own response. Reconnect and inspect readiness instead of repeating the reload.
 
@@ -197,8 +200,8 @@ successful write. Recover information with reads; never repeat a mutation just t
 A result too large to cache still preserves the reported outcome and its limitations.
 
 `scene.snapshot` and `canvas.capture` return the image as a base64 data URL of up to 8 MiB in
-`image.dataUrl`. The CLI saves it to a file. Over MCP it arrives as a cached result whose first
-fragment is mostly image data; fetch the other fields by JSON Pointer.
+`image.dataUrl`. The CLI saves it to a file. Over MCP the image is not viewable: do not fetch
+`image.dataUrl`; fetch only the other fields of the cached result by JSON Pointer.
 
 CLI examples: targeted `jq` projections, filtered `list`, bounded `get-many`, and independent
 `exec --stdin` NDJSON requests. Judge each batch response separately.
