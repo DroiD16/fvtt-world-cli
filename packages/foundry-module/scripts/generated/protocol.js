@@ -6630,8 +6630,6 @@ var UUID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 var instanceIdSchema = { type: "string", pattern: UUID_PATTERN };
 var nullableStringSchema2 = { type: ["string", "null"] };
 var countSchema = { type: "integer", minimum: 0 };
-var REFUSED_VERSION_PATTERN = "^[0-9A-Za-z.+-]{1,64}$";
-var refusedVersionSchema = { type: "string", pattern: REFUSED_VERSION_PATTERN };
 var protocolErrorSchema2 = {
   type: "object",
   required: ["code", "message"],
@@ -6704,10 +6702,10 @@ var DAEMON_INFO_SCHEMA = deepFreeze({
           type: "object",
           required: ["at", "expectedVersion", "actualVersion", "staleComponent"],
           properties: {
-            at: { type: "string", minLength: 1 },
-            expectedVersion: refusedVersionSchema,
-            actualVersion: refusedVersionSchema,
-            staleComponent: { type: "string", enum: Object.values(PROTOCOL_COMPONENTS) }
+            at: { type: "string" },
+            expectedVersion: { type: "string" },
+            actualVersion: { type: "string" },
+            staleComponent: { type: "string" }
           }
         }
       }
@@ -7329,7 +7327,6 @@ export {
   REFERENCES_MAX_MATCHES,
   REFERENCE_DEFAULT_SCOPES,
   REFERENCE_SCOPES,
-  REFUSED_VERSION_PATTERN,
   RENDERED_IMAGE_FORMATS,
   RENDERED_IMAGE_MAX_BYTES,
   RENDERED_IMAGE_MAX_DIMENSION,
@@ -7384,6 +7381,7 @@ export {
   createProtocolError,
   defaultBehaviorFor,
   defaultProfile,
+  describeStaleness,
   estimateSearchIndexBytes,
   familyOf,
   findCommands,

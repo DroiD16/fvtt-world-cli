@@ -1,6 +1,5 @@
 import {
   DAEMON_SHUTDOWN_MODES,
-  PROTOCOL_COMPONENTS,
   DAEMON_STATES,
   DAEMON_STOP_CLOSE_REASON_MAX_BYTES,
   DAEMON_STOP_REASONS
@@ -15,10 +14,6 @@ const instanceIdSchema = { type: "string", pattern: UUID_PATTERN };
 const nullableStringSchema = { type: ["string", "null"] };
 
 const countSchema = { type: "integer", minimum: 0 };
-
-export const REFUSED_VERSION_PATTERN = "^[0-9A-Za-z.+-]{1,64}$";
-
-const refusedVersionSchema = { type: "string", pattern: REFUSED_VERSION_PATTERN };
 
 // Schemas a client reads stay open: it must accept fields that a daemon of a later release adds.
 const protocolErrorSchema = {
@@ -96,10 +91,10 @@ export const DAEMON_INFO_SCHEMA = deepFreeze({
           type: "object",
           required: ["at", "expectedVersion", "actualVersion", "staleComponent"],
           properties: {
-            at: { type: "string", minLength: 1 },
-            expectedVersion: refusedVersionSchema,
-            actualVersion: refusedVersionSchema,
-            staleComponent: { type: "string", enum: Object.values(PROTOCOL_COMPONENTS) }
+            at: { type: "string" },
+            expectedVersion: { type: "string" },
+            actualVersion: { type: "string" },
+            staleComponent: { type: "string" }
           }
         }
       }

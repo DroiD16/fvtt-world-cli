@@ -389,8 +389,8 @@ describe("control routes of a later release", () => {
               versionRefusal: {
                 at: new Date().toISOString(),
                 expectedVersion: "99.0.0",
-                actualVersion: "1.0.0",
-                staleComponent: "module",
+                actualVersion: "98.0.0_rc1",
+                staleComponent: "mcp-server",
                 attempts: 3
               },
               lastSeenAt: null
@@ -420,7 +420,7 @@ describe("control routes of a later release", () => {
     expect(info).toMatchObject({
       protocolVersion: "99.0.0",
       instanceId: INSTANCE,
-      bridge: { connected: false, versionRefusal: { staleComponent: "module" } }
+      bridge: { connected: false, versionRefusal: { staleComponent: "mcp-server" } }
     });
   });
 

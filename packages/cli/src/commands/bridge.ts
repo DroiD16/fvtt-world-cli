@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
+import { PROTOCOL_VERSION, describeStaleness } from "@fvtt-world-cli/protocol";
 import { Command, InvalidArgumentError, Option } from "commander";
 
 import type { RegistrationContext } from "./shared.js";
@@ -27,20 +27,18 @@ function formatDuration(ms: number) {
   return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
 
-const REFUSAL_ADVICE: Record<string, string> = {
-  module:
-    "the module is older, so update it in Foundry, reload the world, and click Connect if it stays disconnected",
-  "cli-daemon":
-    "the package is older, so update fvtt-world-cli, restart the daemon, and click Connect in Foundry",
-  unknown: "bring the package and the Foundry module to the same release"
-};
+const PRINTABLE_REFUSAL_VALUE = /^[0-9A-Za-z.:+-]{1,64}$/;
+
+function printable(value: string) {
+  return PRINTABLE_REFUSAL_VALUE.test(value) ? value : "?";
+}
 
 function renderVersionRefusal(daemon: DaemonInfo) {
   const refusal = daemon.bridge.versionRefusal;
   if (!refusal) return [];
-  const advice = REFUSAL_ADVICE[refusal.staleComponent] ?? REFUSAL_ADVICE.unknown;
+  const advice = describeStaleness({ staleComponent: refusal.staleComponent, comparable: true });
   return [
-    `Refused module: release ${refusal.actualVersion} at ${refusal.at}, this daemon is ${refusal.expectedVersion}; ${advice}`
+    `Refused module: release ${printable(refusal.actualVersion)} at ${printable(refusal.at)}, this daemon is ${printable(refusal.expectedVersion)}; ${advice}`
   ];
 }
 

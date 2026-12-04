@@ -29,7 +29,6 @@ import {
   PROTOCOL_COMPONENTS,
   PROTOCOL_HANDSHAKES,
   PROTOCOL_VERSION,
-  REFUSED_VERSION_PATTERN,
   createDaemonStopCloseReason,
   createErrorResponse,
   createProtocolError,
@@ -150,7 +149,7 @@ const MODULE_HELLO_ORIGIN: ProtocolMismatchOrigin = {
   peer: PROTOCOL_COMPONENTS.MODULE,
   handshake: PROTOCOL_HANDSHAKES.MODULE_DAEMON
 };
-const REFUSED_VERSION = new RegExp(REFUSED_VERSION_PATTERN);
+const REFUSED_VERSION = /^[0-9A-Za-z.+-]{1,64}$/;
 
 type BridgeVersionRefusal = {
   at: string;

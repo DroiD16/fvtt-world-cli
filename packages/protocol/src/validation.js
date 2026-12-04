@@ -531,7 +531,7 @@ function resolveStaleness(actualVersion, peer, reporter) {
  * @param {{ staleComponent: string, comparable: boolean }} staleness
  * @returns {string}
  */
-function describeStaleness({ staleComponent, comparable }) {
+export function describeStaleness({ staleComponent, comparable }) {
   if (staleComponent === PROTOCOL_COMPONENTS.MODULE) {
     return "the Foundry module is the older component, so update the module in Foundry until both halves come from the same release, then reload the GM client";
   }
