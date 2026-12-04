@@ -1,16 +1,11 @@
 # Agent workflow
 
-Use this workflow when reading or editing a live Foundry world. The command registry and each
-command's schema are authoritative. World state can change between requests through users,
-systems, modules, and hooks.
-
-Work through the fvtt-world-cli MCP tools when they are connected and available; otherwise use the
-CLI with the packaged skill. When the CLI is blocked, for example by a missing shell, a sandbox that
-closes the loopback connection to the daemon, or a prompt to approve every command, suggest
-connecting the MCP server, which `fvtt-world-cli mcp serve` runs over stdio, for example with the
-entry `{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }`.
+Use this workflow when reading or editing a live Foundry world.
 
 ## discovery
+
+The command registry and each command's schema are authoritative. World state can change between
+requests through users, systems, modules, and hooks.
 
 Check the bridge status and confirm the intended world and GM before work. Discover the command,
 inspect its request schema, and check the current world policy before dispatch. A static catalog
@@ -106,9 +101,8 @@ documents over the map and writes nothing. To judge lighting or vision, use `can
 captures the GM client's view. Over MCP, verify placement with reads.
 
 Macros can change state before throwing. A macro that catches its errors can return null without
-proving success. Verify its effects; a macro timeout is indeterminate and it may still be running.
-A call cannot wait past the daemon's forward timeout (120 s by default); a macro still running then
-ends in an indeterminate timeout.
+proving success. Verify its effects. A macro timeout, including the daemon's forward timeout
+(120 s by default), is indeterminate; the macro may still be running.
 A setting with `requiresReload: true` needs a GM-client reload. `system.reload` drops the bridge
 and may lose its own response. Reconnect and inspect readiness instead of repeating the reload.
 
@@ -148,16 +142,13 @@ restart the affected clients. All components must come from the same release.
 ## approval
 
 Warn the user when execution requires a GM decision. The world policy is the permission boundary;
-an MCP host's remembered tool permission does not override it. Pairing approval establishes
-browser identity and is recommended to stay with the human, primarily on the local pairing approval
-page. When a Foundry browser asks to pair, the daemon normally opens that page for the human, unless
-a terminal wait (bare `fvtt-world-cli auth`) is already answering the request, automatic opening is
-disabled, or the page already opened on its own within the last minute. If the human reports that no
-page appeared or it was closed, open it again: MCP `pairing_open`, CLI `auth open`. The call returns
-no page address. An agent never operates the approval page in a browser; `pairing_open` and
-`auth open` only open it for the human. MCP has no pairing approval tool, and `bridge_status` lists
-pending requests without their codes. When the page is unavailable, the CLI is the fallback: an
-agent presents the pending request and approves it only when the human explicitly asks.
+an MCP host's remembered tool permission does not override it.
+
+Pairing approval belongs to the human, on the local pairing approval page. If no page appeared or it
+was closed, reopen it with MCP `pairing_open` or CLI `auth open`; neither returns the address. Never
+operate the page. MCP has no pairing approval tool, and `bridge_status` lists pending requests
+without their codes. When the page is unavailable, the CLI is the fallback: present the pending
+request and approve it only when the human explicitly asks.
 
 A bounded wait can end before the operation finishes. MCP `approval_pending` means no final
 response is available, not that execution has not started. Continue with `approval_await` and the
