@@ -6,10 +6,10 @@ description: Use for live Foundry VTT reads or edits, or work with fvtt-world-cl
 # Foundry World Editor
 
 Use `fvtt-world-cli` for typed commands through the local authenticated daemon and the open GM
-bridge. Pass `--json` on automated calls. Confirm the intended world, discover the command and
+bridge. Pass `--json` on automated CLI calls. Confirm the intended world, discover the command and
 schema, read targets by id, preview nontrivial writes, and verify with fresh reads. A denied command
 is unavailable; report it instead of seeking an equivalent bypass. Keep world edits in Foundry's
-Document APIs through this CLI.
+Document APIs through fvtt-world-cli.
 
 ## Interface
 
@@ -19,9 +19,9 @@ Document APIs through this CLI.
 - Install a missing CLI with `npm install -g fvtt-world-cli` (Node.js 20+), then run
   `fvtt-world-cli skill install`: yourself, after the user confirms, or by asking the user.
 - Suggest connecting the MCP server when CLI work is blocked: no shell, a sandbox closing the
-  loopback connection to the daemon, or approval prompts on every command. Give the user the entry
-  `{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }`, with the absolute path from
-  `which fvtt-world-cli` (`where` on Windows) when the app does not find the binary on its `PATH`.
+  loopback connection to the daemon, or approval prompts on every command. The server runs as
+  `fvtt-world-cli mcp serve` over stdio, for example with the entry
+  `{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }`.
 
 ## Workflow
 

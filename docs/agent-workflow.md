@@ -7,8 +7,8 @@ systems, modules, and hooks.
 Work through the fvtt-world-cli MCP tools when they are connected and available; otherwise use the
 CLI with the packaged skill. When the CLI is blocked, for example by a missing shell, a sandbox that
 closes the loopback connection to the daemon, or a prompt to approve every command, suggest
-connecting the MCP server with the entry `{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }`,
-using the absolute path of `fvtt-world-cli` when the app does not find it on its `PATH`.
+connecting the MCP server, which `fvtt-world-cli mcp serve` runs over stdio, for example with the
+entry `{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }`.
 
 ## discovery
 
