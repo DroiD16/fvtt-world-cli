@@ -299,6 +299,13 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
 
   bindProtocolCommand(cards.command("deal"), "cards.deal")
     .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
+    .addHelpText(
+      "after",
+      "\nRequires --idempotency-key: a retry deals ANOTHER batch." +
+        " NEVER use this to give dealt cards BACK: `deal` has no return-to-origin branch, so dealing a card into a stack that already holds its id" +
+        " DESTROYS it (Foundry rejects the destination's create while the source-side delete in the same batch lands) — use `cards pass --card-ids`" +
+        " or `cards draw` from the origin stack instead. An UNAVOIDABLE collision is refused with INVALID_PARAMS; an avoidable one is left to Foundry."
+    )
     .requiredOption("--cards-id <cardsId>", "SOURCE card stack id (the stack dealt FROM)")
     .requiredOption(
       "--idempotency-key <key>",

@@ -82,7 +82,7 @@ export function registerChat({ program, dependencies }: RegistrationContext) {
   bindProtocolCommand(chat.command("flush"), "chat.flush")
     .addHelpText(
       "after",
-      "\n--dry-run reports the message count without deleting anything." +
+      "\nThe deletion is irreversible. --dry-run reports the message count without deleting anything." +
         "\nResult key (--json): .result.deleted (the count), .result.count and .result.remaining."
     )
     .action(async function flushChat() {
