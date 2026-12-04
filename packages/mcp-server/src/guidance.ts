@@ -5,7 +5,7 @@ export const USER_GUIDANCE = {
   disconnected:
     "Open your Foundry tab and click Connect in the World CLI controls on the left or in Authorization. Then repeat your request after checking the world and targets.",
   noWorld:
-    "Make sure fvtt-world-cli is installed through Foundry's package installer and enabled in your world. Open the world as a GM and click Connect in the World CLI controls or Authorization.",
+    "A Foundry world that was connected before reconnects by itself within a few seconds. If it stays disconnected, make sure fvtt-world-cli is installed through Foundry's package installer and enabled in your world, open the world as a GM, and click Connect in the World CLI controls or Authorization.",
   pairing:
     "Foundry is waiting for pairing approval. The approval page may already be open in your browser; if it did not open or you closed it, ask me to open it again. Approve only the request whose Foundry address is the one you use for Foundry and whose code matches the one Foundry shows.",
   pairingFailed:
