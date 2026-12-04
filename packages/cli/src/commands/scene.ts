@@ -537,6 +537,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     });
 
   bindProtocolCommand(scene.command("activate"), "scene.activate")
+    .addHelpText("after", "\nA scene that is already active reports changed:false.")
     .addHelpText(
       "after",
       "\nResult key (--json): .result.sceneId, .result.active, .result.wasActive and .result.changed."
@@ -551,6 +552,10 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(scene.command("pull-users"), "scene.pull-users")
+    .addHelpText(
+      "after",
+      "\nA broadcast, not a mutation: only users online now are reached, and nothing can be confirmed afterwards."
+    )
     .addHelpText(
       "after",
       "\nResult key (--json): .result.sceneId, .result.userIds, .result.skippedUserIds and .result.dispatched."
@@ -609,6 +614,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
 
   addImageOutputOptions(
     bindProtocolCommand(scene.command("snapshot"), "scene.snapshot")
+      .addHelpText("after", "\nThe render changes nothing in the world.")
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .option("--level-id <levelId>", "Level to render (Foundry v14; default: the scene's initial level)"),
     String(SCENE_SNAPSHOT_DEFAULT_SIZE)
@@ -1968,6 +1974,10 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     });
   addExecutableBehaviorFieldOptions(
     bindProtocolCommand(executableBehavior.command("update"), "scene.region.behavior.executable.update")
+      .addHelpText(
+        "after",
+        "\nThis is the only route that edits an executeMacro behavior; the ordinary behavior update refuses it."
+      )
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--region-id <regionId>", "Region id")
       .requiredOption("--behavior-id <behaviorId>", "Behavior id"),
@@ -1984,7 +1994,10 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     });
   addExecutableBehaviorFieldOptions(
     addIdempotencyKeyOption(
-      bindProtocolCommand(executableBehavior.command("clone"), "scene.region.behavior.executable.clone")
+      bindProtocolCommand(
+        executableBehavior.command("clone"),
+        "scene.region.behavior.executable.clone"
+      ).addHelpText("after", "\nThe copy is a second armed trigger.")
     )
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--region-id <regionId>", "Region id")

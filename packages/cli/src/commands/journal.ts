@@ -397,6 +397,7 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
     });
 
   bindProtocolCommand(journal.command("show"), "journal.show")
+    .addHelpText("after", "\nA broadcast, not a mutation: nothing can be confirmed afterwards.")
     .addHelpText(
       "after",
       "\nResult key (--json): .result.journalId, .result.userIds, .result.activeUserIds, .result.inactiveUserIds and .result.dispatched."

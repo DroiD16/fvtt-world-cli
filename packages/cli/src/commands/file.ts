@@ -155,7 +155,12 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(bindProtocolCommand(file.command("move"), "file.move"))
+  addIdempotencyKeyOption(
+    bindProtocolCommand(file.command("move"), "file.move").addHelpText(
+      "after",
+      "\nCapability-gated: returns UNSUPPORTED_OPERATION on stock Foundry v13/v14."
+    )
+  )
     .requiredOption("--from <path>", "Data-relative source file path")
     .requiredOption("--to <path>", "Data-relative destination file path")
     .action(async function moveFileCommand(options: MoveFileOptions) {
@@ -167,7 +172,12 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  addIdempotencyKeyOption(bindProtocolCommand(file.command("rename"), "file.move"))
+  addIdempotencyKeyOption(
+    bindProtocolCommand(file.command("rename"), "file.move").addHelpText(
+      "after",
+      "\nRenames the file's leaf name; an alias of file move with the same capability gate (UNSUPPORTED_OPERATION on stock Foundry v13/v14)."
+    )
+  )
     .requiredOption("--from <path>", "Data-relative source file path")
     .requiredOption("--to-name <name>", "New leaf filename (no path separators)")
     .action(async function renameFileCommand(options: RenameFileOptions) {

@@ -336,12 +336,14 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
     }
   ) {
     const scopeSpec = BATCH_SCOPES[scope];
-    const scopeOption = (command: Command) => {
+    const scopeOption = (command: Command, note: string) => {
       for (const { flag, help } of scopeSpec) command.requiredOption(flag, help);
-      return command.addHelpText(
-        "after",
-        "\nResult key (--json): .result.complete and .result.outcomes[] ({index, id, status} per element), plus .result.failure on a partial commit."
-      );
+      return command
+        .addHelpText("after", note)
+        .addHelpText(
+          "after",
+          "\nResult key (--json): .result.complete and .result.outcomes[] ({index, id, status} per element), plus .result.failure on a partial commit."
+        );
     };
 
     const scopeParams = (options: Record<string, unknown>) =>
@@ -352,9 +354,10 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
 
     function registerBatchCreateMany() {
       const command = scopeOption(
-        addIdempotencyKeyOption(bindProtocolCommand(group.command("create-many"), `${prefix}.create-many`))
+        addIdempotencyKeyOption(bindProtocolCommand(group.command("create-many"), `${prefix}.create-many`)),
+        createExtras ? createExtras.helpText : "\nNothing is written if any element is invalid."
       );
-      (createExtras ? createExtras.addOptions(command).addHelpText("after", createExtras.helpText) : command)
+      (createExtras ? createExtras.addOptions(command) : command)
         .requiredOption(
           "--data-json <json>",
           dataHelp ?? `${noun[0].toUpperCase()}${noun.slice(1)} data as a JSON ARRAY of objects`,
@@ -376,7 +379,8 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
 
     function registerBatchUpdateMany() {
       scopeOption(
-        addIdempotencyKeyOption(bindProtocolCommand(group.command("update-many"), `${prefix}.update-many`))
+        addIdempotencyKeyOption(bindProtocolCommand(group.command("update-many"), `${prefix}.update-many`)),
+        "\nA no-op element reports `unchanged`."
       )
         .requiredOption(
           "--patches-json <json>",
@@ -395,7 +399,8 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
 
     function registerBatchDeleteMany() {
       const deleteCommand = scopeOption(
-        addIdempotencyKeyOption(bindProtocolCommand(group.command("delete-many"), `${prefix}.delete-many`))
+        addIdempotencyKeyOption(bindProtocolCommand(group.command("delete-many"), `${prefix}.delete-many`)),
+        "\nAn already-gone id reports `alreadyDeleted`."
       ).requiredOption("--ids <list>", `Comma-separated ${noun} ids`, parseIdList);
 
       if (withForce) {

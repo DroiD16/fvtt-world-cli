@@ -217,7 +217,12 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(bindProtocolCommand(combat.command("activate"), "combat.activate"))
+  addIdempotencyKeyOption(
+    bindProtocolCommand(combat.command("activate"), "combat.activate").addHelpText(
+      "after",
+      "\nActivation is world-wide, with no scene filter. A --dry-run predicts which encounters it deactivates (`deactivatedCombatIds`) rather than reporting none."
+    )
+  )
     .requiredOption("--combat-id <combatId>", "Combat id")
     .action(async function activateCombatCommand(options: CombatScopeOptions) {
       await executeRemoteCommand({

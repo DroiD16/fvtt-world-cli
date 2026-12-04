@@ -210,7 +210,12 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   addCardsFieldOptions(
-    addIdempotencyKeyOption(bindProtocolCommand(cards.command("clone"), "cards.clone"))
+    addIdempotencyKeyOption(
+      bindProtocolCommand(cards.command("clone"), "cards.clone").addHelpText(
+        "after",
+        "\nA cloned hand's cards can never be returned to their origin deck; .result.cardsCopy lists the copies."
+      )
+    )
       .requiredOption("--cards-id <cardsId>", "Source card stack id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
@@ -224,7 +229,12 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(bindProtocolCommand(cards.command("delete"), "cards.delete"))
+  addIdempotencyKeyOption(
+    bindProtocolCommand(cards.command("delete"), "cards.delete").addHelpText(
+      "after",
+      "\nThe recall also changes OTHER stacks and posts one chat notification that cannot be suppressed. Run with --dry-run to see the full affected set."
+    )
+  )
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .addHelpText(
       "after",
@@ -280,7 +290,12 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  addIdempotencyKeyOption(bindProtocolCommand(cards.command("reset"), "cards.reset"))
+  addIdempotencyKeyOption(
+    bindProtocolCommand(cards.command("reset"), "cards.reset").addHelpText(
+      "after",
+      "\nRun with --dry-run to see every affected stack first."
+    )
+  )
     .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .option("--no-chat", "Suppress Foundry's chat notification")
@@ -298,7 +313,6 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
     });
 
   bindProtocolCommand(cards.command("deal"), "cards.deal")
-    .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
     .addHelpText(
       "after",
       "\nRequires --idempotency-key: a retry deals ANOTHER batch." +
@@ -306,6 +320,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
         " DESTROYS it (Foundry rejects the destination's create while the source-side delete in the same batch lands) — use `cards pass --card-ids`" +
         " or `cards draw` from the origin stack instead. An UNAVOIDABLE collision is refused with INVALID_PARAMS; an avoidable one is left to Foundry."
     )
+    .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
     .requiredOption("--cards-id <cardsId>", "SOURCE card stack id (the stack dealt FROM)")
     .requiredOption(
       "--idempotency-key <key>",
@@ -339,6 +354,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
     });
 
   bindProtocolCommand(cards.command("draw"), "cards.draw")
+    .addHelpText("after", "\nNote the inversion: here --cards-id is the DESTINATION and --from the source.")
     .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
     .requiredOption("--cards-id <cardsId>", "DESTINATION card stack id (the stack drawn INTO)")
     .requiredOption(
@@ -491,7 +507,12 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   addCardFieldOptions(
-    addIdempotencyKeyOption(bindProtocolCommand(card.command("clone"), "cards.card.clone"))
+    addIdempotencyKeyOption(
+      bindProtocolCommand(card.command("clone"), "cards.card.clone").addHelpText(
+        "after",
+        "\nThe copy gets a NEW id, so a copy of a card dealt in from a deck can never be returned to that deck."
+      )
+    )
       .requiredOption("--cards-id <cardsId>", "Card stack id")
       .requiredOption("--card-id <cardId>", "Source card id")
       .option("--name <name>", "Name override for the copy"),
