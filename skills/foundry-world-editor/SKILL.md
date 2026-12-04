@@ -81,7 +81,7 @@ other words or `--family` before treating the command as absent. Read `schema <c
 Preview with global `--dry-run`. Pass `--idempotency-key <key>` where the schema accepts it. Warn
 the user before a command marked `approval: true` in `commands --json`; a waiting command prints to
 stderr. Responses are `{ok, result}` or `{ok: false, error: {code, details}}`; branch on
-`error.code`. Documents sit under a command-specific key in `result`.
+`error.code`, not the message. Documents sit under a command-specific key in `result`.
 
 ```bash
 fvtt-world-cli actor list --name "Goblin" --limit 10 --json
@@ -92,5 +92,5 @@ fvtt-world-cli actor get --actor-id <id> --json
 ```
 
 Run `scene snapshot` and `canvas capture` as single calls with `--out <file>.png`, then open the
-image. `fvtt-world-cli docs <name>` prints packaged references; the registry and schemas outrank
+image. `fvtt-world-cli docs` lists packaged references and `docs <name>` prints one; the registry and schemas outrank
 prose.

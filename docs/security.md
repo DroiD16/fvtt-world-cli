@@ -302,7 +302,7 @@ Fixes land in the latest release; earlier releases are not patched separately.
 The MCP server uses local stdio and the authenticated daemon client. Public command dispatch
 excludes internal approval and policy operations. Pairing approval remains a human decision. The agent can ask the daemon to open the
 pairing page with `pairing_open`, but no tool accepts a pairing code or approves a request, and
-neither the page address nor its token reaches the agent.
+no tool returns the page address or its token.
 
 Local file tools require an explicit nonempty list of allowed directories. Launch flags override
 the optional `fileSourceDirectories` config array. Listing is shallow and bounded. Transfers check

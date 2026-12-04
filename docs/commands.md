@@ -291,7 +291,8 @@ walks through it, and [Known risks](security.md#known-risks) explains why the Fo
 the code alone, identifies the GM's Foundry.
 
 When Foundry sends a pairing request, the daemon opens the page in the default browser, at most
-once a minute. `bridge serve --no-auto-open-pairing` or `"pairingAutoOpen": false` turns this off;
+once a minute; a request that a waiting bare `auth` answers opens no page.
+`bridge serve --no-auto-open-pairing` or `"pairingAutoOpen": false` turns this off;
 `auth open` opens it at any time.
 
 The page address contains a secret token from the local config file. Neither command output nor

@@ -148,7 +148,8 @@ Pairing approval belongs to the human, on the local pairing approval page. If no
 was closed, reopen it with MCP `pairing_open` or CLI `auth open`; neither returns the address. Never
 operate the page. MCP has no pairing approval tool, and `bridge_status` lists pending requests
 without their codes. When the page is unavailable, the CLI is the fallback: present the pending
-request and approve it only when the human explicitly asks.
+request and approve it only when the human explicitly asks and has confirmed its Origin as their
+Foundry address.
 
 A bounded wait can end before the operation finishes. MCP `approval_pending` means no final
 response is available, not that execution has not started. Continue with `approval_await` and the
