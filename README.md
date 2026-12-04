@@ -57,14 +57,10 @@ The simplest setup is to point your AI agent at this repository and ask it to se
 for Foundry VTT. Depending on the app, the agent runs these commands itself, runs them after you
 confirm, or asks you to run them.
 
-The agent then reaches Foundry through one of two interfaces, both backed by the same daemon,
-command permissions, and checks:
-
-- When the fvtt-world-cli MCP tools are connected in the agent's app, the agent uses them.
-- Otherwise the agent runs the CLI, guided by the skill.
-- When the CLI is blocked, for example because the app has no shell, its sandbox blocks the
-  loopback connection to the daemon, or it asks to approve every command, the agent can suggest
-  connecting the MCP server and explain how.
+An installed skill stays current on its own: after a package update, the bridge daemon refreshes
+it at startup. A copy you have edited locally is never replaced automatically.
+[Getting started](docs/getting-started.md) explains when the agent works through MCP tools and when
+through the CLI.
 
 ### MCP
 
@@ -74,17 +70,8 @@ Any app that starts a local stdio MCP server connects with one entry:
 { "command": "fvtt-world-cli", "args": ["mcp", "serve"] }
 ```
 
-The entry starts the installed binary, so the CLI, the skill, the MCP server, and the daemon have
-one version and update together. The MCP server reaches local files only beneath folders named by
-repeated `--allow-dir <folder>` arguments or by the `fileSourceDirectories` configuration key.
-
-The MCP server starts a local helper, the daemon, when the app starts the server. A Foundry world
-that opens while the daemon runs connects on its own. When the world was already open, the agent
-reports that the bridge is not connected and asks for *Connect* in the *World CLI* group of
-Foundry's scene controls. The first connection from a browser also needs pairing approval:
-choosing *Pair* in the module's Authorization window opens an approval page from the local helper
-in the default browser, and the request is approved there once its code matches the one Foundry
-shows. [Getting started](docs/getting-started.md) walks through both interfaces.
+[Getting started](docs/getting-started.md#connect-an-mcp-app) covers local file access, the first
+connection, and pairing.
 
 ### CLI
 
@@ -116,16 +103,6 @@ installing the package and the skill:
 Pairing happens once per browser; afterwards the bridge reconnects on its own whenever the daemon
 and a paired GM client are both up. The canonical executable is `fvtt-world-cli`; `worldctl` is an
 equivalent short alias.
-
-## Handing it to your agent
-
-The package ships `foundry-world-editor`, an installable [Agent Skill](docs/skill.md) that teaches
-an agent to drive the CLI safely. It follows the open Agent Skills standard, so the same skill
-works in Claude Code, Codex, and other agents that read `SKILL.md` files.
-
-An installed skill stays current on its own: after a package update, the bridge daemon refreshes
-it at startup. A copy you have edited locally is never replaced automatically, so your own
-instructions survive updates.
 
 ## Built to be trusted with a live world
 

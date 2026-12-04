@@ -255,8 +255,9 @@ or after clicking *Pair* in Foundry. `y` or `yes` approves; any other answer den
 Ctrl+C or ended input during the prompt leaves it pending.
 
 The wait has no overall deadline; `--timeout-ms` does not set one. If the daemon becomes unavailable,
-restart `auth` after restoring it. Bare `auth` requires an interactive terminal. Scripts should
-inspect `auth pending`, then use `auth approve <code> --yes` for the selected request.
+the wait ends, and `auth` can be started again once the daemon is back. Bare `auth` requires an
+interactive terminal; a script reads `auth pending` and then runs `auth approve <code> --yes` for
+the selected request.
 
 ### Manage pairings and connections
 
@@ -275,38 +276,23 @@ inspect `auth pending`, then use `auth approve <code> --yes` for the selected re
 
 Interactive `auth approve` always acts on the request it displayed. If that request expires,
 it fails without choosing another. A negative answer leaves the request pending, unlike bare
-`auth`, which denies it. Scripts must pass `--yes`.
+`auth`, which denies it. Without an interactive terminal, `auth approve` requires `--yes`.
 
 Browser labels need not be unique; use client ids to distinguish them. To rename a browser,
 unpair and pair again. *Disconnect* preserves its pairing. *Unpair* revokes it, while *Forget local*
 only deletes the browser's credential. After `bridge release`, the released browser stays stopped
 until its operator chooses *Connect*.
 
-`auth approve`, `auth prune`, `auth revoke`, and `auth rotate-client` save the config file before
-they take effect. If the daemon cannot save it, for example because another process has held
-`config.json.lock` for five seconds, the command fails with `INTERNAL_ERROR` and changes nothing.
-After a failed rotation the old credential still works, so the command can be run again.
-
 ### Pairing approval page
 
-The daemon also serves a pairing approval page on its own loopback address. The page lists each
-pending request with its code, world, GM, browser label, client id, Foundry address, and expiry,
-and has *Approve* and *Deny* buttons. A request from a browser that is already paired says that
-approving it replaces that pairing. A request from a Foundry address that no stored pairing uses
-carries a warning. Any web page can send a pairing request and see its code, so on a first pairing
-the address, not the code alone, tells the GM's Foundry apart from another page. An expired
-request, or one that the same browser replaced with a newer request, fails on the page with its
-error code instead of reporting success.
+The daemon also serves a pairing approval page on its own loopback address, with *Approve* and
+*Deny* for each pending request. [Pair the Foundry GM client](getting-started.md#pair-the-foundry-gm-client)
+walks through it, and [Known risks](security.md#known-risks) explains why the Foundry address, not
+the code alone, identifies the GM's Foundry.
 
-When Foundry sends a pairing request, the daemon opens the page in the default browser through
-`xdg-open`, `open`, or `cmd /c start`. It does this at most once per minute, so a burst of requests
-opens one tab. `bridge serve --no-auto-open-pairing` or `"pairingAutoOpen": false` in the config file
-turns this off. A request that arrives while bare `auth` is waiting does not open the page, because
-the terminal is already answering it. `auth open` opens the page on request at any time, including while no request is
-pending; it ignores the once-per-minute limit, and concurrent calls share one opener attempt.
-Success means the system opener accepted the address. It does not prove that a tab is visible.
-When the opener is missing or fails, or the daemon cannot save the page token to the config file,
-the command reports `PAIRING_OPEN_FAILED` with a `reason`.
+When Foundry sends a pairing request, the daemon opens the page in the default browser, at most
+once a minute. `bridge serve --no-auto-open-pairing` or `"pairingAutoOpen": false` turns this off;
+`auth open` opens it at any time.
 
 The page address contains a secret token from the local config file. Neither command output nor
 logs include it. `auth rotate-client` discards the token, which cuts off any page that is still
@@ -331,41 +317,20 @@ exits on its own and refuses stop requests from other processes, so a daemon sta
 belongs to the terminal that started it.
 
 `bridge serve --managed` is the form that other programs start on the user's behalf. A managed
-daemon accepts authenticated stop requests over its control routes and exits by itself once nobody
-uses it. Four things count as use: an authenticated local client socket, a request waiting for
-Foundry, a GM decision that a client is waiting on, and a result kept for idempotent retries. A
-connected GM browser alone does not. When the last of these is gone, the daemon waits one idle
-grace, ten minutes by default, checks again, and exits. `--idle-minutes <n>` sets the grace for one
-run; the `daemonIdleGraceMs` config key sets it for every managed run. Retry results live for their
-own retention, so the exit can come up to retention plus grace after the last operation. An idle
-exit closes the bridge; the next daemon start needs *Connect* in the GM client, as after any other
-daemon restart.
+daemon accepts authenticated stop requests over its control routes and exits by itself once
+nothing [holds it](architecture.md#daemon-lifecycle) for one idle grace, ten minutes by default. A
+connected GM browser alone does not hold it. `--idle-minutes <n>` sets the grace for one run; the
+`daemonIdleGraceMs` config key sets it for every managed run. An idle exit closes the bridge; the
+next daemon start needs *Connect* in the GM client, as after any other daemon restart.
 
 | Command | Effect |
 |---|---|
 | `bridge status [--json]` | Report the running daemon: version, instance id, pid, uptime, clients, bridge session, pending work, and the idle exit time |
 | `bridge stop [--json]` | Ask a managed daemon to stop and wait until its address is free |
 
-`bridge serve` also accepts `--no-auto-open-pairing`, which keeps the daemon from opening the
-[pairing approval page](#pairing-approval-page) when Foundry asks to pair.
-
-Both commands use the daemon's HTTP control routes, which keep the same contract across releases.
-`bridge status` therefore also reports a daemon from another release and marks it incompatible,
-where world commands would only get `UNSUPPORTED_PROTOCOL_VERSION`. Against a daemon started
-without `--managed`, `bridge stop` fails with `DAEMON_NOT_MANAGED` and leaves it running. An
-explicit stop cancels GM decisions that are still open, gives in-flight requests a few seconds to
-finish, and then reports any it could not settle as indeterminate. A daemon that accepted the stop
-but kept its address past the wait yields `DAEMON_STOP_TIMEOUT`, as does an address where something
-else keeps answering; the error names the last answer it saw. When a different daemon instance takes
-the address before it is free, the command reports `DAEMON_INSTANCE_CHANGED` rather than a
-completed stop, and it never asks that newcomer to stop. The CLI never kills a process by pid, so
-a hung daemon is ended with the operating system's tools.
-
-Every stop, including Ctrl+C, tells connected local clients why the daemon left: `explicit` for a
-requested stop or an operator signal, `idle` for an idle exit, and `replacement` when a newer
-release replaced an idle managed daemon of an older one. A daemon that cannot write its shutdown
-record refuses a requested stop; on Ctrl+C it keeps running and prints the cause, and a second
-Ctrl+C forces an exit that leaves no record and sends no stop notice.
+Both commands use the daemon's HTTP control routes, which keep one contract across releases, so
+`bridge status` also reports a daemon from another release. `bridge stop` stops only a managed
+daemon; [Protocol](protocol.md#process-control-routes) lists its outcomes.
 
 ## Local configuration
 
@@ -386,29 +351,21 @@ If set, `XDG_CONFIG_HOME` places configuration under `$XDG_CONFIG_HOME/fvtt-worl
 - macOS: `~/Library/Application Support/fvtt-world-cli`.
 - Windows: `%APPDATA%\fvtt-world-cli`.
 
-The same directory holds the daemon's lifecycle files: `daemon.lock` while a start is in progress
-(with a short-lived `daemon.lock.reclaim` directory while a stale lock is being reclaimed),
-`daemon-shutdown.json` with the instance id and reason of the last stop, and `logs/daemon.log` for
-a daemon started by another program. `config.json.lock` exists only while a process saves the
-config (with a short-lived `config.json.lock.reclaim` directory while an abandoned lock is being
-reclaimed). None of them contains a credential.
+The same directory holds the daemon's start lock, last shutdown record, and `logs/daemon.log`;
+none contains a credential.
 
 ## MCP access
 
 `fvtt-world-cli mcp serve` serves MCP over stdio and starts or reuses the local managed daemon.
-The MCP process holds its daemon connection until the host disconnects. Logs use stderr; stdout
-contains only MCP messages. A stdio client starts it with an entry such as
-`{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }`. Restart the connection after
-upgrading so the process loads the new package. The Foundry module and daemon must match the
-client release. [Getting started](getting-started.md#how-the-agent-reaches-foundry) describes when
-an agent works through MCP and when through the CLI.
+The MCP process holds its daemon connection until the host disconnects. Restarting the connection
+after an upgrade loads the new package. The Foundry module and daemon must match the client
+release. [Connect an MCP app](getting-started.md#connect-an-mcp-app) shows the client entry.
 
 `--allow-dir <path>` is repeatable and grants local file access beneath each selected directory.
-Explicit flags replace the optional `fileSourceDirectories` array in the version 3 local config.
-No directories means no local listing, upload, or download tools. Paths containing spaces or
-Unicode stay single arguments. `--inline-result-bytes <bytes>` sets the inline response budget,
-32 KiB (32,768 bytes) by default; `--idle-minutes <minutes>` sets the managed daemon's idle grace
-when starting it.
+Explicit flags replace the optional `fileSourceDirectories` array in the local config. No
+directories means no local listing, upload, or download tools. `--inline-result-bytes <bytes>` sets
+the inline response budget, 32 KiB (32,768 bytes) by default; `--idle-minutes <minutes>` sets the
+managed daemon's idle grace when starting it.
 
 The tools are:
 
@@ -429,38 +386,10 @@ The tools are:
 | `file_upload` | Upload a permitted local source into Foundry's managed world tree |
 | `file_download` | Read a permitted managed asset and save to a permitted local destination |
 
-The three local file tools appear only when directories are configured. Listing defaults to 100
-entries, allows at most 200, and also obeys the inline byte limit. Continue with `nextCursor`;
-restart listing if the cursor is no longer valid. Use the returned exact path for transfer.
-
-Command parameters pass through the ordinary protocol validation and world policy. Consult
-`command_describe` before sending `dryRun` or `idempotencyKey`; not all effects support them.
-A host's remembered permission for an MCP tool does not override the world's command policy.
-The catalog can show denied commands so an agent can explain why they cannot run.
-
-A response with `status: approval_pending` has no final outcome yet. Continue with the returned
-approval or operation id. The operation may already be executing; do not resend it because the
-inline wait ended. A download finishes only after the local save. After an MCP restart, a lost
-continuation returns `MCP_OPERATION_CONTEXT_LOST`; inspect the destination before starting over.
-`FOG_RESET_UNCONFIRMED` retains an `indeterminate` outcome; read the scene's fog state before retrying.
-
-Large responses provide a summary and `resultId`. Fetch only the fields or fragments needed.
-Cache eviction, expiry or delivery failure does not undo a successful world write or local download
-and must not trigger its replay. When delivery is unavailable, use the retained operation status,
-outcome and request identity. A small byte budget may omit file paths from the operation summary;
-`delivery.omittedOperationFields` names those omissions.
-Before dispatch, the server checks that the budget can retain a pending approval's identity,
-including any idempotency key. `MCP_RESULT_BUDGET_TOO_SMALL` means nothing was sent; increase
-`--inline-result-bytes` and reconnect. The 1,024-byte minimum cannot fit every command's identity.
-The shared [agent workflow](agent-workflow.md) describes targeting, previews, retries, and verification.
-
-When readiness fails, follow `bridge_status.userGuidance`. Confirm that the module is enabled in
-the intended world and ask the GM to connect the bridge. An explicitly stopped daemon requires
-restarting the MCP connection. A call that ends its wait while the daemon is still starting returns
-`details.starting: true`; nothing was sent, and the request can be repeated. `bridge_status` shows
-this as `daemon.starting`, `command_list` and `command_describe` show the policy reason `starting`,
-and `approval_await` keeps returning `approval_pending`. Pairing approval belongs to the human;
-agents can request opening the page but cannot approve it. The daemon opens
-the [pairing approval page](#pairing-approval-page) when Foundry sends a request; `pairing_open`
-opens it again when the tab did not appear or was closed. `bridge_status` reports waiting requests
-without their codes, together with the outcome of the last attempt to open the page.
+The three local file tools appear only when directories are configured. Tool calls go through
+the same validation and world command policy as the CLI; a host's remembered tool permission does
+not override that policy. Results that exceed the inline budget return a summary and `resultId`
+for `result_fetch`. [Protocol](protocol.md#mcp-adapter) defines the response envelope, pending
+operations, and error codes; [Agent workflow](agent-workflow.md) describes how agents use them.
+Pairing approval stays with the human: `pairing_open` reopens the
+[pairing approval page](#pairing-approval-page) and no tool approves a request.

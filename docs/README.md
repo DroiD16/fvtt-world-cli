@@ -12,5 +12,5 @@ short alias. These guides also ship with the CLI, available through `fvtt-world-
 | [Protocol](protocol.md) | Implementers and automation consumers | Integration contract for transport, sessions, delivery, approval, and errors |
 | [Architecture](architecture.md) | Contributors | Component responsibilities and request flow |
 | [Security](security.md) | Operators and contributors | Trust boundaries, permissions, managed files, and known risks |
-| [Compatibility](compatibility.md) | Operators and contributors | Differences between supported Foundry major versions and what has been checked on each operating system |
+| [Compatibility](compatibility.md) | Operators and contributors | Differences between supported Foundry major versions and the operating systems that have been verified |
 | [Changelog](../CHANGELOG.md) | Users and contributors | Versioned history of user-visible changes |
