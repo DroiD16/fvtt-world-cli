@@ -172,8 +172,10 @@ in repository-scoped memory or version control.
 - `docs/protocol.md`: wire protocol and result shapes
 - `docs/security.md`: trust boundaries, permissions, and security rationale
 - `docs/architecture.md`: architectural rationale and supported-version design
-- `skills/foundry-world-editor/SKILL.md`: operating workflow for AI-agent consumers, distributed as
-  an installable Agent Skill
+- `docs/agent-workflow.md`: shared CLI and MCP agent workflow; MCP `workflow_guide` serves its `##`
+  sections
+- `skills/foundry-world-editor/SKILL.md`: CLI operating instructions and interface choice for
+  AI-agent consumers, distributed as an installable Agent Skill
 - `docs/skill.md`: user-facing skill lifecycle reference (installing, updating, removing)
 - `docs/compatibility.md`: operator-visible differences between supported Foundry versions
 
@@ -188,7 +190,8 @@ Behavioral changes require documentation review and any necessary updates in the
 - Command names, parameters, results, or examples: update `docs/commands.md` and
   `docs/protocol.md`.
 - Consumer workflow guidance (discovery, preview, retry, verification): update
-  `skills/foundry-world-editor/SKILL.md`.
+  `docs/agent-workflow.md`. CLI-specific usage and the interface choice: update
+  `skills/foundry-world-editor/SKILL.md`. MCP tool text: update `packages/mcp-server/src/`.
 - Skill installation, update, or removal behavior: update `docs/skill.md`.
 - Version-dependent capabilities or capability gates: update `docs/compatibility.md`, keeping it
   limited to differences users or contributors must act on.
