@@ -6639,8 +6639,7 @@ var protocolErrorSchema2 = {
     code: { type: "string", minLength: 1 },
     message: { type: "string", minLength: 1 },
     details: { type: "object", required: [], properties: {}, additionalProperties: true }
-  },
-  additionalProperties: false
+  }
 };
 var DAEMON_SHUTDOWN_REQUEST_SCHEMA = deepFreeze({
   type: "object",
@@ -6657,8 +6656,7 @@ var DAEMON_SHUTDOWN_ACCEPTED_SCHEMA = deepFreeze({
   properties: {
     status: { type: "string", const: "stopping" },
     instanceId: instanceIdSchema
-  },
-  additionalProperties: false
+  }
 });
 var DAEMON_INFO_SCHEMA = deepFreeze({
   type: "object",
@@ -6693,8 +6691,7 @@ var DAEMON_INFO_SCHEMA = deepFreeze({
     clients: {
       type: "object",
       required: ["authorized"],
-      properties: { authorized: countSchema },
-      additionalProperties: false
+      properties: { authorized: countSchema }
     },
     bridge: {
       type: "object",
@@ -6711,44 +6708,36 @@ var DAEMON_INFO_SCHEMA = deepFreeze({
             expectedVersion: refusedVersionSchema,
             actualVersion: refusedVersionSchema,
             staleComponent: { type: "string", enum: Object.values(PROTOCOL_COMPONENTS) }
-          },
-          additionalProperties: false
+          }
         }
-      },
-      additionalProperties: false
+      }
     },
     requests: {
       type: "object",
       required: ["pending"],
-      properties: { pending: countSchema },
-      additionalProperties: false
+      properties: { pending: countSchema }
     },
     approvals: {
       type: "object",
       required: ["pending"],
-      properties: { pending: countSchema },
-      additionalProperties: false
+      properties: { pending: countSchema }
     },
     protectedResults: {
       type: "object",
       required: ["count", "latestExpiresAt"],
-      properties: { count: countSchema, latestExpiresAt: nullableStringSchema2 },
-      additionalProperties: false
+      properties: { count: countSchema, latestExpiresAt: nullableStringSchema2 }
     },
     idle: {
       type: "object",
       required: ["graceMs", "exitAt"],
-      properties: { graceMs: { type: ["integer", "null"], minimum: 0 }, exitAt: nullableStringSchema2 },
-      additionalProperties: false
+      properties: { graceMs: { type: ["integer", "null"], minimum: 0 }, exitAt: nullableStringSchema2 }
     }
-  },
-  additionalProperties: false
+  }
 });
 var DAEMON_HTTP_ERROR_SCHEMA = deepFreeze({
   type: "object",
   required: ["error"],
-  properties: { error: protocolErrorSchema2 },
-  additionalProperties: false
+  properties: { error: protocolErrorSchema2 }
 });
 var DAEMON_STOP_NOTICE_SCHEMA = deepFreeze({
   type: "object",
