@@ -2,7 +2,12 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { COMMAND_NAMES, MESSAGE_TYPES, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
+import {
+  COMMAND_NAMES,
+  DAEMON_STOP_CLOSE_CODE,
+  MESSAGE_TYPES,
+  PROTOCOL_VERSION
+} from "@fvtt-world-cli/protocol";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import pino from "pino";
@@ -248,6 +253,51 @@ describe("MCP through the authenticated daemon", () => {
       stopped: true,
       reason: "explicit"
     });
+    await vi.waitFor(() =>
+      expect(connection.error).toMatchObject({
+        code: "DAEMON_UNAVAILABLE",
+        details: { daemonStop: { instanceId: daemon.instanceId, reason: "explicit" } }
+      })
+    );
+    connection.start();
+    await expect(connection.client()).rejects.toMatchObject({ code: "DAEMON_UNAVAILABLE" });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("honors a later release's stop frame that carries unknown fields", async () => {
+    const { daemon, connection, spawn } = await fixture({ managed: true });
+    await connection.client();
+    daemon
+      .authorizedClientSockets()[0]
+      .close(
+        DAEMON_STOP_CLOSE_CODE,
+        JSON.stringify({ instanceId: daemon.instanceId, reason: "explicit", drainMs: 5 })
+      );
+    await vi.waitFor(() =>
+      expect(connection.error).toMatchObject({
+        code: "DAEMON_UNAVAILABLE",
+        details: { daemonStop: { instanceId: daemon.instanceId, reason: "explicit" } }
+      })
+    );
+    connection.start();
+    await expect(connection.client()).rejects.toMatchObject({ code: "DAEMON_UNAVAILABLE" });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("honors a later release's shutdown record that carries unknown fields when the stop frame is lost", async () => {
+    const { daemon, connection, spawn, scratch } = await fixture({ managed: true });
+    await connection.client();
+    await writeFile(
+      join(scratch, "daemon-shutdown.json"),
+      JSON.stringify({
+        instanceId: daemon.instanceId,
+        reason: "explicit",
+        pid: process.pid,
+        at: new Date().toISOString(),
+        requestedBy: "bridge_stop"
+      })
+    );
+    daemon.authorizedClientSockets()[0].terminate();
     await vi.waitFor(() =>
       expect(connection.error).toMatchObject({
         code: "DAEMON_UNAVAILABLE",

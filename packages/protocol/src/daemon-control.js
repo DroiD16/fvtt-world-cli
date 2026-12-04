@@ -15,6 +15,7 @@ const nullableStringSchema = { type: ["string", "null"] };
 
 const countSchema = { type: "integer", minimum: 0 };
 
+// Schemas a client reads stay open: it must accept fields that a daemon of a later release adds.
 const protocolErrorSchema = {
   type: "object",
   required: ["code", "message"],
@@ -22,8 +23,7 @@ const protocolErrorSchema = {
     code: { type: "string", minLength: 1 },
     message: { type: "string", minLength: 1 },
     details: { type: "object", required: [], properties: {}, additionalProperties: true }
-  },
-  additionalProperties: false
+  }
 };
 
 export const DAEMON_SHUTDOWN_REQUEST_SCHEMA = deepFreeze({
@@ -42,8 +42,7 @@ export const DAEMON_SHUTDOWN_ACCEPTED_SCHEMA = deepFreeze({
   properties: {
     status: { type: "string", const: "stopping" },
     instanceId: instanceIdSchema
-  },
-  additionalProperties: false
+  }
 });
 
 export const DAEMON_INFO_SCHEMA = deepFreeze({
@@ -79,8 +78,7 @@ export const DAEMON_INFO_SCHEMA = deepFreeze({
     clients: {
       type: "object",
       required: ["authorized"],
-      properties: { authorized: countSchema },
-      additionalProperties: false
+      properties: { authorized: countSchema }
     },
     bridge: {
       type: "object",
@@ -88,43 +86,46 @@ export const DAEMON_INFO_SCHEMA = deepFreeze({
       properties: {
         connected: { type: "boolean" },
         worldId: nullableStringSchema,
-        worldTitle: nullableStringSchema
-      },
-      additionalProperties: false
+        worldTitle: nullableStringSchema,
+        versionRefusal: {
+          type: "object",
+          required: ["at", "expectedVersion", "actualVersion", "staleComponent"],
+          properties: {
+            at: { type: "string" },
+            expectedVersion: { type: "string" },
+            actualVersion: { type: "string" },
+            staleComponent: { type: "string" }
+          }
+        }
+      }
     },
     requests: {
       type: "object",
       required: ["pending"],
-      properties: { pending: countSchema },
-      additionalProperties: false
+      properties: { pending: countSchema }
     },
     approvals: {
       type: "object",
       required: ["pending"],
-      properties: { pending: countSchema },
-      additionalProperties: false
+      properties: { pending: countSchema }
     },
     protectedResults: {
       type: "object",
       required: ["count", "latestExpiresAt"],
-      properties: { count: countSchema, latestExpiresAt: nullableStringSchema },
-      additionalProperties: false
+      properties: { count: countSchema, latestExpiresAt: nullableStringSchema }
     },
     idle: {
       type: "object",
       required: ["graceMs", "exitAt"],
-      properties: { graceMs: { type: ["integer", "null"], minimum: 0 }, exitAt: nullableStringSchema },
-      additionalProperties: false
+      properties: { graceMs: { type: ["integer", "null"], minimum: 0 }, exitAt: nullableStringSchema }
     }
-  },
-  additionalProperties: false
+  }
 });
 
 export const DAEMON_HTTP_ERROR_SCHEMA = deepFreeze({
   type: "object",
   required: ["error"],
-  properties: { error: protocolErrorSchema },
-  additionalProperties: false
+  properties: { error: protocolErrorSchema }
 });
 
 export const DAEMON_STOP_NOTICE_SCHEMA = deepFreeze({
@@ -133,8 +134,7 @@ export const DAEMON_STOP_NOTICE_SCHEMA = deepFreeze({
   properties: {
     instanceId: instanceIdSchema,
     reason: { type: "string", enum: [...DAEMON_STOP_REASONS] }
-  },
-  additionalProperties: false
+  }
 });
 
 const utf8 = new TextEncoder();

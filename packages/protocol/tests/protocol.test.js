@@ -18,6 +18,7 @@ import {
   APPROVAL_PENDING_MAX,
   COMMAND_FAMILIES,
   DAEMON_HTTP_BODY_MAX_BYTES,
+  DAEMON_HTTP_ERROR_SCHEMA,
   DAEMON_HTTP_ROUTES,
   DAEMON_INFO_SCHEMA,
   DAEMON_SHUTDOWN_ACCEPTED_SCHEMA,
@@ -8710,14 +8711,29 @@ describe("daemon control contract", () => {
     expect(Object.keys(TRANSPORT_MESSAGE_SCHEMAS)).not.toContain("daemon.info");
   });
 
-  it("closes every control schema and carries no protocol version field", () => {
+  it("closes the request the daemon parses, opens every schema a client reads, and pins no protocol version", () => {
+    const closedObjects = (schema) =>
+      schema && typeof schema === "object"
+        ? [
+            ...(schema.type === "object" && schema.additionalProperties === false ? [schema] : []),
+            ...Object.values(schema).flatMap(closedObjects)
+          ]
+        : [];
+    expect(DAEMON_SHUTDOWN_REQUEST_SCHEMA.additionalProperties).toBe(false);
+    for (const [name, schema] of Object.entries({
+      DAEMON_SHUTDOWN_ACCEPTED_SCHEMA,
+      DAEMON_INFO_SCHEMA,
+      DAEMON_HTTP_ERROR_SCHEMA,
+      DAEMON_STOP_NOTICE_SCHEMA
+    })) {
+      expect(closedObjects(schema), name).toEqual([]);
+    }
     for (const [name, schema] of Object.entries({
       DAEMON_SHUTDOWN_REQUEST_SCHEMA,
       DAEMON_SHUTDOWN_ACCEPTED_SCHEMA,
       DAEMON_INFO_SCHEMA,
       DAEMON_STOP_NOTICE_SCHEMA
     })) {
-      expect(schema.additionalProperties, name).toBe(false);
       expect(Object.keys(schema.properties), name).not.toContain("type");
       expect(schema.properties.protocolVersion?.const, name).toBeUndefined();
     }
@@ -8746,7 +8762,9 @@ describe("daemon control contract", () => {
     expect(validateDaemonInfo({ ...validInfo(), state: "stopping", stopReason: "idle" }).ok).toBe(true);
     expect(validateDaemonInfo({ ...validInfo(), state: "stopping" }).ok).toBe(false);
     expect(validateDaemonInfo({ ...validInfo(), stopReason: "explicit" }).ok).toBe(false);
-    expect(validateDaemonInfo({ ...validInfo(), extra: 1 }).ok).toBe(false);
+    expect(
+      validateDaemonInfo({ ...validInfo(), extra: 1, bridge: { ...validInfo().bridge, extra: 1 } }).ok
+    ).toBe(true);
     expect(validateDaemonInfo({ ...validInfo(), managed: "yes" }).ok).toBe(false);
     expect(validateDaemonInfo({ ...validInfo(), idle: { graceMs: null, exitAt: null } }).ok).toBe(true);
     expect(validateDaemonShutdownAccepted({ status: "stopping", instanceId: INSTANCE_ID }).ok).toBe(true);
@@ -8764,7 +8782,7 @@ describe("daemon control contract", () => {
     expect(parseDaemonStopCloseReason(JSON.stringify({ instanceId: INSTANCE_ID }))).toBeNull();
     expect(
       parseDaemonStopCloseReason(JSON.stringify({ instanceId: INSTANCE_ID, reason: "idle", x: 1 }))
-    ).toBeNull();
+    ).toEqual({ instanceId: INSTANCE_ID, reason: "idle" });
     expect(parseDaemonStopCloseReason(`${"x".repeat(DAEMON_STOP_CLOSE_REASON_MAX_BYTES + 1)}`)).toBeNull();
     expect(validateDaemonStopNotice({ instanceId: INSTANCE_ID, reason: "replacement" }).ok).toBe(true);
   });

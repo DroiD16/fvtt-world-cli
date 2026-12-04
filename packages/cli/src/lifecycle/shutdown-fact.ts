@@ -30,15 +30,14 @@ export function writeDaemonShutdownFact(stateDir: string, fact: DaemonShutdownFa
   return target;
 }
 
-function isFact(value: unknown): value is DaemonShutdownFact {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const { instanceId, reason, pid, at, ...rest } = value as Record<string, unknown>;
-  return (
-    Object.keys(rest).length === 0 &&
-    validateDaemonStopNotice({ instanceId, reason }).ok &&
+function readFact(value: unknown): DaemonShutdownFact | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const { instanceId, reason, pid, at } = value as Record<string, unknown>;
+  return validateDaemonStopNotice({ instanceId, reason }).ok &&
     Number.isInteger(pid) &&
     typeof at === "string"
-  );
+    ? { instanceId: instanceId as string, reason: reason as string, pid: pid as number, at }
+    : null;
 }
 
 export function readDaemonShutdownFact(stateDir: string): DaemonShutdownFactReading {
@@ -52,8 +51,9 @@ export function readDaemonShutdownFact(stateDir: string): DaemonShutdownFactRead
   } catch (error) {
     return { status: "corrupt", path, message: error instanceof Error ? error.message : String(error) };
   }
-  if (!isFact(parsed)) {
+  const fact = readFact(parsed);
+  if (!fact) {
     return { status: "corrupt", path, message: "the shutdown record does not have the expected shape" };
   }
-  return { status: "present", fact: parsed };
+  return { status: "present", fact };
 }

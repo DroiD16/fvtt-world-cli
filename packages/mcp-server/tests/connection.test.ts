@@ -1,3 +1,5 @@
+import { createServer, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -13,7 +15,7 @@ import {
 } from "fvtt-world-cli/lib";
 import { resolveEffectiveLimits } from "@fvtt-world-cli/protocol";
 import { createMcpConnection } from "../src/connection.js";
-import { USER_GUIDANCE } from "../src/guidance.js";
+import { guidanceForFailure, USER_GUIDANCE } from "../src/guidance.js";
 import { createMcpServer } from "../src/server.js";
 
 vi.mock("fvtt-world-cli/lib", async (original) => ({
@@ -26,6 +28,66 @@ vi.mock("fvtt-world-cli/lib", async (original) => ({
     });
   })
 }));
+
+async function stalledDaemon() {
+  const requests: IncomingMessage[] = [];
+  const closed: IncomingMessage[] = [];
+  const server = createServer((request) => {
+    requests.push(request);
+    request.socket.once("close", () => closed.push(request));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const actual = await vi.importActual<typeof import("fvtt-world-cli/lib")>("fvtt-world-cli/lib");
+  vi.mocked(readDaemonInfo).mockImplementationOnce(actual.readDaemonInfo);
+  const connection = createMcpConnection({
+    spawn: vi.fn(),
+    env: {},
+    daemonUrl: `ws://127.0.0.1:${port}/`,
+    configStore: {
+      getConfigPath: () => "config.json",
+      readConfig: () => ({ ...createEmptyConfig(), deviceCredential: "c".repeat(43) }),
+      update: () => createEmptyConfig()
+    },
+    clientFactory: vi.fn()
+  });
+  return {
+    connection,
+    requests,
+    closed,
+    async close() {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  };
+}
+
+describe("MCP connection daemon info read", () => {
+  it("gives up on a daemon that never answers at the call deadline and closes the request", async () => {
+    const daemon = await stalledDaemon();
+    const started = Date.now();
+    await expect(daemon.connection.info({ deadlineAt: started + 200 })).rejects.toMatchObject({
+      code: "DAEMON_UNAVAILABLE",
+      details: { reason: "timeout" }
+    });
+    expect(Date.now() - started).toBeLessThan(2000);
+    await vi.waitFor(() => expect(daemon.closed).toHaveLength(1));
+    await daemon.close();
+  });
+
+  it("stops the guidance read of a failed command when the MCP call is cancelled", async () => {
+    const daemon = await stalledDaemon();
+    const controller = new AbortController();
+    const started = Date.now();
+    const guidance = guidanceForFailure(daemon.connection, "BRIDGE_NOT_READY", {}, controller.signal);
+    await vi.waitFor(() => expect(daemon.requests).toHaveLength(1));
+    controller.abort();
+    expect(await guidance).toBe(USER_GUIDANCE.noWorld);
+    expect(Date.now() - started).toBeLessThan(1500);
+    await vi.waitFor(() => expect(daemon.closed).toHaveLength(1));
+    await daemon.close();
+  });
+});
 
 describe("MCP connection ownership", () => {
   it("closes an authenticated client when the following HTTP probe fails", async () => {

@@ -749,7 +749,7 @@ describe("approval wait core", () => {
 
     const result = await wait!.poll();
 
-    expect(result).toEqual({ kind: "settled", envelope: deliveredSuccess() });
+    expect(result).toEqual({ kind: "settled", envelope: deliveredSuccess(), outcome: "approved" });
     expect(harness.sleeps).toEqual([APPROVAL_EMPTY_POLL_DELAY_MS]);
   });
 
@@ -850,9 +850,10 @@ describe("approval wait core", () => {
     ]);
     const wait = createApprovalWait({ pendingResponse: pendingEnvelope(), ...harness.options });
 
-    const envelope = await wait!.cancel();
+    const settled = await wait!.cancel();
 
-    expect(envelope.error?.code).toBe(ERROR_CODES.APPROVAL_CANCELLED);
+    expect(settled).toMatchObject({ outcome: "cancelled" });
+    expect(settled.envelope.error?.code).toBe(ERROR_CODES.APPROVAL_CANCELLED);
     expect(harness.calls[0]).toMatchObject({
       command: "approval.cancel",
       params: { approvalId: APPROVAL_ID }

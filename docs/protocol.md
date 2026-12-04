@@ -139,6 +139,11 @@ control operations, and the daemon never follows them with any world command.
 (`running` or `stopping`, with `stopReason` while stopping), and counts of authorized clients,
 the bridge session, pending requests, pending GM decisions, and protected results together with
 the scheduled idle exit time. Reading it registers no client and does not move the idle exit.
+`bridge.versionRefusal` appears after the daemon refused a GM client's hello for its protocol
+version. It holds `at`, `expectedVersion`, `actualVersion`, and `staleComponent`, and it is
+recorded only when the refused hello still matches a stored pairing, including its credential, so
+an unpaired page cannot set it. A compatible bridge connecting or disconnecting clears it, and it
+disappears with the pairing that sent the refused hello.
 
 `POST /daemon/shutdown` takes `{ instanceId, mode }`. `mode` is `ifIdle` for an automatic
 replacement, which the daemon refuses with `DAEMON_BUSY` while anything
@@ -563,6 +568,8 @@ separate from the world-command registry. `command_read` and `command_write` acc
 and a parameter object, then restrict dispatch to discoverable commands. Internal approval and
 policy operations remain available only to the server's dedicated adapters.
 `command_read` rejects a command with any effect as `COMMAND_NOT_READ_ONLY` before dispatch.
+A `command_list` query that matches no command adds a `hint` beside `commands`; CLI
+`commands --query --json` adds the same `hint` beside `result`.
 The exact registry schema remains available through `command_describe`.
 
 Tool responses carry structured content and matching JSON text. Protocol failures preserve the
@@ -616,7 +623,9 @@ and `indeterminate`. An unknown action mutation or bulk element takes precedence
 outcome. `FOG_RESET_UNCONFIRMED` also produces an `indeterminate` outcome because the reset was
 dispatched without confirmation.
 Known `mutation` and `reconciliation` markers remain in `operation` alongside any
-`confirmation`. Inline `data` contains the command result, or `error` with the full protocol
+`confirmation`. When the operation waited for a GM decision, `operation.approval` holds the
+`approvalId` and, when known, the `outcome`: `approved`, `denied`, `timeout`, or `cancelled`.
+It is present even when the decision arrived within the inline wait. Inline `data` contains the command result, or `error` with the full protocol
 error. Cached delivery replaces `data` with `resultId`, UTF-8 `byteLength`, a text `preview`,
 `incomplete`, and `nextOffset`. Delivery mode `unavailable` with `reason: RESULT_TOO_LARGE`
 retains the operation outcome when its payload exceeds cache capacity. Cached data expires after

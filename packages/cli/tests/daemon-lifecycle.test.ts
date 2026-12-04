@@ -14,7 +14,7 @@ import { createCliConfigStore, createEmptyConfig } from "../src/config.js";
 import { requestControl } from "../src/client/control.js";
 import { createDeadline } from "../src/lifecycle/deadline.js";
 import { assessRecovery, ensureDaemon } from "../src/lifecycle/ensure.js";
-import { readDaemonInfo } from "../src/lifecycle/http-client.js";
+import { readDaemonInfo, requestDaemonShutdown } from "../src/lifecycle/http-client.js";
 import { acquireDaemonLock, daemonLockPath } from "../src/lifecycle/lock.js";
 import { probeDaemon } from "../src/lifecycle/probe.js";
 import { writeDaemonShutdownFact } from "../src/lifecycle/shutdown-fact.js";
@@ -363,6 +363,105 @@ describe("stop reconciliation", () => {
   });
 });
 
+describe("control routes of a later release", () => {
+  const INSTANCE = "2b3c4d5e-1b2a-4c3d-8e4f-5a6b7c8d9e0f";
+
+  async function laterReleaseListener(port: number, answer: { status: number; body: unknown }) {
+    const http = createServer((request, response) => {
+      if (request.method === "GET") {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({
+            productVersion: "99.0.0",
+            protocolVersion: "99.0.0",
+            managed: true,
+            instanceId: INSTANCE,
+            pid: process.pid,
+            startedAt: new Date().toISOString(),
+            uptimeMs: 1,
+            daemonUrl: `ws://127.0.0.1:${port}/`,
+            state: "running",
+            clients: { authorized: 0, browsers: 1 },
+            bridge: {
+              connected: false,
+              worldId: null,
+              worldTitle: null,
+              versionRefusal: {
+                at: new Date().toISOString(),
+                expectedVersion: "99.0.0",
+                actualVersion: "98.0.0_rc1",
+                staleComponent: "mcp-server",
+                attempts: 3
+              },
+              lastSeenAt: null
+            },
+            requests: { pending: 0 },
+            approvals: { pending: 0 },
+            protectedResults: { count: 0, latestExpiresAt: null },
+            idle: { graceMs: 600_000, exitAt: null },
+            laterField: { nested: true }
+          })
+        );
+        return;
+      }
+      response.writeHead(answer.status, { "content-type": "application/json" });
+      response.end(JSON.stringify(answer.body));
+    });
+    await new Promise<void>((resolve) => http.listen(port, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => http.close(() => resolve())));
+    return { daemonUrl: `ws://127.0.0.1:${port}`, deviceCredential: "x" };
+  }
+
+  it("accepts info with fields this release does not know and still reads the known ones", async () => {
+    const control = await laterReleaseListener(await freePort(), { status: 202, body: {} });
+
+    const info = await readDaemonInfo(control);
+
+    expect(info).toMatchObject({
+      protocolVersion: "99.0.0",
+      instanceId: INSTANCE,
+      bridge: { connected: false, versionRefusal: { staleComponent: "mcp-server" } }
+    });
+  });
+
+  it("accepts a shutdown answer and a control error that carry unknown fields", async () => {
+    const accepted = await laterReleaseListener(await freePort(), {
+      status: 202,
+      body: { status: "stopping", instanceId: INSTANCE, drainMs: 5000 }
+    });
+    await expect(
+      requestDaemonShutdown({ ...accepted, instanceId: INSTANCE, mode: "ifIdle" })
+    ).resolves.toMatchObject({ status: "stopping", instanceId: INSTANCE });
+
+    const refused = await laterReleaseListener(await freePort(), {
+      status: 409,
+      body: {
+        error: { code: ERROR_CODES.DAEMON_BUSY, message: "busy", details: {}, hint: "later" },
+        traceId: "t"
+      }
+    });
+    await expect(
+      requestDaemonShutdown({ ...refused, instanceId: INSTANCE, mode: "ifIdle" })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_BUSY,
+      details: { httpStatus: 409 }
+    });
+  });
+
+  it("still rejects a known field of the wrong type", async () => {
+    const port = await freePort();
+    const http = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ protocolVersion: PROTOCOL_VERSION, managed: "yes" }));
+    });
+    await new Promise<void>((resolve) => http.listen(port, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => http.close(() => resolve())));
+    await expect(
+      readDaemonInfo({ daemonUrl: `ws://127.0.0.1:${port}`, deviceCredential: "x" })
+    ).rejects.toMatchObject({ code: ERROR_CODES.INVALID_MESSAGE, details: { reason: "invalid_message" } });
+  });
+});
+
 describe("leaving an address", () => {
   it("does not report a released address while a foreign or unauthorized listener still answers", async () => {
     const port = await freePort();
@@ -493,6 +592,39 @@ describe("recovery after a lost close frame", () => {
     expect(
       assessRecovery({ status: "corrupt", path: "/x", message: "bad" }, { lastKnownInstanceId: KNOWN })
     ).toMatchObject({ verdict: "diagnose", error: { details: { reason: "corrupt_shutdown_record" } } });
+  });
+
+  it("treats a later release's shutdown record with unknown fields as a deliberate stop and starts nothing", async () => {
+    const dir = tempDir();
+    const store = createCliConfigStore(join(dir, "config.json"));
+    store.update(() => createEmptyConfig());
+    writeFileSync(
+      join(dir, "daemon-shutdown.json"),
+      JSON.stringify({
+        instanceId: KNOWN,
+        reason: "explicit",
+        pid: 1,
+        at: new Date().toISOString(),
+        requestedBy: "bridge_stop",
+        release: "99.0.0"
+      })
+    );
+    let spawned = false;
+
+    await expect(
+      ensureDaemon({
+        configStore: store,
+        env: { FVTT_WORLD_CLI_DAEMON_URL: `ws://127.0.0.1:${await freePort()}` },
+        recovery: { lastKnownInstanceId: KNOWN },
+        spawn: () => {
+          spawned = true;
+        }
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_UNAVAILABLE,
+      details: { reason: "stopped", daemonStop: { instanceId: KNOWN, reason: "explicit" } }
+    });
+    expect(spawned).toBe(false);
   });
 
   it.each(["explicit", "foreign", "corrupt"])(

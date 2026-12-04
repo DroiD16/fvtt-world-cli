@@ -19,7 +19,8 @@ import {
   MESSAGE_TYPES,
   PROTOCOL_VERSION,
   createBridgeHello,
-  createClientHello
+  createClientHello,
+  validateDaemonInfo
 } from "@fvtt-world-cli/protocol";
 import { CommanderError } from "commander";
 import pino from "pino";
@@ -568,6 +569,151 @@ describe("authorization daemon", () => {
           handshake: "daemon-request"
         }
       }
+    });
+  });
+
+  describe("refused bridge hello record", () => {
+    const credential = "d".repeat(43);
+
+    async function startPairedDaemon() {
+      const config = createEmptyConfig();
+      addPairing(config, { pairingId: "pair-1", credential });
+      const daemon = createBridgeDaemon({
+        daemonUrl: `ws://127.0.0.1:${await freePort()}`,
+        config,
+        logger: pino({ level: "silent" })
+      });
+      daemons.push(daemon);
+      await daemon.start();
+      return daemon;
+    }
+
+    async function sendSkewedHello(
+      daemon: Awaited<ReturnType<typeof startPairedDaemon>>,
+      protocolVersion: string,
+      { origin = "http://localhost:30000", ...overrides }: Record<string, unknown> & { origin?: string } = {}
+    ) {
+      const socket = await open(daemon.daemonUrl, origin);
+      sockets.push(socket);
+      const ack = next(socket);
+      const close = closed(socket);
+      socket.send(
+        JSON.stringify({
+          ...createBridgeHello({
+            pairingId: "pair-1",
+            credential,
+            clientId: DEFAULT_CLIENT_ID,
+            session: session()
+          }),
+          protocolVersion,
+          ...overrides
+        })
+      );
+      return { ack: await ack, close: await close };
+    }
+
+    it.each([
+      ["0.9.0", "module"],
+      ["99.0.0", "cli-daemon"]
+    ])(
+      "records a paired module's hello from release %s, names the %s as older, and keeps it after the refused socket closes",
+      async (version, stale) => {
+        const daemon = await startPairedDaemon();
+
+        const { ack, close } = await sendSkewedHello(daemon, version);
+
+        expect(ack).toMatchObject({
+          type: MESSAGE_TYPES.BRIDGE_HELLO_ACK,
+          ok: false,
+          error: { code: ERROR_CODES.UNSUPPORTED_PROTOCOL_VERSION, details: { staleComponent: stale } }
+        });
+        expect(close.code).toBe(1008);
+        await vi.waitFor(() => expect(daemon.server?.clients.size).toBe(0));
+        const info = daemon.describe();
+        expect(info.bridge).toEqual({
+          connected: false,
+          worldId: null,
+          worldTitle: null,
+          versionRefusal: {
+            at: expect.any(String),
+            expectedVersion: PROTOCOL_VERSION,
+            actualVersion: version,
+            staleComponent: stale
+          }
+        });
+        expect(validateDaemonInfo(info)).toEqual({ ok: true, errors: [] });
+      }
+    );
+
+    it("clears the record once a compatible bridge connects", async () => {
+      const daemon = await startPairedDaemon();
+      await sendSkewedHello(daemon, "0.9.0");
+      expect(daemon.describe().bridge.versionRefusal).toBeDefined();
+
+      const { ack } = await connectHarnessBridge(daemon, { pairingId: "pair-1", credential }, sockets);
+
+      expect(ack).toMatchObject({ type: MESSAGE_TYPES.BRIDGE_HELLO_ACK, ok: true });
+      expect(daemon.describe().bridge).not.toHaveProperty("versionRefusal");
+    });
+
+    it("drops the record once the compatible bridge that was connected beside it disconnects", async () => {
+      const daemon = await startPairedDaemon();
+      const { socket } = await connectHarnessBridge(daemon, { pairingId: "pair-1", credential }, sockets);
+      await sendSkewedHello(daemon, "0.9.0");
+      expect(daemon.describe().bridge).toMatchObject({ connected: true, versionRefusal: expect.any(Object) });
+
+      const dropped = closed(socket);
+      socket.terminate();
+      await dropped;
+
+      await vi.waitFor(() => expect(daemon.describe().bridge.connected).toBe(false));
+      expect(daemon.describe().bridge).not.toHaveProperty("versionRefusal");
+    });
+
+    it("stops reporting the record once its pairing is revoked", async () => {
+      const daemon = await startPairedDaemon();
+      await sendSkewedHello(daemon, "0.9.0");
+      expect(daemon.describe().bridge.versionRefusal).toBeDefined();
+
+      const cli = await connectCli(daemon, daemon.config.deviceCredential);
+      expect((await control(cli, "revoke-1", "auth.revoke", { pairingId: "pair-1" })).ok).toBe(true);
+
+      expect(daemon.describe().bridge).not.toHaveProperty("versionRefusal");
+    });
+
+    it.each([
+      ["a wrong credential", { credential: "e".repeat(43) }],
+      ["an unknown pairing", { pairingId: "pair-2" }],
+      ["another origin", { origin: "http://evil.test" }],
+      ["another world", { session: session("world-2") }],
+      ["a version outside the release charset", { protocolVersion: "0.9.0\u001b[31m" }]
+    ])("records nothing for a refused hello with %s", async (_label, overrides) => {
+      const daemon = await startPairedDaemon();
+
+      const { ack } = await sendSkewedHello(daemon, "0.9.0", overrides);
+
+      expect(ack).toMatchObject({ ok: false, error: { code: ERROR_CODES.UNSUPPORTED_PROTOCOL_VERSION } });
+      expect(daemon.describe().bridge).not.toHaveProperty("versionRefusal");
+    });
+
+    it("records nothing for a refused pairing request, which carries no credential", async () => {
+      const daemon = await startPairedDaemon();
+      const browser = await open(daemon.daemonUrl, "http://localhost:30000");
+      sockets.push(browser);
+      const result = next(browser);
+      browser.send(
+        JSON.stringify({
+          protocolVersion: "0.9.0",
+          type: MESSAGE_TYPES.PAIRING_REQUEST,
+          identity: pairingIdentity()
+        })
+      );
+
+      expect(await result).toMatchObject({
+        ok: false,
+        error: { code: ERROR_CODES.UNSUPPORTED_PROTOCOL_VERSION }
+      });
+      expect(daemon.describe().bridge).not.toHaveProperty("versionRefusal");
     });
   });
 

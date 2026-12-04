@@ -1,4 +1,5 @@
 import {
+  COMMAND_QUERY_MISS_HINT,
   DISCOVERABLE_COMMAND_NAMES,
   findCommands,
   getCommandDefinition,
@@ -88,7 +89,8 @@ export function registerCommandTools(registry: ToolRegistry) {
               }
             : {})
         })),
-        policy: { applied: policy.applied, ...(policy.reason ? { reason: policy.reason } : {}) }
+        policy: { applied: policy.applied, ...(policy.reason ? { reason: policy.reason } : {}) },
+        ...(args.query !== undefined && names.length === 0 ? { hint: COMMAND_QUERY_MISS_HINT } : {})
       });
     }
   );

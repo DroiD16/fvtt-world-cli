@@ -6146,6 +6146,7 @@ function getCommandMetadata(name) {
     discoverable: definition.discovery !== false
   };
 }
+var COMMAND_QUERY_MISS_HINT = "No command matched every word of the query. Try fewer or different words, or list one family.";
 function findCommands({ family, query }) {
   const names = DISCOVERABLE_COMMAND_NAMES.filter((name) => !family || name.startsWith(`${family}.`));
   if (query === void 0) return names;
@@ -6636,8 +6637,7 @@ var protocolErrorSchema2 = {
     code: { type: "string", minLength: 1 },
     message: { type: "string", minLength: 1 },
     details: { type: "object", required: [], properties: {}, additionalProperties: true }
-  },
-  additionalProperties: false
+  }
 };
 var DAEMON_SHUTDOWN_REQUEST_SCHEMA = deepFreeze({
   type: "object",
@@ -6654,8 +6654,7 @@ var DAEMON_SHUTDOWN_ACCEPTED_SCHEMA = deepFreeze({
   properties: {
     status: { type: "string", const: "stopping" },
     instanceId: instanceIdSchema
-  },
-  additionalProperties: false
+  }
 });
 var DAEMON_INFO_SCHEMA = deepFreeze({
   type: "object",
@@ -6690,8 +6689,7 @@ var DAEMON_INFO_SCHEMA = deepFreeze({
     clients: {
       type: "object",
       required: ["authorized"],
-      properties: { authorized: countSchema },
-      additionalProperties: false
+      properties: { authorized: countSchema }
     },
     bridge: {
       type: "object",
@@ -6699,42 +6697,45 @@ var DAEMON_INFO_SCHEMA = deepFreeze({
       properties: {
         connected: { type: "boolean" },
         worldId: nullableStringSchema2,
-        worldTitle: nullableStringSchema2
-      },
-      additionalProperties: false
+        worldTitle: nullableStringSchema2,
+        versionRefusal: {
+          type: "object",
+          required: ["at", "expectedVersion", "actualVersion", "staleComponent"],
+          properties: {
+            at: { type: "string" },
+            expectedVersion: { type: "string" },
+            actualVersion: { type: "string" },
+            staleComponent: { type: "string" }
+          }
+        }
+      }
     },
     requests: {
       type: "object",
       required: ["pending"],
-      properties: { pending: countSchema },
-      additionalProperties: false
+      properties: { pending: countSchema }
     },
     approvals: {
       type: "object",
       required: ["pending"],
-      properties: { pending: countSchema },
-      additionalProperties: false
+      properties: { pending: countSchema }
     },
     protectedResults: {
       type: "object",
       required: ["count", "latestExpiresAt"],
-      properties: { count: countSchema, latestExpiresAt: nullableStringSchema2 },
-      additionalProperties: false
+      properties: { count: countSchema, latestExpiresAt: nullableStringSchema2 }
     },
     idle: {
       type: "object",
       required: ["graceMs", "exitAt"],
-      properties: { graceMs: { type: ["integer", "null"], minimum: 0 }, exitAt: nullableStringSchema2 },
-      additionalProperties: false
+      properties: { graceMs: { type: ["integer", "null"], minimum: 0 }, exitAt: nullableStringSchema2 }
     }
-  },
-  additionalProperties: false
+  }
 });
 var DAEMON_HTTP_ERROR_SCHEMA = deepFreeze({
   type: "object",
   required: ["error"],
-  properties: { error: protocolErrorSchema2 },
-  additionalProperties: false
+  properties: { error: protocolErrorSchema2 }
 });
 var DAEMON_STOP_NOTICE_SCHEMA = deepFreeze({
   type: "object",
@@ -6742,8 +6743,7 @@ var DAEMON_STOP_NOTICE_SCHEMA = deepFreeze({
   properties: {
     instanceId: instanceIdSchema,
     reason: { type: "string", enum: [...DAEMON_STOP_REASONS] }
-  },
-  additionalProperties: false
+  }
 });
 var utf8 = new TextEncoder();
 function byteLength(value) {
@@ -7271,6 +7271,7 @@ export {
   COMMAND_DEFINITIONS,
   COMMAND_FAMILIES,
   COMMAND_NAMES,
+  COMMAND_QUERY_MISS_HINT,
   COMMAND_RESPONSE_SCHEMA,
   DAEMON_HTTP_BODY_MAX_BYTES,
   DAEMON_HTTP_ERROR_SCHEMA,
@@ -7380,6 +7381,7 @@ export {
   createProtocolError,
   defaultBehaviorFor,
   defaultProfile,
+  describeStaleness,
   estimateSearchIndexBytes,
   familyOf,
   findCommands,

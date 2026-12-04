@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
+import { PROTOCOL_VERSION, describeStaleness } from "@fvtt-world-cli/protocol";
 import { Command, InvalidArgumentError, Option } from "commander";
 
 import type { RegistrationContext } from "./shared.js";
@@ -27,6 +27,22 @@ function formatDuration(ms: number) {
   return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
 
+const PRINTABLE_REFUSAL_VALUE = /^[0-9A-Za-z.:+-]{1,64}$/;
+
+function printable(value: string) {
+  return PRINTABLE_REFUSAL_VALUE.test(value) ? value : "?";
+}
+
+function renderVersionRefusal(daemon: DaemonInfo) {
+  const refusal = daemon.bridge.versionRefusal;
+  if (!refusal) return [];
+  const reconnect = refusal.staleComponent === "cli-daemon" ? ", then click Connect in Foundry" : "";
+  const advice = describeStaleness({ staleComponent: refusal.staleComponent, comparable: true }) + reconnect;
+  return [
+    `Refused module: release ${printable(refusal.actualVersion)} at ${printable(refusal.at)}, this daemon is ${printable(refusal.expectedVersion)}; ${advice}`
+  ];
+}
+
 export function renderDaemonStatus(daemon: DaemonInfo) {
   const bridge = daemon.bridge.connected
     ? `connected to ${daemon.bridge.worldTitle ?? "?"} (${daemon.bridge.worldId ?? "?"})`
@@ -43,6 +59,7 @@ export function renderDaemonStatus(daemon: DaemonInfo) {
     `Version: ${daemon.productVersion} (protocol ${daemon.protocolVersion})${daemon.protocolVersion === PROTOCOL_VERSION ? "" : ` - this CLI speaks ${PROTOCOL_VERSION}; world commands are refused until both come from the same release`}`,
     `Instance: ${daemon.instanceId}`,
     `Bridge: ${bridge}`,
+    ...renderVersionRefusal(daemon),
     `Clients: ${daemon.clients.authorized} authorized; pending requests: ${daemon.requests.pending}; pending GM decisions: ${daemon.approvals.pending}; protected results: ${daemon.protectedResults.count}`,
     `Idle exit: ${idle}`
   ].join("\n");

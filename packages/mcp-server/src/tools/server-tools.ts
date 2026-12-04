@@ -1,7 +1,13 @@
 import { PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 import { z } from "zod";
 import { McpAdapterError, serializeMcpError } from "../errors.js";
-import { USER_GUIDANCE, guidanceForError } from "../guidance.js";
+import {
+  USER_GUIDANCE,
+  guidanceForBridge,
+  guidanceForError,
+  guidanceForPairing,
+  type PendingPairings
+} from "../guidance.js";
 import { loadWorkflowGuide } from "../instructions.js";
 import type { ToolRegistry } from "../server.js";
 import { readWorldPolicy } from "./command-tools.js";
@@ -33,7 +39,13 @@ export function registerServerTools(registry: ToolRegistry) {
       const compatible = info.protocolVersion === PROTOCOL_VERSION;
       const status: Record<string, unknown> = {
         daemon: { available: true, ...info, compatible },
-        world: { known: false, reason: compatible ? "bridge_not_connected" : "version_mismatch" },
+        world: {
+          known: false,
+          reason:
+            compatible && !(info.bridge.versionRefusal && !info.bridge.connected)
+              ? "bridge_not_connected"
+              : "version_mismatch"
+        },
         policy: { known: false },
         pairing: { known: false },
         allowedDirectories: registry.allowedDirectories
@@ -48,10 +60,7 @@ export function registerServerTools(registry: ToolRegistry) {
             timeoutMs: 5000
           });
           if (pending.ok) {
-            const data = pending.result as {
-              pending?: Array<Record<string, unknown>>;
-              lastPageOpen?: { opened?: boolean } | null;
-            };
+            const data = pending.result as PendingPairings;
             const requests = Array.isArray(data.pending) ? data.pending : [];
             const lastPageOpen = data.lastPageOpen ?? null;
             status.pairing = {
@@ -70,17 +79,15 @@ export function registerServerTools(registry: ToolRegistry) {
               ),
               lastPageOpen
             };
-            if (requests.length)
-              status.userGuidance =
-                lastPageOpen?.opened === false ? USER_GUIDANCE.pairingFailed : USER_GUIDANCE.pairing;
+            const pairingGuidance = guidanceForPairing(data);
+            if (pairingGuidance) status.userGuidance = pairingGuidance;
           }
           if (info.bridge.connected) {
             const world = await client.send({ command: "system.info", params: {}, timeoutMs: 5000 });
             if (world.ok) status.world = { known: true, ...(world.result as object) };
             else status.world = { known: false, error: world.error };
             status.policy = await readWorldPolicy(registry.connection, scope);
-          } else if (!status.userGuidance)
-            status.userGuidance = info.bridge.worldId ? USER_GUIDANCE.disconnected : USER_GUIDANCE.noWorld;
+          } else status.userGuidance ??= guidanceForBridge(info.bridge);
         } catch (error) {
           const failure = serializeMcpError(error);
           status.connectionError = failure;

@@ -9,7 +9,7 @@ import {
   validateDaemonShutdownAccepted
 } from "@fvtt-world-cli/protocol";
 
-import { DaemonTransportError } from "../transport-util.js";
+import { abortedError, DaemonTransportError } from "../transport-util.js";
 import type { Deadline } from "./deadline.js";
 
 export const DAEMON_HTTP_TIMEOUT_MS = 5_000;
@@ -27,7 +27,12 @@ export interface DaemonInfo {
   state: "running" | "stopping";
   stopReason?: "explicit" | "replacement" | "idle";
   clients: { authorized: number };
-  bridge: { connected: boolean; worldId: string | null; worldTitle: string | null };
+  bridge: {
+    connected: boolean;
+    worldId: string | null;
+    worldTitle: string | null;
+    versionRefusal?: { at: string; expectedVersion: string; actualVersion: string; staleComponent: string };
+  };
   requests: { pending: number };
   approvals: { pending: number };
   protectedResults: { count: number; latestExpiresAt: string | null };
@@ -43,6 +48,7 @@ export interface DaemonControlOptions {
   daemonUrl: string;
   deviceCredential: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 export function boundedControl(control: DaemonControlOptions, deadline: Deadline): DaemonControlOptions {
@@ -66,11 +72,22 @@ function performRequest(
     method,
     credential,
     body,
-    timeoutMs
-  }: { method: string; credential: string; body?: string; timeoutMs: number }
+    timeoutMs,
+    signal
+  }: {
+    method: string;
+    credential: string;
+    body?: string;
+    timeoutMs: number;
+    signal?: AbortSignal | undefined;
+  }
 ): Promise<HttpOutcome> {
   const request = target.protocol === "https:" ? httpsRequest : httpRequest;
   return new Promise<HttpOutcome>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortedError("waiting for the daemon control response"));
+      return;
+    }
     const payload = body === undefined ? undefined : Buffer.from(body, "utf8");
     const req = request(
       target,
@@ -116,7 +133,12 @@ function performRequest(
     // req.setTimeout only watches socket inactivity; the wall-clock timer bounds a trickling listener.
     const wallClock = setTimeout(expire, timeoutMs);
     req.setTimeout(timeoutMs, expire);
-    req.on("close", () => clearTimeout(wallClock));
+    const abort = () => req.destroy(abortedError("waiting for the daemon control response"));
+    signal?.addEventListener("abort", abort, { once: true });
+    req.on("close", () => {
+      clearTimeout(wallClock);
+      signal?.removeEventListener("abort", abort);
+    });
     req.on("error", (error) => reject(transportFailure(error)));
     if (payload) req.write(payload);
     req.end();
@@ -185,10 +207,16 @@ function decode<T>(
 export async function readDaemonInfo({
   daemonUrl,
   deviceCredential,
-  timeoutMs = DAEMON_HTTP_TIMEOUT_MS
+  timeoutMs = DAEMON_HTTP_TIMEOUT_MS,
+  signal
 }: DaemonControlOptions): Promise<DaemonInfo> {
   const target = new URL(DAEMON_HTTP_ROUTES.INFO, daemonControlBaseUrl(daemonUrl));
-  const outcome = await performRequest(target, { method: "GET", credential: deviceCredential, timeoutMs });
+  const outcome = await performRequest(target, {
+    method: "GET",
+    credential: deviceCredential,
+    timeoutMs,
+    signal
+  });
   return decode<DaemonInfo>(outcome, 200, validateDaemonInfo);
 }
 

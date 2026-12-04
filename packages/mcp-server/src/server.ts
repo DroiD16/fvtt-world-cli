@@ -9,7 +9,7 @@ import {
 import { createMcpConnection, type McpConnection } from "./connection.js";
 import { createLocalFiles } from "./files.js";
 import { serializeMcpError } from "./errors.js";
-import { guidanceForError } from "./guidance.js";
+import { guidanceForFailure } from "./guidance.js";
 import { createInstructions } from "./instructions.js";
 import { ResultStore, DEFAULT_INLINE_RESULT_BYTES, MCP_SERVER_INFO, type McpToolResult } from "./results.js";
 import { registerCommandTools } from "./tools/command-tools.js";
@@ -112,10 +112,14 @@ export async function createMcpServer(options: McpServerOptions) {
             });
             if ("structuredContent" in result) return result as McpToolResult;
             settled = result;
+            const failure = (result.data as { error?: { code?: string; details?: Record<string, unknown> } })
+              ?.error;
             const guidance = result.isError
-              ? guidanceForError(
-                  String((result.data as { error?: { code?: string } })?.error?.code ?? ""),
-                  (result.data as { error?: { details?: Record<string, unknown> } })?.error?.details
+              ? await guidanceForFailure(
+                  connection,
+                  String(failure?.code ?? ""),
+                  failure?.details,
+                  ctx.mcpReq.signal
                 )
               : undefined;
             return results.deliver(
@@ -126,7 +130,12 @@ export async function createMcpServer(options: McpServerOptions) {
           } catch (error) {
             const failure = serializeMcpError(error);
             if (settled) return results.unavailable(settled.operation, failure.code, settled.isError);
-            const guidance = guidanceForError(failure.code, failure.details);
+            const guidance = await guidanceForFailure(
+              connection,
+              failure.code,
+              failure.details,
+              ctx.mcpReq.signal
+            );
             return results.deliver(
               {
                 tool: name,

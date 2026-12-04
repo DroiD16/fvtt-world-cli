@@ -1,5 +1,6 @@
 import {
   COMMAND_DEFINITIONS,
+  COMMAND_QUERY_MISS_HINT,
   COMMAND_NAMES,
   DISCOVERABLE_COMMAND_NAMES,
   ERROR_CODES,
@@ -221,6 +222,21 @@ describe("fvtt-world-cli commands", () => {
       const none = await runCommand(["commands", "--query", ".*"]);
       expect(none.error).toBeNull();
       expect(none.stdout).toBe("");
+    });
+
+    it("adds a hint only when a --query matches no command", async () => {
+      const missJson = await runCommand(["--json", "commands", "--query", "show zzzz"]);
+      expect(JSON.parse(missJson.stdout)).toMatchObject({ result: [], hint: COMMAND_QUERY_MISS_HINT });
+
+      const missText = await runCommand(["commands", "--query", "show zzzz"]);
+      expect(missText.error).toBeNull();
+      expect(missText.stdout).toBe("");
+      expect(missText.stderr).toContain(COMMAND_QUERY_MISS_HINT);
+
+      const hitJson = await runCommand(["--json", "commands", "--query", "show"]);
+      expect(JSON.parse(hitJson.stdout)).not.toHaveProperty("hint");
+      const hitText = await runCommand(["commands", "--query", "show"]);
+      expect(hitText.stderr).not.toContain(COMMAND_QUERY_MISS_HINT);
     });
 
     it("rejects a --query without words before reading the policy", async () => {

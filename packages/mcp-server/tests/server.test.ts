@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
+  COMMAND_QUERY_MISS_HINT,
   DISCOVERABLE_COMMAND_NAMES,
   PROTOCOL_VERSION,
   findCommands,
@@ -232,6 +233,153 @@ describe("MCP tools", () => {
     expect(combined).toEqual(findCommands({ family: "actor", query: "item" }));
     expect(combined.length).toBeLessThan(findCommands({ query: "item" })!.length);
     expect(await listed({ family: "actor", query: ".*" })).toEqual([]);
+  });
+  it("hints at other words only when a query matches no command", async () => {
+    const { call } = await harness();
+    const miss = (await call("command_list", { query: "show zzzz" })).data;
+    expect(miss).toMatchObject({ commands: [], hint: COMMAND_QUERY_MISS_HINT });
+    expect((await call("command_list", { query: "show" })).data).not.toHaveProperty("hint");
+    expect((await call("command_list", { family: "actor" })).data).not.toHaveProperty("hint");
+  });
+  it.each([
+    ["module", USER_GUIDANCE.moduleOutdated],
+    ["cli-daemon", USER_GUIDANCE.helperOutdated],
+    ["unknown", USER_GUIDANCE.mismatch]
+  ])("relays a refused %s-stale module as update guidance instead of Connect", async (stale, guidance) => {
+    const versionRefusal = {
+      at: "2026-12-04T16:19:00.000Z",
+      expectedVersion: PROTOCOL_VERSION,
+      actualVersion: "0.9.0",
+      staleComponent: stale
+    };
+    const info = async () => ({
+      protocolVersion: PROTOCOL_VERSION,
+      instanceId: "11111111-1111-1111-1111-111111111111",
+      bridge: { connected: false, worldId: null, worldTitle: null, versionRefusal }
+    });
+    const { call } = await harness(undefined, undefined, { info } as unknown as Partial<McpConnection>);
+    expect((await call("bridge_status")).data).toMatchObject({
+      daemon: { compatible: true, bridge: { versionRefusal } },
+      world: { known: false, reason: "version_mismatch" },
+      userGuidance: guidance
+    });
+  });
+  it.each([
+    ["a refused module release", { versionRefusal: { staleComponent: "module" } }, {}, "moduleOutdated"],
+    ["a fresh daemon or a dropped world", {}, {}, "noWorld"],
+    [
+      "a pairing request waiting for approval",
+      {},
+      { pending: [{ origin: "http://localhost:30000" }] },
+      "pairing"
+    ],
+    [
+      "a pairing page that did not open",
+      {},
+      { pending: [{ origin: "http://localhost:30000" }], lastPageOpen: { opened: false } },
+      "pairingFailed"
+    ]
+  ] as const)(
+    "gives a command that found no bridge the same guidance as bridge_status for %s",
+    async (_label, refusal, pairings, key) => {
+      const info = async () => ({
+        protocolVersion: PROTOCOL_VERSION,
+        instanceId: "11111111-1111-1111-1111-111111111111",
+        bridge: { connected: false, worldId: null, worldTitle: null, ...refusal }
+      });
+      const { call, send, requestControl } = await harness(undefined, undefined, {
+        info
+      } as unknown as Partial<McpConnection>);
+      requestControl.mockResolvedValue(
+        localSuccessEnvelope({ pending: [], lastPageOpen: null, ...pairings })
+      );
+      send.mockResolvedValue(localErrorEnvelope("BRIDGE_NOT_READY", "No GM client is connected"));
+
+      const failed = await call("command_read", { name: "actor.get", params: { actorId: "a" } });
+      const status = await call("bridge_status");
+
+      expect(failed.data).toMatchObject({
+        error: { code: "BRIDGE_NOT_READY" },
+        userGuidance: USER_GUIDANCE[key]
+      });
+      expect(status.data.userGuidance).toBe(USER_GUIDANCE[key]);
+    }
+  );
+  it("keeps the check-before-repeating guidance for a request lost in flight without reading the daemon", async () => {
+    const info = vi.fn(async () => ({
+      protocolVersion: PROTOCOL_VERSION,
+      instanceId: "11111111-1111-1111-1111-111111111111",
+      bridge: { connected: false, worldId: null, worldTitle: null }
+    }));
+    const { call, send, requestControl } = await harness(undefined, undefined, {
+      info
+    } as unknown as Partial<McpConnection>);
+    send.mockResolvedValue(
+      localErrorEnvelope("BRIDGE_DISCONNECTED", "Lost in flight", { reason: "disconnected" })
+    );
+
+    const failed = await call("command_write", { name: "actor.update", params: { id: "a", data: {} } });
+
+    expect(failed.data).toMatchObject({
+      error: { code: "BRIDGE_DISCONNECTED" },
+      userGuidance: USER_GUIDANCE.disconnected
+    });
+    expect(info).toHaveBeenCalledOnce();
+    expect(requestControl).not.toHaveBeenCalled();
+  });
+  it("leaves a module's not-ready error on a connected bridge to its own message", async () => {
+    const info = async () => ({
+      protocolVersion: PROTOCOL_VERSION,
+      instanceId: "11111111-1111-1111-1111-111111111111",
+      bridge: { connected: true, worldId: "world", worldTitle: "World" }
+    });
+    const { call, send, requestControl } = await harness(undefined, undefined, {
+      info
+    } as unknown as Partial<McpConnection>);
+    requestControl.mockResolvedValue(
+      localSuccessEnvelope({ pending: [{ origin: "http://localhost:30000" }], lastPageOpen: null })
+    );
+    send.mockResolvedValue(localErrorEnvelope("BRIDGE_NOT_READY", "The canvas is not ready"));
+
+    const failed = await call("command_write", { name: "canvas.view-scene", params: { sceneId: "s" } });
+
+    expect(failed.data).toMatchObject({ error: { code: "BRIDGE_NOT_READY" } });
+    expect(failed.data).not.toHaveProperty("userGuidance");
+  });
+  it("falls back to the static no-bridge guidance when the daemon info cannot be read", async () => {
+    const info = vi.fn(async () => {
+      throw new DaemonTransportError("DAEMON_UNAVAILABLE", "gone", {});
+    });
+    const { call, send } = await harness(undefined, undefined, { info } as unknown as Partial<McpConnection>);
+    send.mockResolvedValue(localErrorEnvelope("BRIDGE_NOT_READY", "No GM client is connected"));
+
+    const failed = await call("command_read", { name: "actor.get", params: { actorId: "a" } });
+
+    expect(failed.data).toMatchObject({
+      error: { code: "BRIDGE_NOT_READY" },
+      userGuidance: USER_GUIDANCE.noWorld
+    });
+  });
+  it("keeps the connected world when a refusal was recorded beside a compatible bridge", async () => {
+    const info = async () => ({
+      protocolVersion: PROTOCOL_VERSION,
+      instanceId: "11111111-1111-1111-1111-111111111111",
+      bridge: {
+        connected: true,
+        worldId: "world",
+        worldTitle: "World",
+        versionRefusal: {
+          at: "2026-12-04T16:19:00.000Z",
+          expectedVersion: PROTOCOL_VERSION,
+          actualVersion: "0.9.0",
+          staleComponent: "module"
+        }
+      }
+    });
+    const { call } = await harness(undefined, undefined, { info } as unknown as Partial<McpConnection>);
+    const status = (await call("bridge_status")).data;
+    expect(status.world).toMatchObject({ known: true });
+    expect(status).not.toHaveProperty("userGuidance");
   });
   it("rejects a query without words through the tool input schema", async () => {
     const info = vi.fn(async () => ({ bridge: { connected: false } }));
@@ -479,7 +627,9 @@ describe("MCP tools", () => {
       "pairingFailed",
       "directories",
       "stopped",
-      "mismatch"
+      "mismatch",
+      "moduleOutdated",
+      "helperOutdated"
     ]);
   });
 });

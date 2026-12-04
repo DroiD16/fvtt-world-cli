@@ -149,6 +149,47 @@ const MODULE_HELLO_ORIGIN: ProtocolMismatchOrigin = {
   peer: PROTOCOL_COMPONENTS.MODULE,
   handshake: PROTOCOL_HANDSHAKES.MODULE_DAEMON
 };
+const REFUSED_VERSION = /^[0-9A-Za-z.+-]{1,64}$/;
+
+type BridgeVersionRefusal = {
+  at: string;
+  expectedVersion: string;
+  actualVersion: string;
+  staleComponent: string;
+};
+
+function readRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function matchHelloPairing(
+  pairings: PersistedCliConfigV3["pairings"],
+  origin: string | null,
+  message: Record<string, unknown>
+) {
+  const session = readRecord(message.session);
+  const world = readRecord(session?.world);
+  const user = readRecord(session?.user);
+  const pairing = pairings.find((entry) => entry.pairingId === message.pairingId);
+  if (
+    !pairing ||
+    !origin ||
+    pairing.origin !== origin ||
+    pairing.worldId !== world?.id ||
+    pairing.userId !== user?.id ||
+    pairing.clientId !== message.clientId ||
+    session?.moduleId !== MODULE_ID ||
+    user?.isGM !== true ||
+    typeof message.credential !== "string" ||
+    !equalSecret(digestCredential(message.credential), pairing.credentialDigest)
+  ) {
+    return null;
+  }
+  return pairing;
+}
+
 const CLI_COMMAND_ORIGIN: ProtocolMismatchOrigin = {
   peer: PROTOCOL_COMPONENTS.CLI_DAEMON,
   handshake: PROTOCOL_HANDSHAKES.COMMAND_REQUEST
@@ -335,6 +376,7 @@ export class BridgeDaemon {
   pairingPageOpening: Promise<PairingPageOpen> | null;
   lastPairingPageOpen: PairingPageOpen | null;
   pairingPage: ReturnType<typeof createPairingPage> | null;
+  bridgeVersionRefusal: { pairingId: string; refusal: BridgeVersionRefusal } | null;
   private stoppedResolvers: Array<() => void>;
   private stopped: boolean;
 
@@ -412,6 +454,7 @@ export class BridgeDaemon {
     this.pairingPageOpening = null;
     this.lastPairingPageOpen = null;
     this.pairingPage = null;
+    this.bridgeVersionRefusal = null;
     this.stoppedResolvers = [];
     this.stopped = false;
   }
@@ -496,6 +539,8 @@ export class BridgeDaemon {
           this.leaseExpiresAt = Date.now() + BRIDGE_LEASE_MS;
           this.activePairingId = null;
         }
+        if (state?.role === "bridge" && this.sessionStore.activeBridgeSocket === socket)
+          this.bridgeVersionRefusal = null;
         this.tombstoneLostKeyedRequests(this.sessionStore.removeSocket(socket));
       });
     });
@@ -702,6 +747,11 @@ export class BridgeDaemon {
     const holds = this.holdSummary();
     const session = this.sessionStore.activeSession;
     const exitAt = this.idleTimer?.exitAt ?? null;
+    const refusal = this.config.pairings.some(
+      (pairing) => pairing.pairingId === this.bridgeVersionRefusal?.pairingId
+    )
+      ? this.bridgeVersionRefusal
+      : null;
     return {
       productVersion: this.productVersion,
       protocolVersion: PROTOCOL_VERSION,
@@ -717,7 +767,8 @@ export class BridgeDaemon {
       bridge: {
         connected: this.sessionStore.hasActiveBridge(),
         worldId: session?.world.id ?? null,
-        worldTitle: session?.world.title ?? null
+        worldTitle: session?.world.title ?? null,
+        ...(refusal ? { versionRefusal: refusal.refusal } : {})
       },
       requests: { pending: holds.pendingRequests },
       approvals: { pending: holds.pendingApprovals },
@@ -1010,7 +1061,9 @@ export class BridgeDaemon {
           error: rejection(MODULE_HELLO_ORIGIN)
         });
       } else if (state.role === "unknown" && message.type === MESSAGE_TYPES.BRIDGE_HELLO) {
-        sendJson(socket, createBridgeHelloAck({ ok: false, error: rejection(MODULE_HELLO_ORIGIN) }));
+        const error = rejection(MODULE_HELLO_ORIGIN);
+        this.recordBridgeVersionRefusal(state, message, error);
+        sendJson(socket, createBridgeHelloAck({ ok: false, error }));
       } else if (state.role === "cli" && message.type === MESSAGE_TYPES.COMMAND_REQUEST) {
         sendJson(
           socket,
@@ -1108,6 +1161,32 @@ export class BridgeDaemon {
     }
 
     socket.close(1008, "Unsupported message type");
+  }
+
+  // Only a hello that proves a stored pairing is recorded: any local page can send a hello, and an
+  // unauthenticated one must not steer the update guidance shown to the user.
+  recordBridgeVersionRefusal(
+    state: ConnectionState,
+    message: Record<string, unknown>,
+    error: { code: string; details?: Record<string, unknown> }
+  ) {
+    const details = error.details ?? {};
+    const { expectedVersion, actualVersion, staleComponent } = details;
+    if (
+      error.code !== ERROR_CODES.UNSUPPORTED_PROTOCOL_VERSION ||
+      typeof actualVersion !== "string" ||
+      !REFUSED_VERSION.test(actualVersion) ||
+      typeof expectedVersion !== "string" ||
+      typeof staleComponent !== "string"
+    ) {
+      return;
+    }
+    const pairing = matchHelloPairing(this.config.pairings, state.origin, message);
+    if (!pairing) return;
+    this.bridgeVersionRefusal = {
+      pairingId: pairing.pairingId,
+      refusal: { at: new Date().toISOString(), expectedVersion, actualVersion, staleComponent }
+    };
   }
 
   persistConfig(patch: Partial<DaemonOwnedConfig>) {
@@ -1625,22 +1704,10 @@ export class BridgeDaemon {
       return;
     }
     if (message.type === MESSAGE_TYPES.BRIDGE_HELLO) {
-      const pairing = this.config.pairings.find((entry) => entry.pairingId === message.pairingId);
       const state = this.connectionStates.get(socket);
-      const credentialDigest =
-        typeof message.credential === "string" ? digestCredential(message.credential) : "";
+      const pairing = matchHelloPairing(this.config.pairings, state?.origin ?? null, message);
       const newSession = message.session as BridgeSessionInfo;
-      if (
-        !pairing ||
-        !state?.origin ||
-        pairing.origin !== state.origin ||
-        pairing.worldId !== newSession.world.id ||
-        pairing.userId !== newSession.user.id ||
-        pairing.clientId !== message.clientId ||
-        newSession.moduleId !== MODULE_ID ||
-        !newSession.user.isGM ||
-        !equalSecret(credentialDigest, pairing.credentialDigest)
-      ) {
+      if (!state || !pairing) {
         sendJson(
           socket,
           createBridgeHelloAck({
@@ -1690,6 +1757,7 @@ export class BridgeDaemon {
       for (const tracked of this.pendingApprovals.values()) tracked.pollId = null;
       this.cachedWorldId = idempotencyScope;
       const { lostKeyedRequests } = this.sessionStore.registerBridge(socket, newSession);
+      this.bridgeVersionRefusal = null;
       this.tombstoneLostKeyedRequests(lostKeyedRequests);
       sendJson(
         socket,
