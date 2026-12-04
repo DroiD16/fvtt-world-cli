@@ -142,7 +142,8 @@ the scheduled idle exit time. Reading it registers no client and does not move t
 `bridge.versionRefusal` appears after the daemon refused a GM client's hello for its protocol
 version. It holds `at`, `expectedVersion`, `actualVersion`, and `staleComponent`, and it is
 recorded only when the refused hello still matches a stored pairing, including its credential, so
-an unpaired page cannot set it. The next compatible bridge connection clears it.
+an unpaired page cannot set it. A compatible bridge connecting or disconnecting clears it, and it
+disappears with the pairing that sent the refused hello.
 
 `POST /daemon/shutdown` takes `{ instanceId, mode }`. `mode` is `ifIdle` for an automatic
 replacement, which the daemon refuses with `DAEMON_BUSY` while anything

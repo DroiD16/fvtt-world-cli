@@ -616,7 +616,7 @@ describe("authorization daemon", () => {
       ["0.9.0", "module"],
       ["99.0.0", "cli-daemon"]
     ])(
-      "records a paired module's hello from release %s and names the %s as older",
+      "records a paired module's hello from release %s, names the %s as older, and keeps it after the refused socket closes",
       async (version, stale) => {
         const daemon = await startPairedDaemon();
 
@@ -628,6 +628,7 @@ describe("authorization daemon", () => {
           error: { code: ERROR_CODES.UNSUPPORTED_PROTOCOL_VERSION, details: { staleComponent: stale } }
         });
         expect(close.code).toBe(1008);
+        await vi.waitFor(() => expect(daemon.server?.clients.size).toBe(0));
         const info = daemon.describe();
         expect(info.bridge).toEqual({
           connected: false,
@@ -652,6 +653,31 @@ describe("authorization daemon", () => {
       const { ack } = await connectHarnessBridge(daemon, { pairingId: "pair-1", credential }, sockets);
 
       expect(ack).toMatchObject({ type: MESSAGE_TYPES.BRIDGE_HELLO_ACK, ok: true });
+      expect(daemon.describe().bridge).not.toHaveProperty("versionRefusal");
+    });
+
+    it("drops the record once the compatible bridge that was connected beside it disconnects", async () => {
+      const daemon = await startPairedDaemon();
+      const { socket } = await connectHarnessBridge(daemon, { pairingId: "pair-1", credential }, sockets);
+      await sendSkewedHello(daemon, "0.9.0");
+      expect(daemon.describe().bridge).toMatchObject({ connected: true, versionRefusal: expect.any(Object) });
+
+      const dropped = closed(socket);
+      socket.terminate();
+      await dropped;
+
+      await vi.waitFor(() => expect(daemon.describe().bridge.connected).toBe(false));
+      expect(daemon.describe().bridge).not.toHaveProperty("versionRefusal");
+    });
+
+    it("stops reporting the record once its pairing is revoked", async () => {
+      const daemon = await startPairedDaemon();
+      await sendSkewedHello(daemon, "0.9.0");
+      expect(daemon.describe().bridge.versionRefusal).toBeDefined();
+
+      const cli = await connectCli(daemon, daemon.config.deviceCredential);
+      expect((await control(cli, "revoke-1", "auth.revoke", { pairingId: "pair-1" })).ok).toBe(true);
+
       expect(daemon.describe().bridge).not.toHaveProperty("versionRefusal");
     });
 

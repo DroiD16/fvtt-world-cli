@@ -377,7 +377,7 @@ export class BridgeDaemon {
   pairingPageOpening: Promise<PairingPageOpen> | null;
   lastPairingPageOpen: PairingPageOpen | null;
   pairingPage: ReturnType<typeof createPairingPage> | null;
-  bridgeVersionRefusal: BridgeVersionRefusal | null;
+  bridgeVersionRefusal: { pairingId: string; refusal: BridgeVersionRefusal } | null;
   private stoppedResolvers: Array<() => void>;
   private stopped: boolean;
 
@@ -540,6 +540,8 @@ export class BridgeDaemon {
           this.leaseExpiresAt = Date.now() + BRIDGE_LEASE_MS;
           this.activePairingId = null;
         }
+        if (state?.role === "bridge" && this.sessionStore.activeBridgeSocket === socket)
+          this.bridgeVersionRefusal = null;
         this.tombstoneLostKeyedRequests(this.sessionStore.removeSocket(socket));
       });
     });
@@ -746,6 +748,11 @@ export class BridgeDaemon {
     const holds = this.holdSummary();
     const session = this.sessionStore.activeSession;
     const exitAt = this.idleTimer?.exitAt ?? null;
+    const refusal = this.config.pairings.some(
+      (pairing) => pairing.pairingId === this.bridgeVersionRefusal?.pairingId
+    )
+      ? this.bridgeVersionRefusal
+      : null;
     return {
       productVersion: this.productVersion,
       protocolVersion: PROTOCOL_VERSION,
@@ -762,7 +769,7 @@ export class BridgeDaemon {
         connected: this.sessionStore.hasActiveBridge(),
         worldId: session?.world.id ?? null,
         worldTitle: session?.world.title ?? null,
-        ...(this.bridgeVersionRefusal ? { versionRefusal: this.bridgeVersionRefusal } : {})
+        ...(refusal ? { versionRefusal: refusal.refusal } : {})
       },
       requests: { pending: holds.pendingRequests },
       approvals: { pending: holds.pendingApprovals },
@@ -1171,16 +1178,15 @@ export class BridgeDaemon {
       typeof actualVersion !== "string" ||
       !REFUSED_VERSION.test(actualVersion) ||
       typeof expectedVersion !== "string" ||
-      typeof staleComponent !== "string" ||
-      !matchHelloPairing(this.config.pairings, state.origin, message)
+      typeof staleComponent !== "string"
     ) {
       return;
     }
+    const pairing = matchHelloPairing(this.config.pairings, state.origin, message);
+    if (!pairing) return;
     this.bridgeVersionRefusal = {
-      at: new Date().toISOString(),
-      expectedVersion,
-      actualVersion,
-      staleComponent
+      pairingId: pairing.pairingId,
+      refusal: { at: new Date().toISOString(), expectedVersion, actualVersion, staleComponent }
     };
   }
 
