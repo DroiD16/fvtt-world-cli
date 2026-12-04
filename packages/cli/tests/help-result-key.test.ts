@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createProgram } from "../src/index.js";
 import { createWritableBuffer } from "./helpers/cli-harness.js";
 
-const LOCAL_ONLY_COMMANDS = new Set(["config", "auth", "bridge", "skill", "docs", "exec"]);
+const LOCAL_ONLY_COMMANDS = new Set(["config", "auth", "bridge", "mcp", "skill", "docs", "exec"]);
 
 function leafCommands(command: Command, path: string[] = []): { path: string; command: Command }[] {
   return command.commands.flatMap((sub) => {

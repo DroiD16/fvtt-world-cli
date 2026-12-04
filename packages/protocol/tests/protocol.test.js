@@ -8501,6 +8501,8 @@ describe("command descriptions and metadata", () => {
       "scene.pull-users",
       "journal.show",
       "image.show",
+      "canvas.pan",
+      "canvas.view-scene",
       "approval.cancel"
     ]);
     for (const name of SIDE_EFFECT_COMMANDS) {
