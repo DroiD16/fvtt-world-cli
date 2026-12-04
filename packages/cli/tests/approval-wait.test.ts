@@ -749,7 +749,7 @@ describe("approval wait core", () => {
 
     const result = await wait!.poll();
 
-    expect(result).toEqual({ kind: "settled", envelope: deliveredSuccess() });
+    expect(result).toEqual({ kind: "settled", envelope: deliveredSuccess(), outcome: "approved" });
     expect(harness.sleeps).toEqual([APPROVAL_EMPTY_POLL_DELAY_MS]);
   });
 

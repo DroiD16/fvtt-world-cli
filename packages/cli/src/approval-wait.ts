@@ -58,8 +58,9 @@ export interface ApprovalPollOptions {
   once?: boolean;
 }
 
-export type ApprovalPollResult =
-  { kind: "settled"; envelope: CommandResponseEnvelope } | { kind: "pending"; pending: PendingApproval };
+export type ApprovalOutcome = "approved" | "denied" | "timeout" | "cancelled";
+
+export type ApprovalPollResult = SettledStep | { kind: "pending"; pending: PendingApproval };
 
 export interface ApprovalWait {
   pending: PendingApproval;
@@ -74,11 +75,13 @@ export interface ApprovalWaitOptions extends ApprovalWaitCoreOptions {
 }
 
 type WaitStep =
-  | { kind: "settled"; envelope: CommandResponseEnvelope }
+  | { kind: "settled"; envelope: CommandResponseEnvelope; outcome?: ApprovalOutcome }
   | { kind: "pending" }
   | { kind: "transport"; envelope: CommandResponseEnvelope; connectionLost: boolean };
 
 type SettledStep = Extract<WaitStep, { kind: "settled" }>;
+
+const TERMINAL_OUTCOMES: ReadonlySet<string> = new Set(["denied", "timeout", "cancelled"]);
 
 export function readPendingApproval(response: CommandResponseEnvelope): PendingApproval | null {
   const details = readPendingApprovalDetails(response);
@@ -197,7 +200,12 @@ export function createApprovalWait({
     }
 
     if (report.outcome !== "approved") {
-      return { kind: "settled", envelope: outcomeEnvelope(String(report.outcome)) };
+      const outcome = String(report.outcome);
+      return {
+        kind: "settled",
+        envelope: outcomeEnvelope(outcome),
+        ...(TERMINAL_OUTCOMES.has(outcome) ? { outcome: outcome as ApprovalOutcome } : {})
+      };
     }
 
     if (!isCommandResponseEnvelope(report.response, [MESSAGE_TYPES.COMMAND_RESPONSE])) {
@@ -205,11 +213,12 @@ export function createApprovalWait({
         kind: "settled",
         envelope: indeterminate("The GM allowed the command, but its response was not delivered.", {
           outcome: "approved"
-        })
+        }),
+        outcome: "approved"
       };
     }
 
-    return { kind: "settled", envelope: report.response };
+    return { kind: "settled", envelope: report.response, outcome: "approved" };
   }
 
   async function pollOnce(
@@ -357,7 +366,7 @@ export function createApprovalWait({
         pollAbort = null;
 
         if (step.kind === "settled") {
-          return { kind: "settled", envelope: step.envelope };
+          return step;
         }
         if (once) {
           return stillPending;

@@ -620,7 +620,9 @@ and `indeterminate`. An unknown action mutation or bulk element takes precedence
 outcome. `FOG_RESET_UNCONFIRMED` also produces an `indeterminate` outcome because the reset was
 dispatched without confirmation.
 Known `mutation` and `reconciliation` markers remain in `operation` alongside any
-`confirmation`. Inline `data` contains the command result, or `error` with the full protocol
+`confirmation`. When the operation waited for a GM decision, `operation.approval` holds the
+`approvalId` and, when known, the `outcome`: `approved`, `denied`, `timeout`, or `cancelled`.
+It is present even when the decision arrived within the inline wait. Inline `data` contains the command result, or `error` with the full protocol
 error. Cached delivery replaces `data` with `resultId`, UTF-8 `byteLength`, a text `preview`,
 `incomplete`, and `nextOffset`. Delivery mode `unavailable` with `reason: RESULT_TOO_LARGE`
 retains the operation outcome when its payload exceeds cache capacity. Cached data expires after

@@ -125,10 +125,60 @@ describe("MCP approval continuation", () => {
         localSuccessEnvelope({ status: "resolved", outcome: "approved", response: terminal })
       );
       const resumed = await manager.await(approvalId, scope(), true);
-      expect(resumed).toEqual(direct);
+      expect(resumed).toEqual({
+        ...direct,
+        operation: { ...direct.operation, approval: { approvalId, outcome: "approved" } }
+      });
       expect(vi.getTimerCount()).toBe(0);
     }
   );
+  it("marks an operation settled by a GM decision within the inline wait, and only that one", async () => {
+    const terminal = { ...localSuccessEnvelope({ actor: { id: "actor" } }), id: approvalId };
+    const send = vi.fn(async ({ command }) =>
+      command === "actor.update"
+        ? pending()
+        : localSuccessEnvelope({ status: "resolved", outcome: "approved", response: terminal })
+    );
+    const manager = createApprovalManager(harness(send));
+
+    const approved = await manager.execute("actor.update", {}, scope(1000));
+
+    expect(approved.operation).toMatchObject({
+      status: "succeeded",
+      requestId: "initial-request",
+      approval: { approvalId, outcome: "approved" }
+    });
+
+    const deniedId = "zyxwvutsrqponMLKJIH987";
+    send.mockResolvedValueOnce({
+      ...localErrorEnvelope("APPROVAL_PENDING", "wait", {
+        approvalId: deniedId,
+        expiresAt: Date.now() + 60000,
+        command: "actor.update",
+        createdForRequest: true
+      }),
+      id: "denied-request"
+    });
+    send.mockResolvedValueOnce(localSuccessEnvelope({ status: "resolved", outcome: "denied" }));
+    const denied = await manager.execute("actor.update", {}, scope(1000));
+    expect(denied.operation).toMatchObject({
+      status: "failed",
+      error: { code: "APPROVAL_DENIED" },
+      approval: { approvalId: deniedId, outcome: "denied" }
+    });
+
+    send.mockResolvedValueOnce({ ...localSuccessEnvelope({ actor: { id: "actor" } }), id: "plain" });
+    const plain = await manager.execute("actor.update", {}, scope(1000));
+    expect(plain.operation).not.toHaveProperty("approval");
+
+    send.mockResolvedValueOnce({ ...localSuccessEnvelope({ content: "YWJj" }), id: "read" });
+    const download = await manager.execute("file.read", {}, scope(1000), {
+      tool: "file_download",
+      finalize: async () => ({ destinationPath: "destination", size: 3 })
+    });
+    expect(download.operation).toMatchObject({ status: "succeeded" });
+    expect(download.operation).not.toHaveProperty("approval");
+  });
   it("uses one download write across concurrent awaits and rejects lost adapter contexts", async () => {
     vi.useFakeTimers();
     let finishWrite: (value: unknown) => void = () => {};

@@ -4,6 +4,7 @@ import {
   localErrorEnvelope,
   readPendingApproval,
   type CommandResponseEnvelope,
+  type ApprovalOutcome,
   type ApprovalWait
 } from "fvtt-world-cli/lib";
 import { untilAborted } from "./abort.js";
@@ -14,6 +15,11 @@ import type { Operation, ResultStore } from "./results.js";
 export const DEFAULT_APPROVAL_INLINE_WAIT_MS = 45_000;
 const RETENTION_MS = 15 * 60_000;
 const ADAPTER_PREFIX = "mcp-download-";
+const OUTCOME_CODES: Record<string, ApprovalOutcome> = {
+  APPROVAL_DENIED: "denied",
+  APPROVAL_TIMEOUT: "timeout",
+  APPROVAL_CANCELLED: "cancelled"
+};
 
 export interface CallScope {
   deadlineAt: number;
@@ -29,6 +35,7 @@ interface Context {
   response?: CommandResponseEnvelope;
   pending?: ReturnType<typeof readPendingApproval>;
   wait?: ApprovalWait;
+  approvalOutcome?: ApprovalOutcome;
   adapterId?: string;
   finalize?: (response: CommandResponseEnvelope) => Promise<unknown>;
   writing?: Promise<void>;
@@ -107,9 +114,18 @@ export function createApprovalManager(
       ["APPROVAL_UNKNOWN", "BRIDGE_DISCONNECTED", "BRIDGE_TIMEOUT", "FOG_RESET_UNCONFIRMED"].includes(
         response.error?.code ?? ""
       );
+    const approvalOutcome = context.approvalOutcome ?? OUTCOME_CODES[response.error?.code ?? ""];
     context.final = {
       operation: {
         ...context.identity,
+        ...(context.pending
+          ? {
+              approval: {
+                approvalId: context.adapterId ?? context.pending.approvalId,
+                ...(approvalOutcome ? { outcome: approvalOutcome } : {})
+              }
+            }
+          : {}),
         requestId: context.identity.requestId ?? response.id,
         status: response.ok ? "succeeded" : "failed",
         outcome: indeterminate
@@ -179,6 +195,7 @@ export function createApprovalManager(
     if (!context.wait) return pendingResult(context);
     const outcome = await context.wait.poll({ ...call, once });
     if (outcome.kind === "pending") return pendingResult(context);
+    if (outcome.outcome) context.approvalOutcome = outcome.outcome;
     return finish(context, outcome.envelope, call);
   }
   function contextFor(approvalId: string): Context {
