@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 
 import { build } from "esbuild";
 
@@ -21,5 +21,3 @@ if (commanderInputs.length > 0) {
   throw new Error(`MCP must not load Commander: ${commanderInputs.join(", ")}`);
 }
 writeFileSync("dist/build.meta.json", JSON.stringify(result.metafile, null, 2));
-mkdirSync("dist/docs", { recursive: true });
-cpSync("../../docs/agent-workflow.md", "dist/docs/agent-workflow.md");

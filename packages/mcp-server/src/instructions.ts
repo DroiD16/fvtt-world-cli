@@ -18,7 +18,6 @@ export const WORKFLOW_SECTIONS = [
 function readWorkflow() {
   const directory = dirname(fileURLToPath(import.meta.url));
   for (const path of [
-    resolve(directory, "docs/agent-workflow.md"),
     resolve(directory, "../docs/agent-workflow.md"),
     resolve(directory, "../../../docs/agent-workflow.md")
   ]) {
