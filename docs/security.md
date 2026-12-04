@@ -343,26 +343,18 @@ writing content. A concurrent replacement of the destination parent can still le
 file outside the allowed directory. The server writes no downloaded content there and does not
 attempt cleanup of an arbitrary external path. Existing destination files are not overwritten.
 
-### Claude Desktop extension
+### Host permissions and local state
 
-The extension runs its server and its managed daemon as processes of the signed-in user, with
-the same trust boundary as `mcp serve`: loopback transport, the device credential from the
-per-user configuration, the world's command policy, and GM approval. The *File folders* setting
-is the only source of allowed directories for the extension; with no folders, the local file
-tools are not registered. Tool permissions that Claude Desktop remembers, such as *Always allow*,
-cover calling a tool and never replace the command policy or a GM decision in Foundry.
+Tool permissions that an MCP host remembers, such as an *always allow* choice, cover calling a
+tool and never replace the command policy or a GM decision in Foundry. An *always allow* on
+`command_write` also covers commands such as `macro.execute`; only the world's command policy
+limits them.
 
-This release does not sign the extension. Its integrity rests on downloading
-`fvtt-world-cli.mcpb` from the project's GitHub releases, and Claude Desktop cannot attest who
-built the file. Signing is planned as a separate step once the extension has been checked on real
-installations.
-
-The extension's files hold no local state. The configuration, the device credential, the pairing
+The MCP server keeps no files of its own. The configuration, the device credential, the pairing
 page token, the pairings, and `logs/daemon.log` live in the per-user configuration directory,
-shared with the CLI and `mcp serve`. Updating or removing the extension is therefore expected to
-leave them in place, so a reinstall reuses the existing pairings; how Claude Desktop updates and
-removes an extension has not been checked yet. A daemon that was running exits after its idle
-grace once nothing holds it, and a newer release replaces an idle one of an older release under
+shared with the CLI. Removing the MCP entry or the npm package leaves them in place, so a
+reinstall reuses the existing pairings. A daemon that was running exits after its idle grace once
+nothing holds it, and a newer release replaces an idle one of an older release under
 the rules in [Daemon lifecycle](#daemon-lifecycle). Cleanup is manual. The daemon performs
 `auth list`, `auth revoke <pairingId>`, and `auth prune`, so these commands work only while a
 daemon runs; deleting the configuration directory removes all local state without one.

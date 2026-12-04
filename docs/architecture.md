@@ -162,24 +162,14 @@ application. Build-time workspace dependencies are bundled, so the installed CLI
 separately published MCP package, and the barrel always resolves to its source inside the
 repository. stdout carries MCP messages and diagnostics use stderr.
 
-The server ships in two forms that share this code. `mcp serve` runs inside the npm package and
-starts a managed daemon as `bridge serve --managed` from the same executable. The Claude Desktop
-extension, `fvtt-world-cli.mcpb`, is one ESM file built from its entry module,
-`packages/mcp-server/src/entry.ts`. The bundle inlines every dependency,
-including the daemon, pino, and ws; a `createRequire` banner lets their CommonJS code load
-inside the ESM bundle, and the build fails if Commander or any import other than a Node.js
-built-in remains. That file starts its managed daemon by running itself with `daemon --managed`,
-so the extension needs neither npm nor the CLI. A `package.json` at the bundle root declares the
-ES module type, without which Node.js 20.0 refuses to load the file, and supplies the product
-version that the daemon reports. Both forms use the same per-user configuration,
-lock, and lifecycle rules, so a daemon started by one serves the other when their releases match.
+The server ships only inside the npm package. A client starts it from the installed binary as
+`fvtt-world-cli mcp serve` rather than through `npx`, so the CLI, the skill, the MCP server, and the
+daemon on a machine come from one release and update together. `mcp serve` starts a managed daemon
+as `bridge serve --managed` from the same executable. Managed and hand-started daemons use the same
+per-user configuration, lock, and lifecycle rules, so a daemon started either way serves both MCP
+and CLI clients when their releases match. The release pipeline builds no separate MCP artifact.
 
-The extension manifest passes the *File folders* setting after a final `--allow-dirs` argument,
-one folder per argument. The setting defaults to an empty list, because MCPB's reference configuration code keeps an
-unset optional placeholder as literal text; an empty list reaches the server as no folders.
-The release workflow builds the extension together with the module archive and npm package, checks
-that the packed manifest carries the release version, and attaches it to the GitHub release.
-The extension's files hold no configuration, pairings, or logs, so updating or removing the
-extension is expected to leave those in place. How Claude Desktop updates and removes an
-extension has not been checked yet. A daemon that is still running follows the idle and
-replacement rules above.
+Agents choose between the two interfaces by one rule that does not depend on the app: connected
+MCP tools first, the CLI with its skill otherwise, and a suggestion to connect MCP when the CLI is
+blocked. Whether an app offers a shell, network access, or a sandbox changes between app versions,
+so the project keeps no per-app list or recommendation.
