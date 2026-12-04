@@ -221,7 +221,7 @@ export function createApprovalManager(
         tool?: string;
         identity?: Operation;
         finalize?: (response: CommandResponseEnvelope) => Promise<unknown>;
-        inlineDeadlineAt?: number;
+        dispatchWaitMs?: number;
       } = {}
     ): Promise<OperationResult> {
       prune();
@@ -242,13 +242,14 @@ export function createApprovalManager(
       }
       active.add(context);
       let dispatched = false;
-      return withCall(scope, async (call) => {
-        const inlineCall = {
-          ...call,
-          deadlineAt: Math.min(call.deadlineAt, options.inlineDeadlineAt ?? Infinity)
-        };
+      const extended = options.dispatchWaitMs !== undefined;
+      const dispatchScope = extended
+        ? { ...scope, deadlineAt: Math.max(scope.deadlineAt, Date.now() + options.dispatchWaitMs!) }
+        : scope;
+      return withCall(dispatchScope, async (call) => {
+        const inlineCall = { ...call, deadlineAt: scope.deadlineAt };
         try {
-          const client = await connection.client({ ...scope, deadlineAt: inlineCall.deadlineAt });
+          const client = await connection.client(scope);
           const info = await untilAborted(
             connection.info(inlineCall).catch(() => null),
             call.signal
@@ -276,7 +277,8 @@ export function createApprovalManager(
             command,
             params,
             timeoutMs: Math.max(1, call.deadlineAt - Date.now()),
-            signal: call.signal
+            signal: call.signal,
+            ...(extended ? { warnTimeout: false } : {})
           });
           context.identity.requestId = response.id;
           const pendingContext = attachPending(context, response);

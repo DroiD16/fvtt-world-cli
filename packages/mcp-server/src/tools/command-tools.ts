@@ -128,14 +128,10 @@ export function registerCommandTools(registry: ToolRegistry) {
             `Use ${readOnly ? "command_write" : "command_read"} for this command.`,
             { command: args.name }
           );
-        const runWaitMs = commandRunWaitMs(args.name, args.params);
-        const runScope =
-          runWaitMs === undefined
-            ? scope
-            : { ...scope, deadlineAt: Math.max(scope.deadlineAt, Date.now() + runWaitMs) };
-        return registry.approvals.execute(args.name, args.params, runScope, {
+        const dispatchWaitMs = commandRunWaitMs(args.name, args.params);
+        return registry.approvals.execute(args.name, args.params, scope, {
           tool,
-          inlineDeadlineAt: scope.deadlineAt
+          ...(dispatchWaitMs === undefined ? {} : { dispatchWaitMs })
         });
       }
     );

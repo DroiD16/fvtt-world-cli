@@ -129,14 +129,17 @@ describe("MCP tools", () => {
     await call("command_write", { name: "macro.execute", params: { macroId: "m", timeoutMs: 120000 } });
     await call("command_write", { name: "macro.execute", params: { macroId: "m" } });
     await call("command_write", { name: "actor.delete", params: { actorId: "a" } });
-    const timeouts = (send.mock.calls as unknown as [{ timeoutMs: number }][]).map(
-      ([request]) => request.timeoutMs
-    );
+    await call("command_write", { name: "macro.execute", params: { macroId: "m", timeoutMs: 1e12 } });
+    const requests = send.mock.calls as unknown as [{ timeoutMs: number; warnTimeout?: boolean }][];
+    const timeouts = requests.map(([request]) => request.timeoutMs);
     expect(timeouts[0]).toBeGreaterThan(120000);
     expect(timeouts[0]).toBeLessThanOrEqual(125000);
     expect(timeouts[1]).toBeGreaterThan(30000);
     expect(timeouts[1]).toBeLessThanOrEqual(35000);
     expect(timeouts[2]).toBeLessThanOrEqual(50);
+    expect(timeouts[3]).toBeGreaterThan(30000);
+    expect(timeouts[3]).toBeLessThanOrEqual(35000);
+    expect(requests.map(([request]) => request.warnTimeout)).toEqual([false, false, undefined, false]);
   });
   it("returns a held macro execution as pending within the inline wait", async () => {
     const { call, send } = await harness();
