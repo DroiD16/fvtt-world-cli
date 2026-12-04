@@ -572,10 +572,10 @@ underlying mutation outcome.
 
 When the MCP server launches, it connects to the daemon and starts a managed one if none is
 running, and it reconnects the same way after an unexpected disconnect. While that connection is
-being established, a call that would send a request returns `DAEMON_UNAVAILABLE` with
-`details.starting: true` and `details.delivery: not_sent`; nothing was sent. `bridge_status`
-reports `daemon: {available: false, starting: true}`, `command_list` and `command_describe` report
-the policy reason `starting`, and `approval_await` keeps reporting `approval_pending`.
+being established, `bridge_status` reports `daemon: {available: false, starting: true}`,
+`command_list` and `command_describe` report the policy reason `starting`, and `approval_await`
+keeps reporting `approval_pending`. Other calls return `DAEMON_UNAVAILABLE` with
+`details.starting: true` and `details.delivery: not_sent`; nothing was sent.
 
 `status: approval_pending` includes the known `approvalId`, expiry, and continuation tool.
 An idempotency key is present only when supplied for the original operation. The status means

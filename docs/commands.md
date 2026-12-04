@@ -330,7 +330,9 @@ next daemon start needs *Connect* in the GM client, as after any other daemon re
 
 Both commands use the daemon's HTTP control routes, which keep one contract across releases, so
 `bridge status` also reports a daemon from another release. `bridge stop` stops only a managed
-daemon; [Protocol](protocol.md#process-control-routes) lists its outcomes.
+daemon. It cancels open GM decisions, gives in-flight requests a few seconds to finish, and reports
+any it could not settle as indeterminate; [Protocol](protocol.md#process-control-routes) lists its
+outcomes.
 
 ## Local configuration
 
