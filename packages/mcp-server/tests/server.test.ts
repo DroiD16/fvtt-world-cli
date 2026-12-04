@@ -264,6 +264,54 @@ describe("MCP tools", () => {
       userGuidance: guidance
     });
   });
+  it.each([
+    [
+      "a refused module release",
+      { connected: false, worldId: null, versionRefusal: { staleComponent: "module" } },
+      "moduleOutdated"
+    ],
+    ["a fresh daemon", { connected: false, worldId: null }, "noWorld"],
+    ["a world that dropped", { connected: false, worldId: "world" }, "disconnected"]
+  ] as const)(
+    "gives a command that found no bridge the same guidance as bridge_status for %s",
+    async (_label, bridge, key) => {
+      const info = async () => ({
+        protocolVersion: PROTOCOL_VERSION,
+        instanceId: "11111111-1111-1111-1111-111111111111",
+        bridge: { worldTitle: null, ...bridge }
+      });
+      const { call, send } = await harness(undefined, undefined, {
+        info
+      } as unknown as Partial<McpConnection>);
+      send.mockResolvedValue(localErrorEnvelope("BRIDGE_NOT_READY", "No GM client is connected"));
+
+      const failed = await call("command_read", { name: "actor.get", params: { actorId: "a" } });
+      const status = await call("bridge_status");
+
+      expect(failed.data).toMatchObject({
+        error: { code: "BRIDGE_NOT_READY" },
+        userGuidance: USER_GUIDANCE[key]
+      });
+      expect(status.data.userGuidance).toBe(USER_GUIDANCE[key]);
+    }
+  );
+  it("falls back to the static not-connected guidance when the daemon info cannot be read", async () => {
+    const info = vi.fn(async () => {
+      throw new DaemonTransportError("DAEMON_UNAVAILABLE", "gone", {});
+    });
+    const { call, send } = await harness(undefined, undefined, { info } as unknown as Partial<McpConnection>);
+    send.mockResolvedValue(localErrorEnvelope("BRIDGE_NOT_READY", "No GM client is connected"));
+
+    const failed = await call("command_read", { name: "actor.get", params: { actorId: "a" } });
+
+    expect(failed.data).toMatchObject({
+      error: { code: "BRIDGE_NOT_READY" },
+      userGuidance: USER_GUIDANCE.disconnected
+    });
+  });
+  it("tells the user that a previously connected tab reconnects by itself before asking for Connect", () => {
+    for (const key of ["noWorld", "disconnected"] as const) expect(USER_GUIDANCE[key]).toContain("by itself");
+  });
   it("keeps the connected world when a refusal was recorded beside a compatible bridge", async () => {
     const info = async () => ({
       protocolVersion: PROTOCOL_VERSION,

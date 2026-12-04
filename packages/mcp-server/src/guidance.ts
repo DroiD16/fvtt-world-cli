@@ -1,9 +1,14 @@
+import type { DaemonInfo } from "fvtt-world-cli/lib";
+import type { McpConnection } from "./connection.js";
+
+const BRIDGE_GUIDANCE_INFO_MS = 2000;
+
 export const USER_GUIDANCE = {
   starting: "The local helper is still starting, so nothing was sent. Retry the request in a moment.",
   unavailable:
     "The local helper could not start. Check the reported reason and daemon log, then restart the MCP connection in your app.",
   disconnected:
-    "Open your Foundry tab and click Connect in the World CLI controls on the left or in Authorization. Then repeat your request after checking the world and targets.",
+    "A Foundry world that was connected before reconnects by itself within a few seconds. If it stays disconnected, click Connect in the World CLI controls on the left or in Authorization. Once it is connected, repeat your request after checking the world and targets.",
   noWorld:
     "A Foundry world that was connected before reconnects by itself within a few seconds. If it stays disconnected, make sure fvtt-world-cli is installed through Foundry's package installer and enabled in your world, open the world as a GM, and click Connect in the World CLI controls or Authorization.",
   pairing:
@@ -22,10 +27,36 @@ export const USER_GUIDANCE = {
     "The local helper refused the Foundry module because the helper is from an older release. Update the npm package with npm install -g fvtt-world-cli@latest and restart the MCP connection in your app, then click Connect in the open Foundry world."
 } as const;
 
-export function guidanceForRefusal(staleComponent: string) {
+function guidanceForRefusal(staleComponent: string) {
   if (staleComponent === "module") return USER_GUIDANCE.moduleOutdated;
   if (staleComponent === "cli-daemon") return USER_GUIDANCE.helperOutdated;
   return USER_GUIDANCE.mismatch;
+}
+
+export function guidanceForBridge(bridge: DaemonInfo["bridge"]) {
+  if (bridge.connected) return undefined;
+  if (bridge.versionRefusal) return guidanceForRefusal(bridge.versionRefusal.staleComponent);
+  return bridge.worldId ? USER_GUIDANCE.disconnected : USER_GUIDANCE.noWorld;
+}
+
+export async function guidanceForFailure(
+  connection: McpConnection,
+  code: string,
+  details?: Record<string, unknown>,
+  signal?: AbortSignal
+) {
+  if (
+    (code === "BRIDGE_NOT_READY" || code === "BRIDGE_DISCONNECTED") &&
+    !details?.daemonStop &&
+    !details?.starting
+  ) {
+    const info = await connection
+      .info({ deadlineAt: Date.now() + BRIDGE_GUIDANCE_INFO_MS, ...(signal ? { signal } : {}) })
+      .catch(() => null);
+    const guidance = info ? guidanceForBridge(info.bridge) : undefined;
+    if (guidance) return guidance;
+  }
+  return guidanceForError(code, details);
 }
 
 export function guidanceForError(code: string, details?: Record<string, unknown>) {
