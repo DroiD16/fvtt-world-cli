@@ -23,7 +23,8 @@ afterEach(async () => {
 async function harness(
   inlineResultBytes = 1024 * 1024,
   revision: "2026-07-28" | "2025-11-25" = "2025-11-25",
-  overrides: Partial<McpConnection> = {}
+  overrides: Partial<McpConnection> = {},
+  approvalInlineWaitMs = 50
 ) {
   const send = vi.fn(async () => localSuccessEnvelope({ value: true }));
   const requestControl = vi.fn(async () => localSuccessEnvelope({ opened: true }));
@@ -43,7 +44,7 @@ async function harness(
   const server = await createMcpServer({
     connection,
     inlineResultBytes,
-    approvalInlineWaitMs: 50
+    approvalInlineWaitMs
   });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const handle = serveStdio(() => server, { transport: serverTransport });
@@ -140,6 +141,35 @@ describe("MCP tools", () => {
     expect(timeouts[3]).toBeGreaterThan(30000);
     expect(timeouts[3]).toBeLessThanOrEqual(35000);
     expect(requests.map(([request]) => request.warnTimeout)).toEqual([false, false, undefined, false]);
+  });
+  it("starts a macro execution's wait when it is sent, not when the connection is prepared", async () => {
+    let clockOffsetMs = 0;
+    const realNow = Date.now;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => realNow() + clockOffsetMs);
+    cleanups.push(async () => now.mockRestore());
+    const macroDurationMs = 59000;
+    const send = vi.fn(async ({ timeoutMs }: { timeoutMs: number }) =>
+      timeoutMs >= macroDurationMs
+        ? localSuccessEnvelope({ returned: 1 })
+        : localErrorEnvelope("BRIDGE_TIMEOUT", "The bridge did not answer in time")
+    );
+    const { call } = await harness(
+      undefined,
+      undefined,
+      {
+        client: async () => {
+          clockOffsetMs += 8000;
+          return { send } as never;
+        }
+      },
+      20000
+    );
+    const result = await call("command_write", {
+      name: "macro.execute",
+      params: { macroId: "m", timeoutMs: 60000 }
+    });
+    expect(result.operation).toMatchObject({ status: "succeeded" });
+    expect(send.mock.calls[0][0].timeoutMs).toBeGreaterThan(64000);
   });
   it("returns a held macro execution as pending within the inline wait", async () => {
     const { call, send } = await harness();

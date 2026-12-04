@@ -242,16 +242,11 @@ export function createApprovalManager(
       }
       active.add(context);
       let dispatched = false;
-      const extended = options.dispatchWaitMs !== undefined;
-      const dispatchScope = extended
-        ? { ...scope, deadlineAt: Math.max(scope.deadlineAt, Date.now() + options.dispatchWaitMs!) }
-        : scope;
-      return withCall(dispatchScope, async (call) => {
-        const inlineCall = { ...call, deadlineAt: scope.deadlineAt };
+      return withCall(scope, async (call) => {
         try {
           const client = await connection.client(scope);
           const info = await untilAborted(
-            connection.info(inlineCall).catch(() => null),
+            connection.info(call).catch(() => null),
             call.signal
           );
           if (info)
@@ -260,7 +255,7 @@ export function createApprovalManager(
               daemonInstanceId: info.instanceId,
               worldId: info.bridge.worldId
             };
-          if (call.signal.aborted || Date.now() >= inlineCall.deadlineAt)
+          if (call.signal.aborted || Date.now() >= call.deadlineAt)
             throw new McpAdapterError("DAEMON_UNAVAILABLE", "The call expired before command dispatch", {
               delivery: "not_sent"
             });
@@ -273,16 +268,25 @@ export function createApprovalManager(
           );
           if (context.adapterId) contexts.set(context.adapterId, context);
           dispatched = true;
-          const response = await client.send({
-            command,
-            params,
-            timeoutMs: Math.max(1, call.deadlineAt - Date.now()),
-            signal: call.signal,
-            ...(extended ? { warnTimeout: false } : {})
-          });
+          const dispatch = (sendCall: Call, warnTimeout?: false) =>
+            client.send({
+              command,
+              params,
+              timeoutMs: Math.max(1, sendCall.deadlineAt - Date.now()),
+              signal: sendCall.signal,
+              ...(warnTimeout === false ? { warnTimeout } : {})
+            });
+          const waitMs = options.dispatchWaitMs;
+          const response =
+            waitMs === undefined
+              ? await dispatch(call)
+              : await withCall(
+                  { deadlineAt: Math.max(call.deadlineAt, Date.now() + waitMs), signal: scope.signal },
+                  (sendCall) => dispatch(sendCall, false)
+                );
           context.identity.requestId = response.id;
           const pendingContext = attachPending(context, response);
-          if (pendingContext) return await resume(pendingContext, inlineCall);
+          if (pendingContext) return await resume(pendingContext, call);
           return await finish(context, response, call);
         } catch (error) {
           if (!dispatched && error instanceof McpAdapterError && error.code === "MCP_RESULT_BUDGET_TOO_SMALL")
