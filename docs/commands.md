@@ -16,10 +16,6 @@ fvtt-world-cli actor update --help
 shows CLI flags. Protocol names use dots; CLI commands use spaces. For example, `scene.token.get`
 becomes `scene token get`. Nested commands require the parent IDs as well as the target's ID.
 
-`commands --query` keeps the commands whose name, description, or parameter names contain every
-word, with name matches first. `--family` limits the list to one family, such as `actor`. MCP
-`command_list` takes the same `family` and `query` filters.
-
 With a bridge connected, discovery omits denied commands and marks approval requirements with
 `approval: true`. If the daemon or bridge is unavailable, it returns the static registry with
 `policy.applied: false`; `policy` sits at the top level of the response, beside `result`.
