@@ -92,5 +92,5 @@ fvtt-world-cli actor get --actor-id <id> --json
 ```
 
 Run `scene snapshot` and `canvas capture` as single calls with `--out <file>.png`, then open the
-image. `fvtt-world-cli docs` lists packaged references and `docs <name>` prints one; the registry and schemas outrank
-prose.
+image. `fvtt-world-cli docs` lists packaged references and `docs <name>` prints one; the registry
+and schemas outrank prose.

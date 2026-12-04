@@ -62,9 +62,9 @@ browser needs [pairing](#pair-the-foundry-gm-client).
 Local file listing and transfer need allowed folders. Each folder is two more arguments,
 `--allow-dir` and the folder path, repeated per folder; a path with spaces or Unicode stays one
 argument. Without `--allow-dir`, the `fileSourceDirectories` array in the
-[configuration file](commands.md#local-configuration) supplies the folders. Restarting the MCP connection
-applies a change of folders or a package upgrade. With no allowed folders, the file tools are
-absent. [MCP access](commands.md#mcp-access) describes the tools.
+[configuration file](commands.md#local-configuration) supplies the folders. Restarting the MCP
+connection applies a change of folders or a package upgrade. With no allowed folders, the file
+tools are absent. [MCP access](commands.md#mcp-access) describes the tools.
 
 ## Use the CLI
 
@@ -97,8 +97,8 @@ pairing code, and the daemon opens its pairing approval page in your default bro
 
 The page lists each request with its code, world, GM, browser label, client id, and Foundry
 address. A request deserves approval only when its Foundry address is the one you open Foundry at
-and its code matches the one Foundry shows. Any web page can send a pairing request, so the address is the check that
-matters.
+and its code matches the one Foundry shows. Any web page can send a pairing request, so the
+address is the check that matters.
 
 If the tab did not appear or you closed it, the page opens again on request: in an MCP app the
 agent calls `pairing_open`, and in a terminal `fvtt-world-cli auth open` does the same. The agent
