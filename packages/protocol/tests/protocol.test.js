@@ -30,6 +30,7 @@ import {
   DAEMON_STOP_REASONS,
   createDaemonStopCloseReason,
   familyOf,
+  findCommands,
   getCommandDescription,
   getCommandMetadata,
   hasSideEffect,
@@ -8570,6 +8571,93 @@ describe("command descriptions and metadata", () => {
         COMMAND_DEFINITIONS[name].description
       );
       expect(moduleProtocol.getCommandMetadata(name)).toEqual(getCommandMetadata(name));
+    }
+  });
+});
+
+describe("command catalog search", () => {
+  const lower = (value) => value.toLowerCase();
+  const paramNames = (name) => Object.keys(COMMAND_DEFINITIONS[name].paramsSchema.properties).map(lower);
+  const tierOf = (name, word) => {
+    if (lower(name).includes(word)) return 0;
+    if (lower(COMMAND_DEFINITIONS[name].description).includes(word)) return 1;
+    return paramNames(name).some((key) => key.includes(word)) ? 2 : -1;
+  };
+  /** @param {string} query @param {string} [family] */
+  const search = (query, family) => findCommands({ query, family }) ?? [];
+  const singleWordOrder = (word) =>
+    [0, 1, 2].flatMap((tier) => DISCOVERABLE_COMMAND_NAMES.filter((name) => tierOf(name, word) === tier));
+
+  it("lists the discoverable commands, or one family of them, without a query", () => {
+    expect(findCommands({})).toEqual([...DISCOVERABLE_COMMAND_NAMES]);
+    expect(findCommands({ family: "" })).toEqual([...DISCOVERABLE_COMMAND_NAMES]);
+    expect(findCommands({ family: "actor" })).toEqual(
+      DISCOVERABLE_COMMAND_NAMES.filter((name) => familyOf(name) === "actor")
+    );
+    expect(findCommands({ family: "nope" })).toEqual([]);
+  });
+
+  it("keeps exactly the commands that contain every word in some field", () => {
+    const words = ["actor", "item"];
+    const expected = DISCOVERABLE_COMMAND_NAMES.filter((name) =>
+      words.every((word) => tierOf(name, word) !== -1)
+    );
+    const result = search("actor item");
+    expect([...result].sort()).toEqual([...expected].sort());
+    expect(result.length).toBeLessThan(search("actor").length);
+  });
+
+  it("ignores case in the query and in the indexed fields", () => {
+    expect(search("ACTOR Item")).toEqual(search("actor item"));
+    expect(search("  journal\tPAGE  ")).toEqual(search("journal page"));
+  });
+
+  it("matches top-level parameter names that appear nowhere else", () => {
+    const [name, key] = DISCOVERABLE_COMMAND_NAMES.flatMap((candidate) =>
+      Object.keys(COMMAND_DEFINITIONS[candidate].paramsSchema.properties)
+        .filter((property) => tierOf(candidate, lower(property)) === 2)
+        .map((property) => [candidate, property])
+    )[0];
+    expect(search(key)).toContain(name);
+    expect(search(key.toUpperCase())).toContain(name);
+  });
+
+  it("ranks name matches above description matches above parameter matches, ties in registry order", () => {
+    const words = ["folder", "limit", "token"];
+    expect(new Set(words.flatMap((word) => search(word).map((name) => tierOf(name, word))))).toEqual(
+      new Set([0, 1, 2])
+    );
+    for (const word of words) expect(search(word), word).toEqual(singleWordOrder(word));
+    const ranked = search("journal page");
+    const bothInName = DISCOVERABLE_COMMAND_NAMES.filter(
+      (name) => name.includes("journal") && name.includes("page")
+    );
+    expect(ranked.slice(0, bothInName.length)).toEqual(bothInName);
+    expect(ranked.length).toBeGreaterThan(bothInName.length);
+  });
+
+  it("searches within a family and keeps the same relative order", () => {
+    const result = search("item", "actor");
+    expect(result.length).toBeGreaterThan(0);
+    expect(result).toEqual(search("item").filter((name) => familyOf(name) === "actor"));
+  });
+
+  it("matches special characters literally", () => {
+    expect(search(".")).toEqual([...DISCOVERABLE_COMMAND_NAMES]);
+    for (const query of [".*", "actor.*", "^actor", "actor(", "[item", "a|b", "\\d"]) {
+      expect(search(query), query).toEqual([]);
+    }
+    const dotted = search("scene.token");
+    expect(dotted).toEqual(
+      expect.arrayContaining(DISCOVERABLE_COMMAND_NAMES.filter((name) => name.includes("scene.token")))
+    );
+    expect(dotted.every((name) => tierOf(name, "scene.token") !== -1)).toBe(true);
+  });
+
+  it("returns null for a query without words", () => {
+    for (const query of ["", "   ", "\t\n"]) {
+      expect(findCommands({ query })).toBeNull();
+      expect(findCommands({ query, family: "actor" })).toBeNull();
     }
   });
 });

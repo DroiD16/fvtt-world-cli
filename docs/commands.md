@@ -7,6 +7,7 @@ a running daemon and an open, paired GM session; see [Getting started](getting-s
 
 ```bash
 fvtt-world-cli commands --json
+fvtt-world-cli commands --query "move file" --json
 fvtt-world-cli schema actor.update
 fvtt-world-cli actor update --help
 ```
@@ -414,7 +415,7 @@ The tools are:
 | Tool | Use |
 |---|---|
 | `bridge_status` | Inspect daemon, world readiness, policy availability, and allowed local directories |
-| `command_list({family?})` | Discover commands and their current policy when a bridge is connected |
+| `command_list({family?, query?})` | Discover or search commands and their current policy when a bridge is connected |
 | `command_describe({name})` | Read the exact registry request schema and command metadata |
 | `command_read({name, params})` | Run a discoverable read-only command |
 | `command_write({name, params})` | Run a discoverable mutation or other effect |

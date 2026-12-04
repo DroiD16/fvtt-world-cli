@@ -6146,6 +6146,27 @@ function getCommandMetadata(name) {
     discoverable: definition.discovery !== false
   };
 }
+function findCommands({ family, query }) {
+  const names = DISCOVERABLE_COMMAND_NAMES.filter((name) => !family || name.startsWith(`${family}.`));
+  if (query === void 0) return names;
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return null;
+  return names.flatMap((name, index) => {
+    const { description, paramsSchema } = COMMAND_DEFINITIONS[name];
+    const fields = [
+      name.toLowerCase(),
+      description.toLowerCase(),
+      Object.keys(paramsSchema.properties).map((key) => key.toLowerCase()).join(" ")
+    ];
+    const tiers = [0, 0, 0];
+    for (const word of words) {
+      const tier = fields.findIndex((field) => field.includes(word));
+      if (tier === -1) return [];
+      tiers[tier] += 1;
+    }
+    return [{ name, index, tiers }];
+  }).sort((a, b) => b.tiers[0] - a.tiers[0] || b.tiers[1] - a.tiers[1] || a.index - b.index).map((match) => match.name);
+}
 
 // packages/protocol/src/validation.js
 function isPlainObject(value) {
@@ -7361,6 +7382,7 @@ export {
   defaultProfile,
   estimateSearchIndexBytes,
   familyOf,
+  findCommands,
   getCommandDefinition,
   getCommandDescription,
   getCommandMetadata,

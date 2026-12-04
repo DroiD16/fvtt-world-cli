@@ -15,17 +15,22 @@ entry `{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }`.
 Check the bridge status and confirm the intended world and GM before work. Discover the command,
 inspect its request schema, and check the current world policy before dispatch. A static catalog
 without a connected bridge does not establish permission. A denied command is unavailable; report
-that the GM must enable it in Command permissions. Report a command absent from the catalog the
-same way. Do not seek another command with the same effect.
+that the GM must enable it in Command permissions. Report a command absent from the unfiltered
+catalog the same way; a search or family filter that misses the command is not absence, so search
+with other words or list the family. Do not seek another command with the same effect.
 
 Use typed commands through the bridge. Leave live world files and browser UI untouched. Ordinary
 payloads reject raw ownership; use dedicated ownership commands. Executable region behaviors,
 protected module settings, and compendium editing remain outside the supported write paths.
 
-CLI example: `commands --json`, then `schema <command>` and `<command path> --help`.
-MCP example: `command_list`, then `command_describe`. Use `command_read` only for read-only
-commands, and `command_write` for mutations and other effects, including shows, reloads, and GM view
-changes.
+When the command name is unknown, search the catalog with words. A command matches when every word
+occurs in its name, description, or a parameter name; name matches come first.
+
+CLI example: `commands --query "move file" --json`, then `schema <command>` and
+`<command path> --help`.
+MCP example: `command_list` with `{"query":"move file"}`, then `command_describe`. Use
+`command_read` only for read-only commands, and `command_write` for mutations and other effects,
+including shows, reloads, and GM view changes.
 
 ## targets
 

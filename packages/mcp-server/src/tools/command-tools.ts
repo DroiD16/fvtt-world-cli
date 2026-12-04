@@ -1,5 +1,6 @@
 import {
   DISCOVERABLE_COMMAND_NAMES,
+  findCommands,
   getCommandDefinition,
   getCommandMetadata,
   isReadOnlyCommand
@@ -63,15 +64,19 @@ function requireCommand(name: string) {
 export function registerCommandTools(registry: ToolRegistry) {
   registry.register(
     "command_list",
-    'List available command names, descriptions and current world policy. Example: {"family":"actor"}. Without a connected world policy is unknown; presence never grants permission.',
-    z.object({ family: z.string().optional() }).strict(),
+    'List available command names, descriptions and current world policy. Example: {"family":"actor"}. Search with words matched in names, descriptions and parameter names, best match first: {"query":"move file"}. Without a connected world policy is unknown; presence never grants permission.',
+    z
+      .object({
+        family: z.string().optional(),
+        query: z.string().regex(/\S/, "Pass at least one search word in query.").optional()
+      })
+      .strict(),
     { readOnly: true },
     async (args, scope) => {
+      const names = findCommands(args)!;
       const policy = await readWorldPolicy(registry.connection, scope);
       return registry.value("command_list", {
-        commands: DISCOVERABLE_COMMAND_NAMES.filter(
-          (name) => !args.family || name.startsWith(`${args.family}.`)
-        ).map((name) => ({
+        commands: names.map((name) => ({
           ...getCommandMetadata(name),
           ...(policy.applied
             ? {
