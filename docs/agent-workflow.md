@@ -96,7 +96,8 @@ captures the GM client's view. Over MCP, verify placement with reads.
 
 Macros can change state before throwing. A macro that catches its errors can return null without
 proving success. Verify its effects; a macro timeout is indeterminate and it may still be running.
-A macro cannot run past the daemon's forward timeout (120 s by default).
+A call cannot wait past the daemon's forward timeout (120 s by default); a macro still running then
+ends in an indeterminate timeout.
 A setting with `requiresReload: true` needs a GM-client reload. `system.reload` drops the bridge
 and may lose its own response. Reconnect and inspect readiness instead of repeating the reload.
 
