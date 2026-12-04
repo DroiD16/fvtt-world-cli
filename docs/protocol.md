@@ -567,6 +567,8 @@ separate from the world-command registry. `command_read` and `command_write` acc
 and a parameter object, then restrict dispatch to discoverable commands. Internal approval and
 policy operations remain available only to the server's dedicated adapters.
 `command_read` rejects a command with any effect as `COMMAND_NOT_READ_ONLY` before dispatch.
+A `command_list` query that matches no command adds a `hint` beside `commands`; CLI
+`commands --query --json` adds the same `hint` beside `result`.
 The exact registry schema remains available through `command_describe`.
 
 Tool responses carry structured content and matching JSON text. Protocol failures preserve the

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import {
+  COMMAND_QUERY_MISS_HINT,
   COMMAND_DEFINITIONS,
   ERROR_CODES,
   POLICY_DISCOVERY_TIMEOUT_MS,
@@ -87,7 +88,7 @@ export function registerDiscovery({ program, dependencies }: RegistrationContext
     )
     .addHelpText(
       "after",
-      "\nResult key (--json): .result[] holds {command, mutation, approval?} entries and .policy sits beside .result. With .policy.applied true the list follows the command policy of the GM client holding the bridge: a denied command is left out, so a command absent from the list without --family and --query is denied or unknown, and approval: true marks one that waits for the GM. With .policy.applied false it is the static registry, not filtered by policy."
+      "\nResult key (--json): .result[] holds {command, mutation, approval?} entries and .policy sits beside .result. A --query that matches nothing adds .hint beside .result. With .policy.applied true the list follows the command policy of the GM client holding the bridge: a denied command is left out, so a command absent from the list without --family and --query is denied or unknown, and approval: true marks one that waits for the GM. With .policy.applied false it is the static registry, not filtered by policy."
     )
     .action(async function listCommands(this: Command, options: CommandsOptions) {
       const json = Boolean(this.optsWithGlobals().json);
@@ -123,13 +124,18 @@ export function registerDiscovery({ program, dependencies }: RegistrationContext
       const policy = applied
         ? { applied: true, source: "bridge" }
         : { applied: false, source: "static", reason: discovery.reason };
+      const hint = options.query !== undefined && names.length === 0 ? COMMAND_QUERY_MISS_HINT : undefined;
 
       if (json) {
         write(
           dependencies.stdout,
-          `${JSON.stringify({ ...localSuccessEnvelope(payload), policy }, null, 2)}\n`
+          `${JSON.stringify({ ...localSuccessEnvelope(payload), policy, ...(hint ? { hint } : {}) }, null, 2)}\n`
         );
         return;
+      }
+
+      if (hint) {
+        write(dependencies.stderr, `${hint}\n`);
       }
 
       if (!applied) {

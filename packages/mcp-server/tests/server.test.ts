@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
+  COMMAND_QUERY_MISS_HINT,
   DISCOVERABLE_COMMAND_NAMES,
   PROTOCOL_VERSION,
   findCommands,
@@ -232,6 +233,13 @@ describe("MCP tools", () => {
     expect(combined).toEqual(findCommands({ family: "actor", query: "item" }));
     expect(combined.length).toBeLessThan(findCommands({ query: "item" })!.length);
     expect(await listed({ family: "actor", query: ".*" })).toEqual([]);
+  });
+  it("hints at other words only when a query matches no command", async () => {
+    const { call } = await harness();
+    const miss = (await call("command_list", { query: "show zzzz" })).data;
+    expect(miss).toMatchObject({ commands: [], hint: COMMAND_QUERY_MISS_HINT });
+    expect((await call("command_list", { query: "show" })).data).not.toHaveProperty("hint");
+    expect((await call("command_list", { family: "actor" })).data).not.toHaveProperty("hint");
   });
   it.each([
     ["module", USER_GUIDANCE.moduleOutdated],

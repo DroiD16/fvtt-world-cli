@@ -6146,6 +6146,7 @@ function getCommandMetadata(name) {
     discoverable: definition.discovery !== false
   };
 }
+var COMMAND_QUERY_MISS_HINT = "No command matched every word of the query. Try fewer or different words, or list one family.";
 function findCommands({ family, query }) {
   const names = DISCOVERABLE_COMMAND_NAMES.filter((name) => !family || name.startsWith(`${family}.`));
   if (query === void 0) return names;
@@ -7284,6 +7285,7 @@ export {
   COMMAND_DEFINITIONS,
   COMMAND_FAMILIES,
   COMMAND_NAMES,
+  COMMAND_QUERY_MISS_HINT,
   COMMAND_RESPONSE_SCHEMA,
   DAEMON_HTTP_BODY_MAX_BYTES,
   DAEMON_HTTP_ERROR_SCHEMA,

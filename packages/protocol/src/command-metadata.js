@@ -56,6 +56,9 @@ export function getCommandMetadata(name) {
   };
 }
 
+export const COMMAND_QUERY_MISS_HINT =
+  "No command matched every word of the query. Try fewer or different words, or list one family.";
+
 /**
  * @param {{ family?: string, query?: string }} filters
  * @returns {string[] | null}
