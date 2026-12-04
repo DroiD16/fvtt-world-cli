@@ -75,6 +75,7 @@ export async function guidanceForFailure(
       connection.info(scope).catch(() => null)
     ]);
     const [pairings, info] = (signal ? await untilAborted(reads, signal) : await reads) ?? [null, null];
+    if (info?.bridge.connected) return undefined;
     const guidance =
       (pairings ? guidanceForPairing(pairings) : undefined) ??
       (info ? guidanceForBridge(info.bridge) : undefined);

@@ -327,6 +327,25 @@ describe("MCP tools", () => {
     expect(info).toHaveBeenCalledOnce();
     expect(requestControl).not.toHaveBeenCalled();
   });
+  it("leaves a module's not-ready error on a connected bridge to its own message", async () => {
+    const info = async () => ({
+      protocolVersion: PROTOCOL_VERSION,
+      instanceId: "11111111-1111-1111-1111-111111111111",
+      bridge: { connected: true, worldId: "world", worldTitle: "World" }
+    });
+    const { call, send, requestControl } = await harness(undefined, undefined, {
+      info
+    } as unknown as Partial<McpConnection>);
+    requestControl.mockResolvedValue(
+      localSuccessEnvelope({ pending: [{ origin: "http://localhost:30000" }], lastPageOpen: null })
+    );
+    send.mockResolvedValue(localErrorEnvelope("BRIDGE_NOT_READY", "The canvas is not ready"));
+
+    const failed = await call("command_write", { name: "canvas.view-scene", params: { sceneId: "s" } });
+
+    expect(failed.data).toMatchObject({ error: { code: "BRIDGE_NOT_READY" } });
+    expect(failed.data).not.toHaveProperty("userGuidance");
+  });
   it("falls back to the static no-bridge guidance when the daemon info cannot be read", async () => {
     const info = vi.fn(async () => {
       throw new DaemonTransportError("DAEMON_UNAVAILABLE", "gone", {});
