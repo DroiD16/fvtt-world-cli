@@ -4,6 +4,12 @@ Use this workflow when reading or editing a live Foundry world. The command regi
 command's schema are authoritative. World state can change between requests through users,
 systems, modules, and hooks.
 
+Work through the fvtt-world-cli MCP tools when they are connected and available; otherwise use the
+CLI with the packaged skill. When the CLI is blocked, for example by a missing shell, a sandbox that
+closes the loopback connection to the daemon, or a prompt to approve every command, suggest
+connecting the MCP server with the entry `{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }`,
+using the absolute path of `fvtt-world-cli` when the app does not find it on its `PATH`.
+
 ## discovery
 
 Check the bridge status and confirm the intended world and GM before work. Discover the command,

@@ -11,6 +11,20 @@ schema, read targets by id, preview nontrivial writes, and verify with fresh rea
 is unavailable; report it instead of seeking an equivalent bypass. Keep world edits in Foundry's
 Document APIs through this CLI.
 
+## Interface
+
+- Use the fvtt-world-cli MCP tools when they are connected and available, with `workflow_guide`
+  for the shared workflow.
+- Use the CLI as described here when those MCP tools are absent.
+- Install a missing CLI with `npm install -g fvtt-world-cli` (Node.js 20+), then run
+  `fvtt-world-cli skill install`: yourself, after the user confirms, or by asking the user.
+- Suggest connecting the MCP server when CLI work is blocked: no shell, a sandbox closing the
+  loopback connection to the daemon, or approval prompts on every command. Give the user the entry
+  `{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }`, with the absolute path from
+  `which fvtt-world-cli` (`where` on Windows) when the app does not find the binary on its `PATH`.
+
+## Workflow
+
 Before world work, load the shared workflow:
 
 ```bash

@@ -36,8 +36,8 @@ together.
   registry; neither keeps its own copy.
 - `packages/cli` owns the user-facing CLI, local daemon, configuration, transport, and output.
 - `packages/mcp-server` owns the MCP tools, their adapters (approval continuations, result cache,
-  local files), and the stdio entry shared by `mcp serve` and the Claude Desktop extension. It
-  reaches daemon code only through the internal barrel `packages/cli/src/lib.ts`.
+  local files), and the stdio server that `mcp serve` runs. It reaches daemon code only through
+  the internal barrel `packages/cli/src/lib.ts`.
 - The MCP process writes only MCP messages to stdout; logs and diagnostics go to stderr.
 - `packages/foundry-module` owns Foundry-side validation, serialization, capability checks, and
   execution through Foundry APIs.
@@ -165,8 +165,6 @@ in repository-scoped memory or version control.
 - `packages/foundry-module/tests/`: runtime and regression contracts
 - `scripts/live-smoke.mjs`: live coverage and cleanup behavior
 - `scripts/mcp-live-smoke.mjs`: live MCP tool behavior over stdio and its cleanup
-- `scripts/build-mcpb.mjs` and `packages/mcp-server/mcpb/manifest.template.json`: Claude Desktop
-  extension bundle and manifest
 - `scripts/build-release-artifacts.mjs`: release artifact assembly and version-consistency checks
 - `.github/workflows/release.yml` and `scripts/publish-foundry-release.mjs`: the tag-triggered
   publish pipeline (GitHub release, npm, Foundry package registry)
