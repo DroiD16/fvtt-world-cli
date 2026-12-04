@@ -3,13 +3,12 @@ import { join, resolve } from "node:path";
 
 import {
   COMMAND_DEFINITIONS,
-  DISCOVERABLE_COMMAND_NAMES,
   ERROR_CODES,
   POLICY_DISCOVERY_TIMEOUT_MS,
   POLICY_SNAPSHOT_COMMAND,
+  findCommands,
   getCommandDefinition,
-  isKnownCommand,
-  searchCommands
+  isKnownCommand
 } from "@fvtt-world-cli/protocol";
 import { Command, CommanderError, InvalidArgumentError } from "commander";
 
@@ -92,10 +91,7 @@ export function registerDiscovery({ program, dependencies }: RegistrationContext
     )
     .action(async function listCommands(this: Command, options: CommandsOptions) {
       const json = Boolean(this.optsWithGlobals().json);
-      const inFamily = DISCOVERABLE_COMMAND_NAMES.filter(
-        (name) => !options.family || name.startsWith(`${options.family}.`)
-      );
-      const names = options.query === undefined ? inFamily : searchCommands(options.query, inFamily);
+      const names = findCommands(options);
       if (names === null) {
         throw new InvalidArgumentError("--query needs at least one search word");
       }

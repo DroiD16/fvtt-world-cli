@@ -4,9 +4,9 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import {
   DISCOVERABLE_COMMAND_NAMES,
   PROTOCOL_VERSION,
+  findCommands,
   getCommandDefinition,
   isReadOnlyCommand,
-  searchCommands,
   validateDaemonInfo
 } from "@fvtt-world-cli/protocol";
 import { DaemonTransportError, localErrorEnvelope, localSuccessEnvelope } from "fvtt-world-cli/lib";
@@ -227,22 +227,24 @@ describe("MCP tools", () => {
     const { call } = await harness();
     const listed = async (args: Record<string, unknown>) =>
       (await call("command_list", args)).data.commands.map((command: any) => command.command);
-    expect(await listed({ query: "journal page" })).toEqual(searchCommands("journal page"));
-    const actorNames = DISCOVERABLE_COMMAND_NAMES.filter((name) => name.startsWith("actor."));
+    expect(await listed({ query: "journal page" })).toEqual(findCommands({ query: "journal page" }));
     const combined = await listed({ family: "actor", query: "item" });
-    expect(combined).toEqual(searchCommands("item", actorNames));
-    expect(combined.length).toBeLessThan(searchCommands("item")!.length);
+    expect(combined).toEqual(findCommands({ family: "actor", query: "item" }));
+    expect(combined.length).toBeLessThan(findCommands({ query: "item" })!.length);
     expect(await listed({ family: "actor", query: ".*" })).toEqual([]);
   });
-  it("rejects a query without words before reading the world policy", async () => {
+  it("rejects a query without words through the tool input schema", async () => {
     const info = vi.fn(async () => ({ bridge: { connected: false } }));
-    const { call, send } = await harness(1024 * 1024, "2025-11-25", {
+    const { client, send } = await harness(1024 * 1024, "2025-11-25", {
       info
     } as unknown as Partial<McpConnection>);
-    for (const query of ["", "  "]) {
-      const result = await call("command_list", { query });
-      expect(result.operation).toMatchObject({ status: "failed", error: { code: "INVALID_PARAMS" } });
-      expect(result.data.error).toMatchObject({ code: "INVALID_PARAMS", details: { field: "query" } });
+    const tool = (await client.listTools()).tools.find((candidate) => candidate.name === "command_list");
+    expect(tool?.inputSchema.properties?.query).toMatchObject({ type: "string", pattern: "\\S" });
+    for (const query of ["", "  ", "\t\n"]) {
+      const result = await client.callTool({ name: "command_list", arguments: { query } });
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toBeUndefined();
+      expect(JSON.stringify(result.content)).toContain("query");
     }
     expect(info).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();

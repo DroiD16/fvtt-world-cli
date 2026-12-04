@@ -7,7 +7,7 @@ import {
   createCommandResponse,
   createErrorResponse,
   createProtocolError,
-  searchCommands
+  findCommands
 } from "@fvtt-world-cli/protocol";
 import { CommanderError } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -182,14 +182,13 @@ describe("fvtt-world-cli commands", () => {
       expect(envelope.ok).toBe(true);
       expect(envelope.policy).toEqual({ applied: true, source: "bridge" });
       expect(envelope.result.map((entry: { command: string }) => entry.command)).toEqual(
-        searchCommands("journal page")
+        findCommands({ query: "journal page" })
       );
       expect(envelope.result[0]).toEqual({ command: "journal.page.list", mutation: false });
     });
 
     it("combines --family, --query, and the bridge policy", async () => {
       const { sendCommand } = policySnapshot({ approve: ["actor.item.update"], deny: ["actor.item.delete"] });
-      const actorNames = DISCOVERABLE_COMMAND_NAMES.filter((name) => name.startsWith("actor."));
 
       const result = await runCommand(
         ["--json", "commands", "--family", "actor", "--query", "item"],
@@ -199,7 +198,7 @@ describe("fvtt-world-cli commands", () => {
       expect(result.error).toBeNull();
       const listed = JSON.parse(result.stdout).result as Array<{ command: string; approval?: boolean }>;
       expect(listed.map((entry) => entry.command)).toEqual(
-        searchCommands("item", actorNames)!.filter((name) => name !== "actor.item.delete")
+        findCommands({ family: "actor", query: "item" })!.filter((name) => name !== "actor.item.delete")
       );
       expect(listed).toContainEqual({ command: "actor.item.update", mutation: true, approval: true });
     });
@@ -213,7 +212,7 @@ describe("fvtt-world-cli commands", () => {
       const human = await runCommand(["commands", "--query", "move file"]);
       expect(human.error).toBeNull();
       expect(human.stdout).toBe(
-        searchCommands("move file")!
+        findCommands({ query: "move file" })!
           .map((name) => `${name}\t${COMMAND_DEFINITIONS[name].mutation ? "write" : "read"}\n`)
           .join("")
       );

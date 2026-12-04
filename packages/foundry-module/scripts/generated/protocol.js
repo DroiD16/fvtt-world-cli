@@ -6146,15 +6146,17 @@ function getCommandMetadata(name) {
     discoverable: definition.discovery !== false
   };
 }
-function searchCommands(query, names = DISCOVERABLE_COMMAND_NAMES) {
+function findCommands({ family, query }) {
+  const names = DISCOVERABLE_COMMAND_NAMES.filter((name) => !family || name.startsWith(`${family}.`));
+  if (query === void 0) return names;
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return null;
   return names.flatMap((name, index) => {
-    const definition = getCommandDefinition(name);
+    const { description, paramsSchema } = COMMAND_DEFINITIONS[name];
     const fields = [
       name.toLowerCase(),
-      (definition?.description ?? "").toLowerCase(),
-      Object.keys(definition?.paramsSchema?.properties ?? {}).map((key) => key.toLowerCase()).join(" ")
+      description.toLowerCase(),
+      Object.keys(paramsSchema.properties).map((key) => key.toLowerCase()).join(" ")
     ];
     const tiers = [0, 0, 0];
     for (const word of words) {
@@ -7380,6 +7382,7 @@ export {
   defaultProfile,
   estimateSearchIndexBytes,
   familyOf,
+  findCommands,
   getCommandDefinition,
   getCommandDescription,
   getCommandMetadata,
@@ -7398,7 +7401,6 @@ export {
   parseBridgeMessage,
   parseDaemonStopCloseReason,
   resolveEffectiveLimits,
-  searchCommands,
   supportsDryRun,
   validateClientHello,
   validateCommandRequest,

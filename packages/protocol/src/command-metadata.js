@@ -1,4 +1,9 @@
-import { COMMAND_NAMES, DISCOVERABLE_COMMAND_NAMES, getCommandDefinition } from "./commands.js";
+import {
+  COMMAND_DEFINITIONS,
+  COMMAND_NAMES,
+  DISCOVERABLE_COMMAND_NAMES,
+  getCommandDefinition
+} from "./commands.js";
 import { deepFreeze } from "./schemas/shared.js";
 
 /** @param {string} name */
@@ -52,20 +57,21 @@ export function getCommandMetadata(name) {
 }
 
 /**
- * @param {string} query
- * @param {readonly string[]} [names]
+ * @param {{ family?: string, query?: string }} filters
  * @returns {string[] | null}
  */
-export function searchCommands(query, names = DISCOVERABLE_COMMAND_NAMES) {
+export function findCommands({ family, query }) {
+  const names = DISCOVERABLE_COMMAND_NAMES.filter((name) => !family || name.startsWith(`${family}.`));
+  if (query === undefined) return names;
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return null;
   return names
     .flatMap((name, index) => {
-      const definition = getCommandDefinition(name);
+      const { description, paramsSchema } = COMMAND_DEFINITIONS[name];
       const fields = [
         name.toLowerCase(),
-        (definition?.description ?? "").toLowerCase(),
-        Object.keys(definition?.paramsSchema?.properties ?? {})
+        description.toLowerCase(),
+        Object.keys(paramsSchema.properties)
           .map((key) => key.toLowerCase())
           .join(" ")
       ];
