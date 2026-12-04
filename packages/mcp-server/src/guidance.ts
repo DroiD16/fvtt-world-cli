@@ -7,15 +7,15 @@ export const USER_GUIDANCE = {
   noWorld:
     "Make sure fvtt-world-cli is installed through Foundry's package installer and enabled in your world. Open the world as a GM and click Connect in the World CLI controls or Authorization.",
   pairing:
-    "Foundry is waiting for pairing approval. The local helper may have tried to open the approval page in your browser. If the page did not open or you closed it, ask me to open it again, then approve the expected world and GM there.",
+    "Foundry is waiting for pairing approval. The approval page may already be open in your browser; if it did not open or you closed it, ask me to open it again. Approve only the request whose Foundry address is the one you use for Foundry and whose code matches the one Foundry shows.",
   pairingFailed:
-    "The approval page could not be opened in your browser. Ask me to try pairing_open again. Pairing approval is completed by you on that page.",
+    "The approval page could not be opened in your browser. Ask me to open it again. Pairing approval is completed by you on that page.",
   directories:
     "Local file access is off. Add --allow-dir followed by a folder path to the mcp serve launch arguments in your app, once per folder, or list the folders under fileSourceDirectories in the fvtt-world-cli configuration file. Then restart the MCP connection.",
   stopped:
     "The local helper was intentionally stopped. Restart the MCP connection in your app when you want to connect again.",
   mismatch:
-    "The client, local helper, and Foundry module must use the same release. Update the npm package with npm i -g fvtt-world-cli@latest and the Foundry module in Foundry's package manager. Restart the MCP connection in your app, then click Connect in the open Foundry world. A running older client does not update itself."
+    "The client, local helper, and Foundry module must use the same release. Update the npm package with npm install -g fvtt-world-cli@latest and the Foundry module in Foundry's package manager. Restart the MCP connection in your app, then click Connect in the open Foundry world. A running older client does not update itself."
 } as const;
 
 export function guidanceForError(code: string, details?: Record<string, unknown>) {
