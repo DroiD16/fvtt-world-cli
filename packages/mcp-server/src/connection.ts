@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import { PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 import {
+  clientMaxPayloadForConfig,
   connectDaemonClient,
   createCliConfigStore,
   DaemonTransportError,
@@ -104,7 +105,11 @@ export function createMcpConnection({
       }
       if (closed) return;
       const options = control();
-      const next = await clientFactory({ ...options, signal: shutdown.signal });
+      const next = await clientFactory({
+        ...options,
+        ...clientMaxPayloadForConfig(configStore.readConfig()),
+        signal: shutdown.signal
+      });
       let info: DaemonInfo;
       try {
         info = await readDaemonInfo(options);

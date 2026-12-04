@@ -11,6 +11,7 @@ import {
   stopDaemon,
   type PersistentDaemonClient
 } from "fvtt-world-cli/lib";
+import { resolveEffectiveLimits } from "@fvtt-world-cli/protocol";
 import { createMcpConnection } from "../src/connection.js";
 import { USER_GUIDANCE } from "../src/guidance.js";
 import { createMcpServer } from "../src/server.js";
@@ -46,6 +47,30 @@ describe("MCP connection ownership", () => {
     expect(close).toHaveBeenCalledOnce();
     await connection.close();
     expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("sizes the daemon socket for the persisted upload limit, as the CLI does", async () => {
+    const uploadLimitBytes = 300 * 1024 * 1024;
+    const close = vi.fn(async () => {});
+    const clientFactory = vi.fn(
+      async (_options: { maxPayloadBytes?: number }) => ({ close }) as unknown as PersistentDaemonClient
+    );
+    const connection = createMcpConnection({
+      spawn: vi.fn(),
+      env: {},
+      configStore: {
+        getConfigPath: () => "config.json",
+        readConfig: () => ({ ...createEmptyConfig(), uploadLimitBytes }),
+        update: () => createEmptyConfig()
+      },
+      clientFactory
+    });
+    connection.start();
+    await expect(connection.client()).rejects.toMatchObject({ code: "DAEMON_UNAVAILABLE" });
+    expect(clientFactory.mock.calls[0][0].maxPayloadBytes).toBe(
+      resolveEffectiveLimits(uploadLimitBytes).wsMaxPayloadBytes
+    );
+    await connection.close();
   });
 
   it("rejects a call cancelled while the daemon connection is still being established", async () => {

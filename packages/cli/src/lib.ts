@@ -4,6 +4,7 @@ export { requestControl } from "./client/control.js";
 export { commandRunWaitMs } from "./command-wait.js";
 export { connectDaemonClient, type PersistentDaemonClient } from "./client/send-command.js";
 export {
+  clientMaxPayloadForConfig,
   createCliConfigStore,
   createEmptyConfig,
   getDefaultCliConfigPath,

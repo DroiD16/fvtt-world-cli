@@ -20,7 +20,9 @@ import {
   DAEMON_IDLE_GRACE_DEFAULT_MS,
   DEFAULT_DAEMON_URL,
   DEFAULT_UPLOAD_SIZE_LIMIT_BYTES,
-  UPLOAD_SIZE_LIMIT_MAX_BYTES
+  DEFAULT_WS_MAX_PAYLOAD_BYTES,
+  UPLOAD_SIZE_LIMIT_MAX_BYTES,
+  resolveEffectiveLimits
 } from "@fvtt-world-cli/protocol";
 import { z } from "zod";
 
@@ -167,6 +169,15 @@ export function resolveEffectiveUploadLimitBytes({
   persistedConfig: Pick<PersistedCliConfig, "uploadLimitBytes"> | null;
 }): number {
   return flagUploadLimitBytes ?? persistedConfig?.uploadLimitBytes ?? DEFAULT_UPLOAD_SIZE_LIMIT_BYTES;
+}
+
+export function clientMaxPayloadForConfig(
+  persistedConfig: Pick<PersistedCliConfig, "uploadLimitBytes"> | null
+): { maxPayloadBytes?: number } {
+  const maxPayloadBytes = resolveEffectiveLimits(
+    resolveEffectiveUploadLimitBytes({ persistedConfig })
+  ).wsMaxPayloadBytes;
+  return maxPayloadBytes === DEFAULT_WS_MAX_PAYLOAD_BYTES ? {} : { maxPayloadBytes };
 }
 
 export function resolveEffectiveIdleGraceMs({
