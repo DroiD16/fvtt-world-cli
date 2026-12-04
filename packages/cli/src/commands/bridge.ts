@@ -27,6 +27,23 @@ function formatDuration(ms: number) {
   return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
 
+const REFUSAL_ADVICE: Record<string, string> = {
+  module:
+    "the module is older, so update it in Foundry, reload the world, and click Connect if it stays disconnected",
+  "cli-daemon":
+    "the package is older, so update fvtt-world-cli, restart the daemon, and click Connect in Foundry",
+  unknown: "bring the package and the Foundry module to the same release"
+};
+
+function renderVersionRefusal(daemon: DaemonInfo) {
+  const refusal = daemon.bridge.versionRefusal;
+  if (!refusal) return [];
+  const advice = REFUSAL_ADVICE[refusal.staleComponent] ?? REFUSAL_ADVICE.unknown;
+  return [
+    `Refused module: release ${refusal.actualVersion} at ${refusal.at}, this daemon is ${refusal.expectedVersion}; ${advice}`
+  ];
+}
+
 export function renderDaemonStatus(daemon: DaemonInfo) {
   const bridge = daemon.bridge.connected
     ? `connected to ${daemon.bridge.worldTitle ?? "?"} (${daemon.bridge.worldId ?? "?"})`
@@ -43,6 +60,7 @@ export function renderDaemonStatus(daemon: DaemonInfo) {
     `Version: ${daemon.productVersion} (protocol ${daemon.protocolVersion})${daemon.protocolVersion === PROTOCOL_VERSION ? "" : ` - this CLI speaks ${PROTOCOL_VERSION}; world commands are refused until both come from the same release`}`,
     `Instance: ${daemon.instanceId}`,
     `Bridge: ${bridge}`,
+    ...renderVersionRefusal(daemon),
     `Clients: ${daemon.clients.authorized} authorized; pending requests: ${daemon.requests.pending}; pending GM decisions: ${daemon.approvals.pending}; protected results: ${daemon.protectedResults.count}`,
     `Idle exit: ${idle}`
   ].join("\n");

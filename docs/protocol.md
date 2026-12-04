@@ -139,6 +139,10 @@ control operations, and the daemon never follows them with any world command.
 (`running` or `stopping`, with `stopReason` while stopping), and counts of authorized clients,
 the bridge session, pending requests, pending GM decisions, and protected results together with
 the scheduled idle exit time. Reading it registers no client and does not move the idle exit.
+`bridge.versionRefusal` appears after the daemon refused a GM client's hello for its protocol
+version. It holds `at`, `expectedVersion`, `actualVersion`, and `staleComponent`, and it is
+recorded only when the refused hello still matches a stored pairing, including its credential, so
+an unpaired page cannot set it. The next compatible bridge connection clears it.
 
 `POST /daemon/shutdown` takes `{ instanceId, mode }`. `mode` is `ifIdle` for an automatic
 replacement, which the daemon refuses with `DAEMON_BUSY` while anything

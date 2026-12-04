@@ -2,14 +2,14 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { ERROR_CODES } from "@fvtt-world-cli/protocol";
+import { ERROR_CODES, createBridgeHello } from "@fvtt-world-cli/protocol";
 import { CommanderError } from "commander";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createBridgeDaemon } from "../src/bridge/daemon.js";
 import { createEmptyConfig } from "../src/config.js";
 import { createInMemoryConfigStore, runCommandWithBaseArgs } from "./helpers/cli-harness.js";
-import { freePort } from "./helpers/daemon-harness.js";
+import { DEFAULT_CLIENT_ID, addPairing, freePort, next, open, session } from "./helpers/daemon-harness.js";
 
 const daemons: Array<ReturnType<typeof createBridgeDaemon>> = [];
 const directories: string[] = [];
@@ -64,6 +64,42 @@ describe("bridge status and bridge stop commands", () => {
     expect(text.error).toBeNull();
     expect(text.stdout).toContain(`Instance: ${daemon.instanceId}`);
     expect(text.stdout).toContain("managed, pid");
+  });
+
+  it("reports a paired module refused for its release and which half is older", async () => {
+    const paired = createEmptyConfig();
+    addPairing(paired, { pairingId: "pair-1", credential: "d".repeat(43) });
+    const { daemon } = await startDaemon({ config: paired });
+    const browser = await open(daemon.daemonUrl, "http://localhost:30000");
+    const ack = next(browser);
+    browser.send(
+      JSON.stringify({
+        ...createBridgeHello({
+          pairingId: "pair-1",
+          credential: "d".repeat(43),
+          clientId: DEFAULT_CLIENT_ID,
+          session: session()
+        }),
+        protocolVersion: "0.9.0"
+      })
+    );
+    await ack;
+    browser.terminate();
+
+    const json = await runCommandWithBaseArgs(
+      ["node", "fvtt-world-cli", "bridge", "status", "--json"],
+      undefined,
+      { configStore: storeFor(daemon, paired.deviceCredential) }
+    );
+    expect(JSON.parse(json.stdout).result.daemon.bridge.versionRefusal).toMatchObject({
+      actualVersion: "0.9.0",
+      staleComponent: "module"
+    });
+
+    const text = await runCommandWithBaseArgs(["node", "fvtt-world-cli", "bridge", "status"], undefined, {
+      configStore: storeFor(daemon, paired.deviceCredential)
+    });
+    expect(text.stdout).toContain("Refused module: release 0.9.0");
   });
 
   it("reports a structured availability error when no daemon listens", async () => {

@@ -233,6 +233,50 @@ describe("MCP tools", () => {
     expect(combined.length).toBeLessThan(findCommands({ query: "item" })!.length);
     expect(await listed({ family: "actor", query: ".*" })).toEqual([]);
   });
+  it.each([
+    ["module", USER_GUIDANCE.moduleOutdated],
+    ["cli-daemon", USER_GUIDANCE.helperOutdated],
+    ["unknown", USER_GUIDANCE.mismatch]
+  ])("relays a refused %s-stale module as update guidance instead of Connect", async (stale, guidance) => {
+    const versionRefusal = {
+      at: "2026-12-04T16:19:00.000Z",
+      expectedVersion: PROTOCOL_VERSION,
+      actualVersion: "0.9.0",
+      staleComponent: stale
+    };
+    const info = async () => ({
+      protocolVersion: PROTOCOL_VERSION,
+      instanceId: "11111111-1111-1111-1111-111111111111",
+      bridge: { connected: false, worldId: null, worldTitle: null, versionRefusal }
+    });
+    const { call } = await harness(undefined, undefined, { info } as unknown as Partial<McpConnection>);
+    expect((await call("bridge_status")).data).toMatchObject({
+      daemon: { compatible: true, bridge: { versionRefusal } },
+      world: { known: false, reason: "version_mismatch" },
+      userGuidance: guidance
+    });
+  });
+  it("keeps the connected world when a refusal was recorded beside a compatible bridge", async () => {
+    const info = async () => ({
+      protocolVersion: PROTOCOL_VERSION,
+      instanceId: "11111111-1111-1111-1111-111111111111",
+      bridge: {
+        connected: true,
+        worldId: "world",
+        worldTitle: "World",
+        versionRefusal: {
+          at: "2026-12-04T16:19:00.000Z",
+          expectedVersion: PROTOCOL_VERSION,
+          actualVersion: "0.9.0",
+          staleComponent: "module"
+        }
+      }
+    });
+    const { call } = await harness(undefined, undefined, { info } as unknown as Partial<McpConnection>);
+    const status = (await call("bridge_status")).data;
+    expect(status.world).toMatchObject({ known: true });
+    expect(status).not.toHaveProperty("userGuidance");
+  });
   it("rejects a query without words through the tool input schema", async () => {
     const info = vi.fn(async () => ({ bridge: { connected: false } }));
     const { client, send } = await harness(1024 * 1024, "2025-11-25", {
@@ -479,7 +523,9 @@ describe("MCP tools", () => {
       "pairingFailed",
       "directories",
       "stopped",
-      "mismatch"
+      "mismatch",
+      "moduleOutdated",
+      "helperOutdated"
     ]);
   });
 });

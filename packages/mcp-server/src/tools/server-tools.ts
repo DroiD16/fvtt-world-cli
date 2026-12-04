@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 import { z } from "zod";
 import { McpAdapterError, serializeMcpError } from "../errors.js";
-import { USER_GUIDANCE, guidanceForError } from "../guidance.js";
+import { USER_GUIDANCE, guidanceForError, guidanceForRefusal } from "../guidance.js";
 import { loadWorkflowGuide } from "../instructions.js";
 import type { ToolRegistry } from "../server.js";
 import { readWorldPolicy } from "./command-tools.js";
@@ -31,9 +31,10 @@ export function registerServerTools(registry: ToolRegistry) {
         });
       }
       const compatible = info.protocolVersion === PROTOCOL_VERSION;
+      const refusal = info.bridge.connected ? undefined : info.bridge.versionRefusal;
       const status: Record<string, unknown> = {
         daemon: { available: true, ...info, compatible },
-        world: { known: false, reason: compatible ? "bridge_not_connected" : "version_mismatch" },
+        world: { known: false, reason: compatible && !refusal ? "bridge_not_connected" : "version_mismatch" },
         policy: { known: false },
         pairing: { known: false },
         allowedDirectories: registry.allowedDirectories
@@ -80,7 +81,11 @@ export function registerServerTools(registry: ToolRegistry) {
             else status.world = { known: false, error: world.error };
             status.policy = await readWorldPolicy(registry.connection, scope);
           } else if (!status.userGuidance)
-            status.userGuidance = info.bridge.worldId ? USER_GUIDANCE.disconnected : USER_GUIDANCE.noWorld;
+            status.userGuidance = refusal
+              ? guidanceForRefusal(refusal.staleComponent)
+              : info.bridge.worldId
+                ? USER_GUIDANCE.disconnected
+                : USER_GUIDANCE.noWorld;
         } catch (error) {
           const failure = serializeMcpError(error);
           status.connectionError = failure;

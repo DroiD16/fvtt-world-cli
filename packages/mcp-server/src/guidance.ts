@@ -15,8 +15,18 @@ export const USER_GUIDANCE = {
   stopped:
     "The local helper was intentionally stopped. Restart the MCP connection in your app when you want to connect again.",
   mismatch:
-    "The client, local helper, and Foundry module must use the same release. Update the npm package with npm install -g fvtt-world-cli@latest and the Foundry module in Foundry's package manager. Restart the MCP connection in your app, then click Connect in the open Foundry world. A running older client does not update itself."
+    "The client, local helper, and Foundry module must use the same release. Update the npm package with npm install -g fvtt-world-cli@latest and the Foundry module in Foundry's package manager. Restart the MCP connection in your app, then click Connect in the open Foundry world. A running older client does not update itself.",
+  moduleOutdated:
+    "The local helper refused the Foundry module because the module is from an older release. Update fvtt-world-cli in Foundry's package manager, then reload the Foundry world and click Connect if it does not connect by itself.",
+  helperOutdated:
+    "The local helper refused the Foundry module because the helper is from an older release. Update the npm package with npm install -g fvtt-world-cli@latest and restart the MCP connection in your app, then click Connect in the open Foundry world."
 } as const;
+
+export function guidanceForRefusal(staleComponent: string) {
+  if (staleComponent === "module") return USER_GUIDANCE.moduleOutdated;
+  if (staleComponent === "cli-daemon") return USER_GUIDANCE.helperOutdated;
+  return USER_GUIDANCE.mismatch;
+}
 
 export function guidanceForError(code: string, details?: Record<string, unknown>) {
   if (details?.daemonStop) return USER_GUIDANCE.stopped;

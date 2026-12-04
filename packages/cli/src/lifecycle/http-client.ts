@@ -15,6 +15,13 @@ import type { Deadline } from "./deadline.js";
 export const DAEMON_HTTP_TIMEOUT_MS = 5_000;
 const RESPONSE_MAX_BYTES = 64 * 1024;
 
+export interface DaemonBridgeVersionRefusal {
+  at: string;
+  expectedVersion: string;
+  actualVersion: string;
+  staleComponent: "module" | "cli-daemon" | "unknown";
+}
+
 export interface DaemonInfo {
   productVersion: string;
   protocolVersion: string;
@@ -27,7 +34,12 @@ export interface DaemonInfo {
   state: "running" | "stopping";
   stopReason?: "explicit" | "replacement" | "idle";
   clients: { authorized: number };
-  bridge: { connected: boolean; worldId: string | null; worldTitle: string | null };
+  bridge: {
+    connected: boolean;
+    worldId: string | null;
+    worldTitle: string | null;
+    versionRefusal?: DaemonBridgeVersionRefusal;
+  };
   requests: { pending: number };
   approvals: { pending: number };
   protectedResults: { count: number; latestExpiresAt: string | null };
