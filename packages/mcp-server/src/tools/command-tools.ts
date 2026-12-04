@@ -65,7 +65,12 @@ export function registerCommandTools(registry: ToolRegistry) {
   registry.register(
     "command_list",
     'List available command names, descriptions and current world policy. Example: {"family":"actor"}. Search with words matched in names, descriptions and parameter names, best match first: {"query":"move file"}. Without a connected world policy is unknown; presence never grants permission.',
-    z.object({ family: z.string().optional(), query: z.string().regex(/\S/).optional() }).strict(),
+    z
+      .object({
+        family: z.string().optional(),
+        query: z.string().regex(/\S/, "Pass at least one search word in query.").optional()
+      })
+      .strict(),
     { readOnly: true },
     async (args, scope) => {
       const names = findCommands(args)!;
