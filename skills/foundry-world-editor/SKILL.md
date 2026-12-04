@@ -61,10 +61,10 @@ unavailable, give the human `fvtt-world-cli auth approve <code>` for their own t
 for the request whose Origin, world, and GM they confirmed. Leave bare `fvtt-world-cli auth` to the
 human. Tell requests with equal or empty labels apart by client id.
 
-`BRIDGE_NOT_READY` means the daemon is reachable but no GM client is connected yet. If it persists,
-run `fvtt-world-cli bridge status --json`; a `result.daemon.bridge.versionRefusal` means the daemon
-refused the module's release, so handle its `staleComponent` as for `UNSUPPORTED_PROTOCOL_VERSION`
-below. `BRIDGE_BUSY` means another paired browser holds the active bridge slot: clear it with
+`BRIDGE_NOT_READY` means no GM client is connected yet, or the connected one is not ready for this
+command; follow its message. If it persists, run `fvtt-world-cli bridge status --json`; a
+`result.daemon.bridge.versionRefusal` means the daemon refused the module's release, so handle its
+`staleComponent` as for `UNSUPPORTED_PROTOCOL_VERSION` below. `BRIDGE_BUSY` means another paired browser holds the active bridge slot: clear it with
 `fvtt-world-cli bridge release` and have the GM choose Connect in the module's Authorization
 window or World CLI scene-controls group. Keep the existing pairing.
 
