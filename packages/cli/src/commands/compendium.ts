@@ -1,5 +1,7 @@
+import type { Command } from "commander";
+
 import { executeRemoteCommand } from "../exec.js";
-import { parseCompendiumFieldsList, parseIncludeFor } from "../parse.js";
+import { parseCompendiumFieldsList, parseIdList, parseIncludeFor } from "../parse.js";
 import {
   type NameFilterOptions,
   type PaginationOptions,
@@ -8,7 +10,8 @@ import {
   addPaginationOptions,
   nameFilterParams,
   paginationParams,
-  bindProtocolCommand
+  bindProtocolCommand,
+  protocolCommandOf
 } from "./shared.js";
 
 interface IndexCompendiumOptions extends NameFilterOptions, PaginationOptions {
@@ -23,11 +26,25 @@ interface GetCompendiumEntryOptions {
   include?: string[];
 }
 
+interface GetManyCompendiumEntriesOptions {
+  pack: string;
+  ids: string[];
+  include?: string[];
+}
+
+function addCompendiumIncludeOption(command: Command): Command {
+  return command.option(
+    "--include <fields>",
+    "Comma-separated extra fields to include (allowed: effects)",
+    parseIncludeFor(protocolCommandOf(command))
+  );
+}
+
 export function registerCompendium({ program, dependencies }: RegistrationContext) {
   const compendium = program.command("compendium").description("Foundry compendium pack commands (read)");
   compendium.addHelpText(
-    "after",
-    "\nResult key (--json): .result.packs[] (list), .result.entries[] (index), .result.document (get — Foundry's raw source object)."
+    "afterAll",
+    "\nResult key (--json): .result.packs[] (list), .result.entries[] (index), .result.document (get — Foundry's raw source object plus id, compendiumSource and duplicateSource), .result.entries[] (get-many — one get result per requested id, in request order)."
   );
   addPaginationOptions(bindProtocolCommand(compendium.command("list"), "compendium.list")).action(
     async function listCompendiums(options: PaginationOptions) {
@@ -67,24 +84,40 @@ export function registerCompendium({ program, dependencies }: RegistrationContex
         dependencies
       });
     });
-  bindProtocolCommand(compendium.command("get"), "compendium.get")
-    .requiredOption("--pack <pack>", "Compendium pack id")
-    .requiredOption("--entry-id <entryId>", "Compendium entry id")
-    .option(
-      "--include <fields>",
-      "Comma-separated extra fields to include (allowed: effects)",
-      parseIncludeFor("compendium.get")
-    )
-    .action(async function getCompendiumEntry(options: GetCompendiumEntryOptions) {
-      await executeRemoteCommand({
-        commandName: "compendium.get",
-        params: {
-          pack: options.pack,
-          entryId: options.entryId,
-          ...(options.include ? { include: options.include } : {})
-        },
-        command: this,
-        dependencies
-      });
+  addCompendiumIncludeOption(
+    bindProtocolCommand(compendium.command("get"), "compendium.get")
+      .requiredOption("--pack <pack>", "Compendium pack id")
+      .requiredOption("--entry-id <entryId>", "Compendium entry id")
+      .addHelpText(
+        "after",
+        "\nA UUID Compendium.<scope>.<pack>.<Type>.<entryId> splits into --pack <scope>.<pack> and --entry-id <entryId>."
+      )
+  ).action(async function getCompendiumEntry(options: GetCompendiumEntryOptions) {
+    await executeRemoteCommand({
+      commandName: "compendium.get",
+      params: {
+        pack: options.pack,
+        entryId: options.entryId,
+        ...(options.include ? { include: options.include } : {})
+      },
+      command: this,
+      dependencies
     });
+  });
+  addCompendiumIncludeOption(
+    bindProtocolCommand(compendium.command("get-many"), "compendium.get-many")
+      .requiredOption("--pack <pack>", "Compendium pack id")
+      .requiredOption("--ids <list>", "Comma-separated entry ids (atomic: all must exist)", parseIdList)
+  ).action(async function getManyCompendiumEntries(options: GetManyCompendiumEntriesOptions) {
+    await executeRemoteCommand({
+      commandName: "compendium.get-many",
+      params: {
+        pack: options.pack,
+        ids: options.ids,
+        ...(options.include ? { include: options.include } : {})
+      },
+      command: this,
+      dependencies
+    });
+  });
 }

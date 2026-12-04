@@ -14,6 +14,7 @@ import * as moduleProtocol from "../../foundry-module/scripts/generated/protocol
 import * as protocol from "../src/index.js";
 import {
   APPROVAL_AWAIT_PARK_CAP_MS,
+  AUDIT_FILE_SCOPES,
   APPROVAL_PENDING_MAX,
   COMMAND_FAMILIES,
   DAEMON_HTTP_BODY_MAX_BYTES,
@@ -78,10 +79,14 @@ import {
   PROTOCOL_COMPONENTS,
   PROTOCOL_HANDSHAKES,
   PROTOCOL_VERSION,
+  REFERENCE_SCOPES,
   defaultProfile,
   isDestructiveCommand,
   FOG_RESET_CONFIRM_POLL_INTERVAL_MS,
   FOG_RESET_CONFIRM_TIMEOUT_MS,
+  RENDERED_IMAGE_MAX_DIMENSION,
+  RENDERED_IMAGE_MIN_DIMENSION,
+  SCENE_SNAPSHOT_LAYERS,
   SCENE_THUMBNAIL_MAX_BYTES,
   SCENE_THUMBNAIL_MAX_DIMENSION,
   SCENE_THUMBNAIL_MIN_DIMENSION,
@@ -175,6 +180,7 @@ const BATCH_SCOPE_KEYS = Object.freeze({
   "actor.effect": ["actorId"],
   "item.effect": ["itemId"],
   "actor.item.effect": ["actorId", "itemId"],
+  "actor.item": ["actorId"],
   "scene.token.effect": ["sceneId", "tokenId"],
   "scene.token.item.effect": ["sceneId", "tokenId", "itemId"],
   item: [],
@@ -182,7 +188,10 @@ const BATCH_SCOPE_KEYS = Object.freeze({
   journal: []
 });
 
-const BATCH_EXTRA_PARAMS = Object.freeze({ "actor.delete-many": ["force"] });
+const BATCH_EXTRA_PARAMS = Object.freeze({
+  "actor.delete-many": ["force"],
+  "scene.token.create-many": ["placement"]
+});
 
 const validate = (command, params) =>
   validateCommandRequest({
@@ -242,8 +251,10 @@ const EXPECTED_CLOSED_PAYLOADS = Object.freeze([
   "actor.create.data",
   "actor.import-from-compendium.patch",
   "actor.item.clone.patch",
+  "actor.item.create-many.data[]",
   "actor.item.create.data",
   "actor.item.import-from-compendium.patch",
+  "actor.item.update-many.patches[].patch",
   "actor.item.update.patch",
   "actor.update-many.patches[].patch",
   "actor.update.patch",
@@ -271,6 +282,8 @@ const EXPECTED_CLOSED_PAYLOADS = Object.freeze([
   "item.update.patch",
   "journal.category.create.data",
   "journal.category.update.patch",
+  "journal.page.create.data",
+  "journal.page.update.patch",
   "journal.clone.patch",
   "journal.create.data",
   "journal.import-from-compendium.patch",
@@ -413,6 +426,32 @@ const EXPECTED_FAMILY_FIELDS = Object.freeze({
   "item.update.patch": ["flags", "folder", "img", "name", "sort", "system"],
   "journal.category.create.data": ["flags", "name", "sort"],
   "journal.category.update.patch": ["flags", "name", "sort"],
+  "journal.page.create.data": [
+    "category",
+    "flags",
+    "image",
+    "name",
+    "sort",
+    "src",
+    "system",
+    "text",
+    "title",
+    "type",
+    "video"
+  ],
+  "journal.page.update.patch": [
+    "category",
+    "flags",
+    "image",
+    "name",
+    "sort",
+    "src",
+    "system",
+    "text",
+    "title",
+    "type",
+    "video"
+  ],
   "journal.create.data": ["flags", "folder", "name", "pages", "sort"],
   "journal.update.patch": ["deletePageIds", "flags", "folder", "name", "pages", "sort"],
   "macro.create.data": ["command", "flags", "folder", "img", "name", "scope", "type"],
@@ -611,6 +650,10 @@ const EXPECTED_FAMILY_FIELDS = Object.freeze({
 // scope id and no document family declares its verb.
 const NON_DOCUMENT_BULK_WRITES = Object.freeze(["setting.set-many"]);
 
+// A bulk write that applies one fixed change to the documents its ids name, so it carries no payload
+// and no create/update/delete family declares its verb.
+const FIXED_CHANGE_BULK_WRITES = Object.freeze(["macro.approve-many"]);
+
 function collectPayloadSchemas() {
   const payloads = [];
   for (const [command, definition] of Object.entries(COMMAND_DEFINITIONS)) {
@@ -677,6 +720,7 @@ const MUTATION_BASES = Object.freeze({
   "scene.token.update": { sceneId: "scene-1", tokenId: "tok-1", patch: { name: "X" } },
   "scene.token.delete": { sceneId: "scene-1", tokenId: "tok-1" },
   "scene.token.clone": { sceneId: "scene-1", tokenId: "tok-1" },
+  "scene.token.restore-delta": { sceneId: "scene-1", tokenId: "tok-1" },
   "scene.token.item.create": { sceneId: "scene-1", tokenId: "tok-1", data: { name: "X", type: "loot" } },
   "scene.token.item.update": {
     sceneId: "scene-1",
@@ -687,6 +731,7 @@ const MUTATION_BASES = Object.freeze({
   "scene.token.item.delete": { sceneId: "scene-1", tokenId: "tok-1", itemId: "item-1" },
   "scene.token.item.clone": { sceneId: "scene-1", tokenId: "tok-1", itemId: "item-1" },
   "scene.token.effect.create": { sceneId: "scene-1", tokenId: "tok-1", data: { name: "Aura" } },
+  "scene.token.status.set": { sceneId: "scene-1", tokenId: "tok-1", statusId: "prone", active: true },
   "scene.token.effect.update": {
     sceneId: "scene-1",
     tokenId: "tok-1",
@@ -788,6 +833,9 @@ const MUTATION_BASES = Object.freeze({
     patches: [{ id: "eff-1", patch: { disabled: true } }]
   },
   "actor.item.effect.delete-many": { actorId: "actor-1", itemId: "item-1", ids: ["eff-1"] },
+  "actor.item.create-many": { actorId: "actor-1", data: [{ name: "Torch", type: "loot" }] },
+  "actor.item.update-many": { actorId: "actor-1", patches: [{ id: "item-1", patch: { name: "Lamp" } }] },
+  "actor.item.delete-many": { actorId: "actor-1", ids: ["item-1"] },
   "scene.token.effect.create-many": { sceneId: "scene-1", tokenId: "token-1", data: [{ name: "Bless" }] },
   "scene.token.effect.update-many": {
     sceneId: "scene-1",
@@ -852,6 +900,8 @@ const MUTATION_BASES = Object.freeze({
   "macro.delete": { macroId: "macro-1" },
   "macro.clone": { macroId: "macro-1" },
   "macro.execute": { macroId: "macro-1" },
+  "macro.approve": { macroId: "macro-1" },
+  "macro.approve-many": { ids: ["macro-1"] },
   "actor.create": { data: { name: "X", type: "npc" } },
   "actor.update": { actorId: "actor-1", patch: { name: "X" } },
   "actor.delete": { actorId: "actor-1" },
@@ -912,6 +962,7 @@ const MUTATION_BASES = Object.freeze({
   "file.delete": { path: "worlds/w/fvtt-world-cli/x.txt" },
   "file.move": { from: "worlds/w/fvtt-world-cli/a.txt", to: "worlds/w/fvtt-world-cli/b.txt" },
   "actor.ownership.set": { actorId: "actor-1", default: 2 },
+  "actor.status.set": { actorId: "actor-1", statusId: "prone", active: false },
   "item.ownership.set": { itemId: "item-1", default: 0 },
   "scene.ownership.set": { sceneId: "scene-1", users: { "user-1": 3 } },
   "macro.ownership.set": { macroId: "macro-1", default: 1 },
@@ -928,6 +979,10 @@ const MUTATION_BASES = Object.freeze({
   "journal.category.create": { journalId: "j-1", data: { name: "Chapter One" } },
   "journal.category.update": { journalId: "j-1", categoryId: "cat-1", patch: { name: "X" } },
   "journal.category.delete": { journalId: "j-1", categoryId: "cat-1" },
+
+  "journal.page.create": { journalId: "j-1", data: { name: "Intro", type: "text" } },
+  "journal.page.update": { journalId: "j-1", pageId: "p-1", patch: { name: "Intro" } },
+  "journal.page.delete": { journalId: "j-1", pageId: "p-1" },
 
   "scene.region.behavior.create": {
     sceneId: "scene-1",
@@ -1008,6 +1063,39 @@ const MUTATION_BASES = Object.freeze({
   "combat.reset-initiative": { combatId: "cbt-1" },
   "combat.roll-initiative": { combatId: "cbt-1", combatantIds: ["cmb-1"], idempotencyKey: "roll-1" },
   "combat.set-initiative": { combatId: "cbt-1", combatantId: "cmb-1", initiative: 12 }
+});
+
+describe("schema validator paths for keys that contain dots", () => {
+  it("quotes a dotted top-level patch key and points to the nested form", () => {
+    expectRejected(
+      "actor.item.update",
+      { actorId: "a1", itemId: "i1", patch: { "system.activities.x1.profiles": [] } },
+      '$.params.patch["system.activities.x1.profiles"] is not allowed'
+    );
+    expectRejected(
+      "actor.item.update",
+      { actorId: "a1", itemId: "i1", patch: { "system.activities.x1.profiles": [] } },
+      '{"system": {"activities": {"x1": {"profiles": ...}}}}'
+    );
+  });
+
+  it("gives the nesting hint for a dotted key inside a nested closed object", () => {
+    const result = validate("journal.update", {
+      journalId: "j1",
+      patch: { pages: [{ id: "p1", "text.content": "<p>x</p>" }] }
+    });
+    const message = result.errors.find((error) => error.includes('pages[0]["text.content"]'));
+    expect(message).toContain("a key at this level");
+    expect(message).toContain('{"text": {"content": ...}}');
+  });
+
+  it("adds no nesting hint when the key's first segment is not an allowed field", () => {
+    const result = validate("actor.item.update", { actorId: "a1", itemId: "i1", patch: { "bogus.key": 1 } });
+    expect(result.errors).toContainEqual(
+      expect.stringContaining('$.params.patch["bogus.key"] is not allowed')
+    );
+    expect(result.errors.join("\n")).not.toContain("nest the rest of the path");
+  });
 });
 
 describe("schema validator `pattern` keyword", () => {
@@ -1599,7 +1687,7 @@ describe("protocol contract", () => {
     });
 
     it("pins the protocol version the daemon and module must share exactly", () => {
-      expect(PROTOCOL_VERSION).toBe("1.2.0");
+      expect(PROTOCOL_VERSION).toBe("1.5.1");
     });
   });
 
@@ -1909,6 +1997,30 @@ describe("protocol contract", () => {
 
     it("exposes FILE_ALREADY_EXISTS in ERROR_CODES", () => {
       expect(ERROR_CODES.FILE_ALREADY_EXISTS).toBe("FILE_ALREADY_EXISTS");
+    });
+  });
+
+  describe("world.references params", () => {
+    it("is a read that requires a uuid and accepts the reference scopes", () => {
+      expect(COMMAND_DEFINITIONS["world.references"].mutation).toBe(false);
+      expect(validate("world.references", {}).ok).toBe(false);
+      expect(
+        validate("world.references", { uuid: "Actor.abc", scope: ["scene"], limit: 5, offset: 0 }).ok
+      ).toBe(true);
+      expect(COMMAND_DEFINITIONS["world.references"].paramsSchema.properties.scope.items.enum).toEqual([
+        ...REFERENCE_SCOPES
+      ]);
+      for (const scope of REFERENCE_SCOPES) {
+        expect(validate("world.references", { uuid: "Actor.abc", scope: [scope] }).ok, scope).toBe(true);
+      }
+      expectRejected("world.references", { uuid: "Actor.abc", scope: ["user"] }, "$.params.scope[0]");
+      expectRejected("world.references", { uuid: "Actor.abc", path: "x" }, "$.params.path is not allowed");
+    });
+
+    it("keeps world.audit-files to the audit scopes", () => {
+      expect(COMMAND_DEFINITIONS["world.audit-files"].paramsSchema.properties.scope.items.enum).toEqual([
+        ...AUDIT_FILE_SCOPES
+      ]);
     });
   });
 
@@ -2316,7 +2428,7 @@ describe("protocol contract", () => {
   });
 
   describe("command policy primitives", () => {
-    const DESTRUCTIVE_EXTRAS = ["chat.flush", "file.move", "scene.fog.reset"];
+    const DESTRUCTIVE_EXTRAS = ["chat.flush", "file.move", "scene.fog.reset", "scene.token.restore-delta"];
     const finalSegment = (name) => name.slice(name.lastIndexOf(".") + 1);
 
     it("exposes a code for the deny verdict and for every approval outcome", () => {
@@ -2415,7 +2527,14 @@ describe("protocol contract", () => {
 
     it("names the approve extras the verb rule cannot reach, and keeps the two lists apart", () => {
       expect(Object.isFrozen(APPROVE_EXTRA_COMMANDS)).toBe(true);
-      expect(APPROVE_EXTRA_COMMANDS).toEqual(["system.reload", "user.create"]);
+      expect(APPROVE_EXTRA_COMMANDS).toEqual([
+        "system.reload",
+        "user.create",
+        "canvas.pan",
+        "canvas.view-scene",
+        "macro.approve",
+        "macro.approve-many"
+      ]);
 
       for (const command of APPROVE_EXTRA_COMMANDS) {
         expect(isDestructiveCommand(command), `${command} is not caught by the verb rule`).toBe(false);
@@ -2511,7 +2630,18 @@ describe("protocol contract", () => {
       "scene.region.behavior.executable.update",
       "scene.region.behavior.executable.clone"
     ];
-    const APPROVED_EXTRAS = ["chat.flush", "file.move", "scene.fog.reset", "system.reload", "user.create"];
+    const APPROVED_EXTRAS = [
+      "chat.flush",
+      "file.move",
+      "scene.fog.reset",
+      "scene.token.restore-delta",
+      "system.reload",
+      "user.create",
+      "canvas.pan",
+      "canvas.view-scene",
+      "macro.approve",
+      "macro.approve-many"
+    ];
     const DESTRUCTIVE_SUFFIXES = [".delete", ".delete-many"];
 
     const expectedBehavior = (command) => {
@@ -2551,7 +2681,7 @@ describe("protocol contract", () => {
       expect(DEFAULT_COMMAND_PROFILE["actor.get"]).toBe("allow");
     });
 
-    it("counts 60 approve-listed, 8 denied and 276 self-running commands in a registry of 344", () => {
+    it("counts 67 approve-listed, 8 denied and 290 self-running commands in a registry of 365", () => {
       const bucket = (behavior) =>
         COMMAND_NAMES.filter((command) => DEFAULT_COMMAND_PROFILE[command] === behavior).length;
 
@@ -2563,10 +2693,10 @@ describe("protocol contract", () => {
           allow: bucket("allow")
         },
         "the totals moved: re-check the default-policy prose in docs/commands.md and docs/security.md (they name the buckets, not the counts) in the same change"
-      ).toEqual({ commands: 344, approve: 60, deny: 8, allow: 276 });
+      ).toEqual({ commands: 365, approve: 67, deny: 8, allow: 290 });
     });
 
-    it("leaves 339 governed commands in 19 top-level groups once the exempt ones are removed", () => {
+    it("leaves 360 governed commands in 21 top-level groups once the exempt ones are removed", () => {
       const exempt = new Set(POLICY_EXEMPT_COMMANDS);
       const governed = COMMAND_NAMES.filter((command) => !exempt.has(command));
 
@@ -2576,7 +2706,7 @@ describe("protocol contract", () => {
           groups: new Set(governed.map((command) => command.split(".")[0])).size
         },
         "the window totals moved: the permissions window renders one section per top-level group, so re-check its rendering assumptions in the same change"
-      ).toEqual({ governed: 339, groups: 19 });
+      ).toEqual({ governed: 360, groups: 21 });
     });
 
     it("cannot be mutated in place", () => {
@@ -3113,6 +3243,45 @@ describe("protocol contract", () => {
           patch: { pages: [{ id: "x", video: { volume: 1.5 } }] }
         }).ok
       ).toBe(false);
+    });
+  });
+
+  describe("journal.page embedded family", () => {
+    it("declares list, get, create, update and delete and no page bulk verbs", () => {
+      expect(COMMAND_NAMES.filter((name) => name.startsWith("journal.page.")).sort()).toEqual([
+        "journal.page.create",
+        "journal.page.delete",
+        "journal.page.get",
+        "journal.page.list",
+        "journal.page.update"
+      ]);
+    });
+
+    it("reuses the journal page schema of journal.create, and the patch carries no id", () => {
+      expect(COMMAND_DEFINITIONS["journal.page.create"].paramsSchema.properties.data).toEqual(
+        COMMAND_DEFINITIONS["journal.create"].paramsSchema.properties.data.properties.pages.items
+      );
+      const patch = COMMAND_DEFINITIONS["journal.page.update"].paramsSchema.properties.patch;
+      expect(patch.properties).not.toHaveProperty("id");
+      expect(patch.minProperties).toBe(1);
+      expectRejected(
+        "journal.page.update",
+        { journalId: "j-1", pageId: "p-1", patch: { id: "p-2" } },
+        "$.params.patch.id is not allowed"
+      );
+      expectRejected(
+        "journal.page.create",
+        { journalId: "j-1", data: { name: "N", type: "text", text: { content: "x", bogus: 1 } } },
+        "$.params.data.text.bogus is not allowed"
+      );
+    });
+
+    it("requires the page id on get, update and delete", () => {
+      for (const command of ["journal.page.get", "journal.page.delete"]) {
+        expect(validate(command, { journalId: "j-1" }).ok, command).toBe(false);
+        expect(validate(command, { journalId: "j-1", pageId: "p-1" }).ok, command).toBe(true);
+      }
+      expect(validate("journal.page.update", { journalId: "j-1", pageId: "p-1" }).ok).toBe(false);
     });
   });
 
@@ -3792,7 +3961,7 @@ describe("protocol contract", () => {
       const props = /** @type {any} */ (COMMAND_DEFINITIONS["table.ownership.set"].paramsSchema.properties);
       expect(props.tableId).toEqual({ type: "string", minLength: 1 });
       expect(props.default.enum).toEqual([0, 1, 2, 3]);
-      expect(props.users.additionalProperties.enum).toEqual([0, 1, 2, 3]);
+      expect(props.users.additionalProperties.enum).toEqual([0, 1, 2, 3, null]);
 
       expect(props.pageId).toBeUndefined();
       expect(validate("table.ownership.set", { tableId: "t-1", default: 2 }).ok).toBe(true);
@@ -5350,6 +5519,7 @@ describe("protocol contract", () => {
     it("pins BOTH batched-family SETS by name so the derived pins below cannot shrink", () => {
       expect(BATCHED_FAMILIES).toEqual([
         "actor.effect",
+        "actor.item",
         "actor.item.effect",
         "item.effect",
         "scene.drawing",
@@ -5399,12 +5569,13 @@ describe("protocol contract", () => {
 
       const attributed = new Set([
         ...ALL_BATCHED_FAMILIES.flatMap((family) => manyVerbsOf(family)),
-        ...NON_DOCUMENT_BULK_WRITES
+        ...NON_DOCUMENT_BULK_WRITES,
+        ...FIXED_CHANGE_BULK_WRITES
       ]);
       const strays = COMMAND_NAMES.filter(
         (name) => name.endsWith("-many") && COMMAND_DEFINITIONS[name].mutation && !attributed.has(name)
       );
-      for (const command of NON_DOCUMENT_BULK_WRITES) {
+      for (const command of [...NON_DOCUMENT_BULK_WRITES, ...FIXED_CHANGE_BULK_WRITES]) {
         expect(COMMAND_NAMES, `${command} must be a registry command`).toContain(command);
         expect(COMMAND_DEFINITIONS[command].mutation, `${command} must be a mutation`).toBe(true);
       }
@@ -5419,7 +5590,8 @@ describe("protocol contract", () => {
         "unchanged",
         "alreadyDeleted",
         "dropped",
-        "unknown"
+        "unknown",
+        "notAttempted"
       ]);
 
       expect(BATCH_WRITE_SUCCESS_STATUSES).toEqual([
@@ -5438,6 +5610,7 @@ describe("protocol contract", () => {
       }
       expect(BATCH_WRITE_SUCCESS_STATUSES).not.toContain("dropped");
       expect(BATCH_WRITE_SUCCESS_STATUSES).not.toContain("unknown");
+      expect(BATCH_WRITE_SUCCESS_STATUSES).not.toContain("notAttempted");
       expect(BATCH_WRITE_PERSISTED_STATUSES).not.toContain("unchanged");
       expect(BATCH_WRITE_PERSISTED_STATUSES).not.toContain("alreadyDeleted");
     });
@@ -5519,7 +5692,7 @@ describe("protocol contract", () => {
 
       expect(
         COMMAND_DEFINITIONS["scene.token.create-many"].paramsSchema.properties.data.items.properties.actorId
-      ).toEqual({ type: "string", minLength: 1 });
+      ).toEqual({ type: ["string", "null"], minLength: 1 });
       expectValid("scene.token.create-many", {
         sceneId: "scene-1",
         data: [
@@ -5866,6 +6039,7 @@ describe("protocol contract", () => {
       "item.effect.list",
       "journal.list",
       "journal.category.list",
+      "journal.page.list",
       "macro.list",
       "actor.list",
       "actor.item.list",
@@ -5891,6 +6065,8 @@ describe("protocol contract", () => {
       "setting.list",
 
       "world.audit-files",
+
+      "world.references",
 
       "world.search"
     ]);
@@ -5940,6 +6116,7 @@ describe("protocol contract", () => {
       "cards.card.list": { cardsId: "cards-1" },
 
       "journal.category.list": { journalId: "j-1" },
+      "journal.page.list": { journalId: "j-1" },
 
       "scene.region.behavior.list": { sceneId: "scene-1", regionId: "region-1" },
       "user.list": {},
@@ -6062,6 +6239,60 @@ describe("protocol contract", () => {
     });
   });
 
+  describe("status effect writes", () => {
+    it("requires the status id and the requested state, and takes an optional overlay", () => {
+      for (const { command, scope } of [
+        { command: "actor.status.set", scope: { actorId: "actor-1" } },
+        { command: "scene.token.status.set", scope: { sceneId: "scene-1", tokenId: "tok-1" } }
+      ]) {
+        expectValid(command, { ...scope, statusId: "prone", active: true, overlay: true });
+        expectRejected(command, { ...scope, statusId: "prone" }, "$.params.active is required");
+        expectRejected(command, { ...scope, active: true }, "$.params.statusId is required");
+        expectRejected(
+          command,
+          { ...scope, statusId: "prone", active: "yes" },
+          "$.params.active must be boolean"
+        );
+        expectRejected(
+          command,
+          { ...scope, statusId: "", active: true },
+          "$.params.statusId must be at least"
+        );
+      }
+    });
+  });
+
+  describe("world list filters", () => {
+    const FOLDER_FILTERED_LISTS = [
+      "actor.list",
+      "item.list",
+      "journal.list",
+      "macro.list",
+      "playlist.list",
+      "scene.list",
+      "table.list",
+      "cards.list"
+    ];
+
+    it("accepts a folder id on every world list whose documents live in folders", () => {
+      const declaring = COMMAND_NAMES.filter(
+        (command) => COMMAND_DEFINITIONS[command].paramsSchema.properties?.folder && command.endsWith(".list")
+      );
+      expect(declaring.sort()).toEqual([...FOLDER_FILTERED_LISTS].sort());
+      for (const command of FOLDER_FILTERED_LISTS) {
+        expectValid(command, { folder: "fold-1", name: "x", limit: 1, offset: 0 });
+        expectRejected(command, { folder: "" }, "$.params.folder must be at least 1 characters long");
+      }
+      expectRejected("user.list", { folder: "fold-1" }, "$.params.folder is not allowed");
+    });
+
+    it("accepts an actor type only on actor.list", () => {
+      expectValid("actor.list", { type: "npc", folder: "fold-1" });
+      expectRejected("actor.list", { type: "" }, "$.params.type must be at least 1 characters long");
+      expectRejected("item.list", { type: "loot" }, "$.params.type is not allowed");
+    });
+  });
+
   describe("dryRun mutation param", () => {
     it("declares dryRun on every mutation command and accepts dryRun:true alongside valid params", () => {
       for (const command of WRITE_COMMANDS) {
@@ -6140,6 +6371,7 @@ describe("protocol contract", () => {
       "journal.import-from-compendium": { pack: "world.x", entryId: "e-1" },
 
       "journal.category.create": { journalId: "j-1", data: { name: "Chapter One" } },
+      "journal.page.create": { journalId: "j-1", data: { name: "Intro", type: "text" } },
 
       "scene.region.behavior.create": {
         sceneId: "scene-1",
@@ -6238,6 +6470,9 @@ describe("protocol contract", () => {
         patches: [{ id: "eff-1", patch: { disabled: true } }]
       },
       "actor.item.effect.delete-many": { actorId: "actor-1", itemId: "item-1", ids: ["eff-1"] },
+      "actor.item.create-many": { actorId: "actor-1", data: [{ name: "Torch", type: "loot" }] },
+      "actor.item.update-many": { actorId: "actor-1", patches: [{ id: "item-1", patch: { name: "Lamp" } }] },
+      "actor.item.delete-many": { actorId: "actor-1", ids: ["item-1"] },
       "scene.token.effect.create-many": { sceneId: "scene-1", tokenId: "token-1", data: [{ name: "Bless" }] },
       "scene.token.effect.update-many": {
         sceneId: "scene-1",
@@ -6357,10 +6592,13 @@ describe("protocol contract", () => {
         "actor.effect.delete-many",
         "actor.effect.update-many",
         "actor.import-from-compendium",
+        "actor.item.create-many",
+        "actor.item.delete-many",
         "actor.item.effect.create-many",
         "actor.item.effect.delete-many",
         "actor.item.effect.update-many",
         "actor.item.import-from-compendium",
+        "actor.item.update-many",
         "actor.update-many",
 
         "cards.deal",
@@ -6512,6 +6750,30 @@ describe("protocol contract", () => {
     });
   });
 
+  it("accepts null where Foundry's document schema declares the field nullable", () => {
+    /** @type {Array<[string, Record<string, unknown>]>} */
+    const cases = [
+      ["scene.drawing.create-many", { sceneId: "s", data: [{ x: 0, texture: null }] }],
+      ["scene.template.update", { sceneId: "s", templateId: "t", patch: { texture: null } }],
+      ["scene.sound.create", { sceneId: "s", data: { path: null, x: 0 } }],
+      ["scene.token.update", { sceneId: "s", tokenId: "t", patch: { actorId: null } }],
+      ["actor.update", { actorId: "a", patch: { img: null } }],
+      ["item.create", { data: { name: "Torch", type: "loot", img: null } }],
+      ["actor.effect.update", { actorId: "a", effectId: "e", patch: { img: null } }],
+      ["macro.update", { macroId: "m", patch: { img: null } }],
+      ["chat.create", { data: { content: "Hi", sound: null } }],
+      ["journal.page.update", { journalId: "j", pageId: "p", patch: { src: null } }],
+      ["playlist.update", { playlistId: "p", patch: { fade: null, seed: null } }],
+      [
+        "playlist.sound.update",
+        { playlistId: "p", soundId: "s", patch: { path: null, fade: null, pausedTime: null } }
+      ],
+      ["scene.update", { sceneId: "s", patch: { width: null, height: null, shiftX: null, shiftY: null } }],
+      ["scene.update", { sceneId: "s", patch: { background: { src: null } } }]
+    ];
+    for (const [command, params] of cases) expectValid(command, params);
+  });
+
   describe("include opt-in on detailed reads", () => {
     const INCLUDE_BASES = Object.freeze({
       "actor.get": { actorId: "actor-1" },
@@ -6538,8 +6800,14 @@ describe("protocol contract", () => {
         itemId: "item-1",
         patch: { name: "Renamed" }
       },
+      "scene.token.item.get": { sceneId: "scene-1", tokenId: "token-1", itemId: "item-1" },
       "scene.token.get": { sceneId: "scene-1", tokenId: "token-1" },
+      "scene.token.list": { sceneId: "scene-1" },
+      "scene.token.create": { sceneId: "scene-1", data: { x: 0 } },
+      "scene.token.update": { sceneId: "scene-1", tokenId: "token-1", patch: { x: 0 } },
+      "scene.token.clone": { sceneId: "scene-1", tokenId: "token-1" },
       "compendium.get": { pack: "world.x", entryId: "e-1" },
+      "compendium.get-many": { pack: "world.x", ids: ["e-1"] },
       "system.info": {}
     });
 
@@ -6554,14 +6822,30 @@ describe("protocol contract", () => {
       "items.effects",
       "prepared"
     ]);
-    const TOKEN_INCLUDE_ENUM = Object.freeze(["prepared"]);
+    const ITEM_GET_INCLUDE_ENUM = Object.freeze(["flags", "effects", "prepared"]);
+    const ITEM_GET_COMMANDS = Object.freeze([
+      "item.get",
+      "item.get-many",
+      "actor.item.get",
+      "scene.token.item.get"
+    ]);
+    const TOKEN_INCLUDE_ENUM = Object.freeze(["prepared", "delta"]);
+    const TOKEN_DELTA_INCLUDE_ENUM = Object.freeze(["delta"]);
 
     const COMPENDIUM_INCLUDE_ENUM = Object.freeze(["effects"]);
     const SYSTEM_INFO_INCLUDE_ENUM = Object.freeze(["modules"]);
     const expectedIncludeEnum = (command) => {
       if (command === "actor.get" || command === "actor.get-many") return ACTOR_INCLUDE_ENUM;
+      if (ITEM_GET_COMMANDS.includes(command)) return ITEM_GET_INCLUDE_ENUM;
       if (command === "scene.token.get") return TOKEN_INCLUDE_ENUM;
-      if (command === "compendium.get") return COMPENDIUM_INCLUDE_ENUM;
+      if (
+        ["scene.token.list", "scene.token.create", "scene.token.update", "scene.token.clone"].includes(
+          command
+        )
+      ) {
+        return TOKEN_DELTA_INCLUDE_ENUM;
+      }
+      if (command === "compendium.get" || command === "compendium.get-many") return COMPENDIUM_INCLUDE_ENUM;
       if (command === "system.info") return SYSTEM_INFO_INCLUDE_ENUM;
       return BASE_INCLUDE_ENUM;
     };
@@ -6605,7 +6889,12 @@ describe("protocol contract", () => {
           command === "actor.get" ||
           command === "actor.get-many" ||
           command === "scene.token.get" ||
+          command === "scene.token.list" ||
+          command === "scene.token.create" ||
+          command === "scene.token.update" ||
+          command === "scene.token.clone" ||
           command === "compendium.get" ||
+          command === "compendium.get-many" ||
           command === "system.info"
         ) {
           continue;
@@ -6620,13 +6909,45 @@ describe("protocol contract", () => {
       }
     });
 
-    it("scene.token.get accepts prepared and rejects flags/effects/items.* (singleton enum)", () => {
-      expectValid("scene.token.get", { sceneId: "scene-1", tokenId: "token-1", include: ["prepared"] });
+    it("token creates accept a closed placement object with center and snap", () => {
+      /** @type {Array<[string, Record<string, unknown>]>} */
+      const cases = [
+        ["scene.token.create", { sceneId: "scene-1", data: { x: 0 } }],
+        ["scene.token.create-many", { sceneId: "scene-1", data: [{ x: 0 }] }]
+      ];
+      for (const [command, base] of cases) {
+        expectValid(command, { ...base, placement: { center: true, snap: true } });
+        expectValid(command, { ...base, placement: {} });
+        expectRejected(
+          command,
+          { ...base, placement: { grid: true } },
+          "$.params.placement.grid is not allowed"
+        );
+      }
+    });
+
+    it("scene.token.get accepts prepared and delta and rejects flags/effects/items.*", () => {
+      expectValid("scene.token.get", {
+        sceneId: "scene-1",
+        tokenId: "token-1",
+        include: ["prepared", "delta"]
+      });
       for (const bogus of ["flags", "effects", "items.flags"]) {
         expectRejected(
           "scene.token.get",
           { sceneId: "scene-1", tokenId: "token-1", include: [bogus] },
           "$.params.include[0] must be one of prepared"
+        );
+      }
+    });
+
+    it("scene.token.list accepts only delta as an include", () => {
+      expectValid("scene.token.list", { sceneId: "scene-1", include: ["delta"] });
+      for (const bogus of ["prepared", "flags", "effects"]) {
+        expectRejected(
+          "scene.token.list",
+          { sceneId: "scene-1", include: [bogus] },
+          "$.params.include[0] must be one of delta"
         );
       }
     });
@@ -6677,6 +6998,53 @@ describe("protocol contract", () => {
     });
   });
 
+  describe("compendium.get-many", () => {
+    it("is a read that requires a pack and the shared batch ids array and carries the compendium include", () => {
+      const definition = COMMAND_DEFINITIONS["compendium.get-many"];
+      expect(definition.mutation).toBe(false);
+      expect(definition.paramsSchema.required).toEqual(["pack", "ids"]);
+      expect(definition.paramsSchema.additionalProperties).toBe(false);
+      expect(definition.paramsSchema.properties.ids).toEqual(
+        COMMAND_DEFINITIONS["item.get-many"].paramsSchema.properties.ids
+      );
+      expect(definition.paramsSchema.properties.include).toEqual(
+        COMMAND_DEFINITIONS["compendium.get"].paramsSchema.properties.include
+      );
+      expect(defaultBehaviorFor("compendium.get-many")).toBe("allow");
+
+      expectValid("compendium.get-many", { pack: "world.x", ids: ["a", "a"], include: ["effects"] });
+      expectRejected("compendium.get-many", { ids: ["a"] }, "pack");
+      expectRejected("compendium.get-many", { pack: "world.x", ids: [] }, "$.params.ids");
+      expectRejected("compendium.get-many", { pack: "world.x", ids: ["a"], entryId: "a" }, "entryId");
+    });
+  });
+
+  describe("scene.token.restore-delta", () => {
+    it("is a mutation taking only sceneId, tokenId and dryRun, in the same default bucket as a token item delete", () => {
+      const definition = COMMAND_DEFINITIONS["scene.token.restore-delta"];
+      expect(definition.mutation).toBe(true);
+      expect(Object.keys(definition.paramsSchema.properties).sort()).toEqual([
+        "dryRun",
+        "sceneId",
+        "tokenId"
+      ]);
+      expect(definition.paramsSchema.required).toEqual(["sceneId", "tokenId"]);
+      expect(isDestructiveCommand("scene.token.restore-delta")).toBe(true);
+      expect(DEFAULT_COMMAND_PROFILE["scene.token.restore-delta"]).toBe(
+        DEFAULT_COMMAND_PROFILE["scene.token.item.delete"]
+      );
+      expect(DEFAULT_COMMAND_PROFILE["scene.token.restore-delta"]).toBe("approve");
+
+      expectValid("scene.token.restore-delta", { sceneId: "scene-1", tokenId: "tok-1", dryRun: true });
+      expectRejected("scene.token.restore-delta", { sceneId: "scene-1" }, "tokenId");
+      expectRejected(
+        "scene.token.restore-delta",
+        { sceneId: "scene-1", tokenId: "tok-1", force: true },
+        "force"
+      );
+    });
+  });
+
   describe("batched reads (*.get-many)", () => {
     const BATCH_COMMANDS = [
       "actor.get-many",
@@ -6724,7 +7092,7 @@ describe("protocol contract", () => {
       });
       expect(COMMAND_DEFINITIONS["item.get-many"].paramsSchema.properties.include).toEqual({
         type: "array",
-        items: { type: "string", enum: ["flags", "effects"] }
+        items: { type: "string", enum: ["flags", "effects", "prepared"] }
       });
 
       for (const command of [
@@ -6756,6 +7124,7 @@ describe("protocol contract", () => {
       "scene.token.update",
       "scene.token.delete",
       "scene.token.clone",
+      "scene.token.restore-delta",
       "scene.token.item.create",
       "scene.token.item.update",
       "scene.token.item.delete",
@@ -6764,6 +7133,7 @@ describe("protocol contract", () => {
       "scene.token.effect.update",
       "scene.token.effect.delete",
       "scene.token.effect.clone",
+      "scene.token.status.set",
       "scene.token.item.effect.create",
       "scene.token.item.effect.update",
       "scene.token.item.effect.delete",
@@ -6826,6 +7196,9 @@ describe("protocol contract", () => {
       "actor.item.effect.create-many",
       "actor.item.effect.update-many",
       "actor.item.effect.delete-many",
+      "actor.item.create-many",
+      "actor.item.update-many",
+      "actor.item.delete-many",
       "scene.token.effect.create-many",
       "scene.token.effect.update-many",
       "scene.token.effect.delete-many",
@@ -6928,6 +7301,7 @@ describe("protocol contract", () => {
       "file.delete",
       "file.move",
 
+      "actor.status.set",
       "actor.ownership.set",
       "item.ownership.set",
       "scene.ownership.set",
@@ -6938,6 +7312,9 @@ describe("protocol contract", () => {
       "journal.category.create",
       "journal.category.update",
       "journal.category.delete",
+      "journal.page.create",
+      "journal.page.update",
+      "journal.page.delete",
 
       "table.create",
       "table.update",
@@ -6996,6 +7373,8 @@ describe("protocol contract", () => {
       "scene.region.behavior.executable.update",
       "scene.region.behavior.executable.clone",
       "macro.execute",
+      "macro.approve",
+      "macro.approve-many",
       "chat.flush",
       "game.pause",
       "setting.set",
@@ -7047,9 +7426,11 @@ describe("protocol contract", () => {
       "journal.get-many.paramsSchema.properties.ids",
       "scene.get-many.paramsSchema.properties.ids",
       "macro.get-many.paramsSchema.properties.ids",
+      "macro.approve-many.paramsSchema.properties.ids",
       "playlist.get-many.paramsSchema.properties.ids",
       "table.get-many.paramsSchema.properties.ids",
       "cards.get-many.paramsSchema.properties.ids",
+      "compendium.get-many.paramsSchema.properties.ids",
       "cards.pass.paramsSchema.properties.cardIds",
       "setting.get-many.paramsSchema.properties.ids",
       "setting.set-many.paramsSchema.properties.items",
@@ -7406,14 +7787,29 @@ describe("protocol contract", () => {
       for (const command of OWNERSHIP_SET_COMMANDS.filter((c) => c !== "journal.ownership.set")) {
         const props = COMMAND_DEFINITIONS[command].paramsSchema.properties;
         expect(props.default.enum, `${command} default enum`).toEqual([0, 1, 2, 3]);
-        expect(props.users.additionalProperties.enum, `${command} users level enum`).toEqual([0, 1, 2, 3]);
+        expect(props.users.additionalProperties.enum, `${command} users level enum`).toEqual([
+          0,
+          1,
+          2,
+          3,
+          null
+        ]);
+      }
+    });
+
+    it("accepts null as a user's level to remove that user's entry, and no other non-level value", () => {
+      for (const command of OWNERSHIP_SET_COMMANDS) {
+        const idField = ID_FIELD[command];
+        expectValid(command, { [idField]: "x", users: { u1: null } });
+        expectRejected(command, { [idField]: "x", users: { u1: "default" } }, "$.params.users.u1 must be");
+        expectRejected(command, { [idField]: "x", default: null }, "$.params.default must be");
       }
     });
 
     it("pins the journal ownership.set level enum to -1..3 (page INHERIT) + pageId", () => {
       const props = /** @type {any} */ (COMMAND_DEFINITIONS["journal.ownership.set"].paramsSchema.properties);
       expect(props.default.enum).toEqual([-1, 0, 1, 2, 3]);
-      expect(props.users.additionalProperties.enum).toEqual([-1, 0, 1, 2, 3]);
+      expect(props.users.additionalProperties.enum).toEqual([-1, 0, 1, 2, 3, null]);
       expect(props.pageId).toEqual({ type: "string", minLength: 1 });
     });
 
@@ -7509,10 +7905,9 @@ describe("protocol contract", () => {
       }
     });
 
-    it("exposes the three new setting error codes and keeps them distinct", () => {
+    it("exposes the setting error codes and keeps them distinct", () => {
       expect(ERROR_CODES.SETTING_NOT_FOUND).toBe("SETTING_NOT_FOUND");
       expect(ERROR_CODES.SETTING_READ_FAILED).toBe("SETTING_READ_FAILED");
-      expect(ERROR_CODES.SETTING_VALUE_NOT_SERIALIZABLE).toBe("SETTING_VALUE_NOT_SERIALIZABLE");
       expect(ERROR_CODES.PAYLOAD_TOO_LARGE).toBe("PAYLOAD_TOO_LARGE");
       expect(new Set(Object.values(ERROR_CODES)).size).toBe(Object.keys(ERROR_CODES).length);
     });
@@ -7566,6 +7961,20 @@ describe("protocol contract", () => {
         "timeoutMs"
       );
       expectRejected("macro.execute", { macroId: "macro-1", command: "x" }, "not allowed");
+    });
+
+    it("accepts a macro approval by id alone, singly or as a bounded list", () => {
+      expectValid("macro.approve", { macroId: "macro-1" });
+      expectValid("macro.approve", { macroId: "macro-1", dryRun: true });
+      expectRejected("macro.approve", {}, "$.params.macroId is required");
+      expectRejected("macro.approve", { macroId: "macro-1", approver: "user-1" }, "not allowed");
+      expect(COMMAND_DEFINITIONS["macro.update"].paramsSchema.properties.patch.properties).not.toHaveProperty(
+        "approver"
+      );
+
+      expectValid("macro.approve-many", { ids: ["macro-1", "macro-2"], dryRun: true });
+      expectRejected("macro.approve-many", { ids: [] }, "$.params.ids");
+      expectRejected("macro.approve-many", { ids: ["macro-1"], idempotencyKey: "k" }, "not allowed");
     });
 
     it("rejects a macro argument name that is not a plain identifier", () => {
@@ -7719,6 +8128,61 @@ describe("protocol contract", () => {
       expectRejected("game.pause", {}, "paused");
       expectValid("system.reload", {});
       expectRejected("system.reload", { dryRun: true }, "not allowed");
+    });
+  });
+
+  describe("scene snapshot and GM canvas view commands", () => {
+    it("keeps them out of the writes, since none of them changes world data", () => {
+      for (const command of ["scene.snapshot", "canvas.capture", "canvas.pan", "canvas.view-scene"]) {
+        expect(COMMAND_DEFINITIONS[command].mutation, command).toBe(false);
+      }
+      expect(defaultBehaviorFor("scene.snapshot")).toBe("allow");
+      expect(defaultBehaviorFor("canvas.capture")).toBe("allow");
+    });
+
+    it("accepts a snapshot of a scene with a bounded long side, a format and named layers", () => {
+      expectValid("scene.snapshot", { sceneId: "scene-1" });
+      expectValid("scene.snapshot", {
+        sceneId: "scene-1",
+        levelId: "level-1",
+        size: RENDERED_IMAGE_MAX_DIMENSION,
+        format: "png",
+        layers: [...SCENE_SNAPSHOT_LAYERS],
+        tokenImages: true
+      });
+      expectValid("scene.snapshot", { sceneId: "scene-1", layers: [] });
+      expectRejected("scene.snapshot", {}, "sceneId");
+      expectRejected(
+        "scene.snapshot",
+        { sceneId: "scene-1", size: RENDERED_IMAGE_MAX_DIMENSION + 1 },
+        "size"
+      );
+      expectRejected(
+        "scene.snapshot",
+        { sceneId: "scene-1", size: RENDERED_IMAGE_MIN_DIMENSION - 1 },
+        "size"
+      );
+      expectRejected("scene.snapshot", { sceneId: "scene-1", format: "jpeg" }, "format");
+      expectRejected("scene.snapshot", { sceneId: "scene-1", layers: ["lighting"] }, "layers");
+      expectRejected("scene.snapshot", { sceneId: "scene-1", dryRun: true }, "not allowed");
+    });
+
+    it("accepts a capture, a pan by position or fit, and a view switch", () => {
+      expectValid("canvas.capture", {});
+      expectValid("canvas.capture", { size: 800, format: "webp" });
+      expectRejected("canvas.capture", { size: RENDERED_IMAGE_MAX_DIMENSION + 1 }, "size");
+
+      expectValid("canvas.pan", { x: 100, y: 200.5, scale: 0.75 });
+      expectValid("canvas.pan", { scale: 1 });
+      expectValid("canvas.pan", { fit: true });
+      expectRejected("canvas.pan", {}, "at least 1");
+      expectRejected("canvas.pan", { fit: false }, "fit");
+      expectRejected("canvas.pan", { fit: true, scale: 2 }, "exactly one");
+      expectRejected("canvas.pan", { fit: true, x: 10, y: 10 }, "exactly one");
+
+      expectValid("canvas.view-scene", { sceneId: "scene-1" });
+      expectValid("canvas.view-scene", { sceneId: "scene-1", levelId: "level-1" });
+      expectRejected("canvas.view-scene", {}, "sceneId");
     });
   });
 

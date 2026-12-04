@@ -12,6 +12,7 @@ describe("fvtt-world-cli commands", () => {
     [["system", "info"], "system.info", {}],
     [["system", "info", "--include", "modules"], "system.info", { include: ["modules"] }],
     [["scene", "list"], "scene.list", {}],
+    [["scene", "list", "--folder", "fold-1", "--limit", "5"], "scene.list", { folder: "fold-1", limit: 5 }],
     [["scene", "get", "--scene-id", "scene-1"], "scene.get", { sceneId: "scene-1" }],
     [
       [
@@ -40,6 +41,8 @@ describe("fvtt-world-cli commands", () => {
     ],
     [["file", "list"], "file.list", { path: "" }],
     [["file", "stat"], "file.stat", { path: "" }],
+    [["document", "resolve", "--uuid", "Actor.a1"], "document.resolve", { uuid: "Actor.a1" }],
+    [["file", "size", "--path", "worlds/world-1/a.webp"], "file.size", { path: "worlds/world-1/a.webp" }],
     [
       ["file", "read", "--path", "worlds/world-1/readme.txt", "--encoding", "text"],
       "file.read",
@@ -63,6 +66,7 @@ describe("fvtt-world-cli commands", () => {
       { from: "worlds/world-1/assets/a.txt", to: "worlds/world-1/assets/b.txt" }
     ],
     [["item", "list"], "item.list", {}],
+    [["item", "list", "--folder", "fold-1"], "item.list", { folder: "fold-1" }],
     [["item", "get", "--item-id", "item-1"], "item.get", { itemId: "item-1" }],
     [
       [
@@ -114,6 +118,11 @@ describe("fvtt-world-cli commands", () => {
       }
     ],
     [["journal", "list"], "journal.list", {}],
+    [
+      ["journal", "list", "--folder", "fold-1", "--name", "lore"],
+      "journal.list",
+      { name: "lore", folder: "fold-1" }
+    ],
     [["journal", "get", "--journal-id", "journal-1"], "journal.get", { journalId: "journal-1" }],
     [
       [
@@ -295,6 +304,7 @@ describe("fvtt-world-cli commands", () => {
     ],
 
     [["macro", "list"], "macro.list", {}],
+    [["macro", "list", "--folder", "fold-1"], "macro.list", { folder: "fold-1" }],
     [["macro", "list", "--name", "heal"], "macro.list", { name: "heal" }],
     [["macro", "get", "--macro-id", "macro-1"], "macro.get", { macroId: "macro-1" }],
     [
@@ -332,8 +342,10 @@ describe("fvtt-world-cli commands", () => {
     [["macro", "get-many", "--ids", "macro-1, macro-2 ,"], "macro.get-many", { ids: ["macro-1", "macro-2"] }],
     [["macro", "delete", "--macro-id", "macro-1"], "macro.delete", { macroId: "macro-1" }],
     [["playlist", "get-many", "--ids", "pl-1,pl-2"], "playlist.get-many", { ids: ["pl-1", "pl-2"] }],
+    [["playlist", "list", "--folder", "fold-1"], "playlist.list", { folder: "fold-1" }],
 
     [["table", "list", "--name", "loot"], "table.list", { name: "loot" }],
+    [["table", "list", "--folder", "fold-1"], "table.list", { folder: "fold-1" }],
     [["table", "get", "--table-id", "tbl-1"], "table.get", { tableId: "tbl-1" }],
     [["table", "get-many", "--ids", "tbl-1, tbl-2 ,"], "table.get-many", { ids: ["tbl-1", "tbl-2"] }],
     [
@@ -373,6 +385,7 @@ describe("fvtt-world-cli commands", () => {
     ],
 
     [["cards", "list", "--name", "deck"], "cards.list", { name: "deck" }],
+    [["cards", "list", "--folder", "fold-1"], "cards.list", { folder: "fold-1" }],
     [["cards", "get", "--cards-id", "crd-1"], "cards.get", { cardsId: "crd-1" }],
     [["cards", "get-many", "--ids", "crd-1, crd-2 ,"], "cards.get-many", { ids: ["crd-1", "crd-2"] }],
     [
@@ -946,6 +959,63 @@ describe("fvtt-world-cli commands", () => {
       { combatId: "cbt-1", combatantId: "cmb-1", initiative: null }
     ],
 
+    [["journal", "page", "list", "--journal-id", "j-1"], "journal.page.list", { journalId: "j-1" }],
+    [
+      ["journal", "page", "get", "--journal-id", "j-1", "--page-id", "p-1"],
+      "journal.page.get",
+      { journalId: "j-1", pageId: "p-1" }
+    ],
+    [
+      [
+        "journal",
+        "page",
+        "create",
+        "--journal-id",
+        "j-1",
+        "--name",
+        "Map",
+        "--type",
+        "image",
+        "--src",
+        "worlds/w/map.webp",
+        "--category",
+        "cat-1",
+        "--data-json",
+        '{"image":{"caption":"Old map"}}'
+      ],
+      "journal.page.create",
+      {
+        journalId: "j-1",
+        data: {
+          name: "Map",
+          type: "image",
+          src: "worlds/w/map.webp",
+          category: "cat-1",
+          image: { caption: "Old map" }
+        }
+      }
+    ],
+    [
+      [
+        "journal",
+        "page",
+        "update",
+        "--journal-id",
+        "j-1",
+        "--page-id",
+        "p-1",
+        "--clear-category",
+        "--patch-json",
+        '{"text":{"content":"<p>x</p>"}}'
+      ],
+      "journal.page.update",
+      { journalId: "j-1", pageId: "p-1", patch: { category: null, text: { content: "<p>x</p>" } } }
+    ],
+    [
+      ["journal", "page", "delete", "--journal-id", "j-1", "--page-id", "p-1"],
+      "journal.page.delete",
+      { journalId: "j-1", pageId: "p-1" }
+    ],
     [["journal", "category", "list", "--journal-id", "j-1"], "journal.category.list", { journalId: "j-1" }],
     [
       [
@@ -1149,6 +1219,35 @@ describe("fvtt-world-cli commands", () => {
     ],
     [["table", "reset", "--table-id", "tbl-1"], "table.reset", { tableId: "tbl-1" }],
     [["actor", "list"], "actor.list", {}],
+    [
+      ["actor", "status", "set", "--actor-id", "actor-1", "--status-id", "prone", "--active", "true"],
+      "actor.status.set",
+      { actorId: "actor-1", statusId: "prone", active: true }
+    ],
+    [
+      [
+        "scene",
+        "token",
+        "status",
+        "set",
+        "--scene-id",
+        "scene-1",
+        "--token-id",
+        "tok-1",
+        "--status-id",
+        "dead",
+        "--active",
+        "false",
+        "--overlay"
+      ],
+      "scene.token.status.set",
+      { sceneId: "scene-1", tokenId: "tok-1", statusId: "dead", active: false, overlay: true }
+    ],
+    [
+      ["actor", "list", "--folder", "fold-1", "--type", "npc", "--offset", "2"],
+      "actor.list",
+      { folder: "fold-1", offset: 2, type: "npc" }
+    ],
     [["actor", "get", "--actor-id", "actor-1"], "actor.get", { actorId: "actor-1" }],
 
     [["actor", "get-many", "--ids", "actor-1, actor-2 ,"], "actor.get-many", { ids: ["actor-1", "actor-2"] }],
@@ -1185,6 +1284,73 @@ describe("fvtt-world-cli commands", () => {
       { actorId: "actor-1", patch: { name: "Valeros Copy" } }
     ],
     [["actor", "clone", "--actor-id", "actor-1"], "actor.clone", { actorId: "actor-1" }],
+    [
+      [
+        "actor",
+        "clone",
+        "--actor-id",
+        "actor-1",
+        "--name",
+        "Copy",
+        "--patch-json",
+        '{"name":"Patched","prototypeToken":{"name":"Patched"}}'
+      ],
+      "actor.clone",
+      { actorId: "actor-1", patch: { name: "Patched", prototypeToken: { name: "Patched" } } }
+    ],
+    [
+      [
+        "actor",
+        "item",
+        "clone",
+        "--actor-id",
+        "actor-1",
+        "--item-id",
+        "item-1",
+        "--patch-json",
+        '{"flags":{"m":1}}'
+      ],
+      "actor.item.clone",
+      { actorId: "actor-1", itemId: "item-1", patch: { flags: { m: 1 } } }
+    ],
+    [
+      ["item", "clone", "--item-id", "item-1", "--patch-json", '{"flags":{"m":1}}'],
+      "item.clone",
+      { itemId: "item-1", patch: { flags: { m: 1 } } }
+    ],
+    [
+      ["journal", "clone", "--journal-id", "journal-1", "--patch-json", '{"flags":{"m":1}}'],
+      "journal.clone",
+      { journalId: "journal-1", patch: { flags: { m: 1 } } }
+    ],
+    [
+      ["macro", "clone", "--macro-id", "macro-1", "--patch-json", '{"flags":{"m":1}}'],
+      "macro.clone",
+      { macroId: "macro-1", patch: { flags: { m: 1 } } }
+    ],
+    [
+      ["scene", "clone", "--scene-id", "scene-1", "--patch-json", '{"navName":"Copy"}'],
+      "scene.clone",
+      { sceneId: "scene-1", patch: { navName: "Copy" } }
+    ],
+    [
+      [
+        "scene",
+        "token",
+        "item",
+        "clone",
+        "--scene-id",
+        "scene-1",
+        "--token-id",
+        "token-1",
+        "--item-id",
+        "item-1",
+        "--patch-json",
+        '{"flags":{"m":1}}'
+      ],
+      "scene.token.item.clone",
+      { sceneId: "scene-1", tokenId: "token-1", itemId: "item-1", patch: { flags: { m: 1 } } }
+    ],
     [["actor", "delete", "--actor-id", "actor-1"], "actor.delete", { actorId: "actor-1" }],
     [
       ["actor", "delete", "--actor-id", "actor-1", "--force"],
@@ -1608,6 +1774,16 @@ describe("fvtt-world-cli commands", () => {
     ],
     [["scene", "token", "list", "--scene-id", "scene-1"], "scene.token.list", { sceneId: "scene-1" }],
     [
+      ["scene", "token", "restore-delta", "--scene-id", "scene-1", "--token-id", "token-a"],
+      "scene.token.restore-delta",
+      { sceneId: "scene-1", tokenId: "token-a" }
+    ],
+    [
+      ["--dry-run", "scene", "token", "restore-delta", "--scene-id", "scene-1", "--token-id", "token-a"],
+      "scene.token.restore-delta",
+      { sceneId: "scene-1", tokenId: "token-a", dryRun: true }
+    ],
+    [
       ["scene", "token", "get", "--scene-id", "scene-1", "--token-id", "token-a"],
       "scene.token.get",
       { sceneId: "scene-1", tokenId: "token-a" }
@@ -1633,6 +1809,16 @@ describe("fvtt-world-cli commands", () => {
       ["scene", "token", "create", "--scene-id", "scene-1", "--actor-id", "actor-1", "--linked"],
       "scene.token.create",
       { sceneId: "scene-1", data: { actorId: "actor-1", actorLink: true } }
+    ],
+    [
+      ["scene", "token", "create", "--scene-id", "scene-1", "--x", "50", "--center", "--snap"],
+      "scene.token.create",
+      { sceneId: "scene-1", data: { x: 50 }, placement: { center: true, snap: true } }
+    ],
+    [
+      ["scene", "token", "create-many", "--scene-id", "scene-1", "--snap", "--data-json", '[{"x":10}]'],
+      "scene.token.create-many",
+      { sceneId: "scene-1", data: [{ x: 10 }], placement: { snap: true } }
     ],
     [
       [
@@ -1664,6 +1850,23 @@ describe("fvtt-world-cli commands", () => {
       ],
       "scene.token.update",
       { sceneId: "scene-1", tokenId: "token-a", patch: { x: 5, hidden: true } }
+    ],
+    [
+      [
+        "scene",
+        "token",
+        "update",
+        "--scene-id",
+        "scene-1",
+        "--token-id",
+        "token-a",
+        "--x",
+        "5",
+        "--include",
+        "delta"
+      ],
+      "scene.token.update",
+      { sceneId: "scene-1", tokenId: "token-a", patch: { x: 5 }, include: ["delta"] }
     ],
     [
       ["scene", "token", "clone", "--scene-id", "scene-1", "--token-id", "token-a", "--x", "9"],
@@ -1921,6 +2124,38 @@ describe("fvtt-world-cli commands", () => {
       ["scene", "wall", "delete", "--scene-id", "scene-1", "--wall-id", "wall-a"],
       "scene.wall.delete",
       { sceneId: "scene-1", wallId: "wall-a" }
+    ],
+
+    [
+      [
+        "actor",
+        "item",
+        "create-many",
+        "--actor-id",
+        "actor-1",
+        "--data-json",
+        '[{"name":"Torch","type":"loot"}]'
+      ],
+      "actor.item.create-many",
+      { actorId: "actor-1", data: [{ name: "Torch", type: "loot" }] }
+    ],
+    [
+      [
+        "actor",
+        "item",
+        "update-many",
+        "--actor-id",
+        "actor-1",
+        "--patches-json",
+        '[{"id":"item-1","patch":{"name":"Lamp"}}]'
+      ],
+      "actor.item.update-many",
+      { actorId: "actor-1", patches: [{ id: "item-1", patch: { name: "Lamp" } }] }
+    ],
+    [
+      ["actor", "item", "delete-many", "--actor-id", "actor-1", "--ids", "item-1,item-2"],
+      "actor.item.delete-many",
+      { actorId: "actor-1", ids: ["item-1", "item-2"] }
     ],
 
     [
@@ -2570,6 +2805,11 @@ describe("fvtt-world-cli commands", () => {
       "compendium.get",
       { pack: "dnd5e.monsters", entryId: "arch1" }
     ],
+    [
+      ["compendium", "get-many", "--pack", "dnd5e.monsters", "--ids", "arch1,arch2,arch1"],
+      "compendium.get-many",
+      { pack: "dnd5e.monsters", ids: ["arch1", "arch2", "arch1"] }
+    ],
     [["folder", "list"], "folder.list", {}],
     [["folder", "list", "--type", "Actor"], "folder.list", { type: "Actor" }],
     [
@@ -3052,6 +3292,21 @@ describe("fvtt-world-cli commands", () => {
       "setting.get",
       { namespace: "my-module", key: "apiKey" }
     ],
+    [
+      ["setting", "get", "--id", "core.chatBubbles"],
+      "setting.get",
+      { namespace: "core", key: "chatBubbles" }
+    ],
+    [
+      ["setting", "get", "--id", "my-module.client.theme"],
+      "setting.get",
+      { namespace: "my-module", key: "client.theme" }
+    ],
+    [
+      ["setting", "set", "--id", "core.chatBubbles", "--value-json", "true"],
+      "setting.set",
+      { namespace: "core", key: "chatBubbles", value: true }
+    ],
 
     [
       ["setting", "get-many", "--ids", "core.chatBubbles, my-module.apiKey"],
@@ -3169,19 +3424,25 @@ describe("fvtt-world-cli commands", () => {
         "--args-json",
         '{"dc":15}',
         "--macro-timeout-ms",
-        "120000"
+        "50000"
       ],
       "macro.execute",
       {
         macroId: "macro-1",
         scope: { actorId: "actor-1", sceneId: "scene-1", tokenId: "token-1", args: { dc: 15 } },
-        timeoutMs: 120000
+        timeoutMs: 50000
       }
     ],
     [
       ["macro", "execute", "--macro-id", "macro-1", "--macro-timeout-ms", "5000"],
       "macro.execute",
       { macroId: "macro-1", timeoutMs: 5000 }
+    ],
+    [["macro", "approve", "--macro-id", "macro-1"], "macro.approve", { macroId: "macro-1" }],
+    [
+      ["macro", "approve-many", "--ids", "macro-1, macro-2 ,"],
+      "macro.approve-many",
+      { ids: ["macro-1", "macro-2"] }
     ],
 
     [["scene", "activate", "--scene-id", "scene-1"], "scene.activate", { sceneId: "scene-1" }],
@@ -3291,6 +3552,56 @@ describe("fvtt-world-cli commands", () => {
       "image.show",
       { src: "https://example.invalid/map.webp", title: "The Vault", userIds: ["user-1", "user-2"] }
     ],
+    [["scene", "snapshot", "--scene-id", "scene-1"], "scene.snapshot", { sceneId: "scene-1" }],
+    [
+      [
+        "scene",
+        "snapshot",
+        "--scene-id",
+        "scene-1",
+        "--level-id",
+        "level-1",
+        "--size",
+        "2048",
+        "--format",
+        "png",
+        "--layers",
+        "walls,lights",
+        "--token-images"
+      ],
+      "scene.snapshot",
+      {
+        sceneId: "scene-1",
+        levelId: "level-1",
+        size: 2048,
+        format: "png",
+        layers: ["walls", "lights"],
+        tokenImages: true
+      }
+    ],
+    [
+      ["scene", "snapshot", "--scene-id", "scene-1", "--no-layers"],
+      "scene.snapshot",
+      { sceneId: "scene-1", layers: [] }
+    ],
+    [["canvas", "capture"], "canvas.capture", {}],
+    [
+      ["canvas", "capture", "--size", "800", "--format", "png"],
+      "canvas.capture",
+      { size: 800, format: "png" }
+    ],
+    [
+      ["canvas", "pan", "--x", "100", "--y", "-50.5", "--scale", "0.75"],
+      "canvas.pan",
+      { x: 100, y: -50.5, scale: 0.75 }
+    ],
+    [["canvas", "pan", "--fit"], "canvas.pan", { fit: true }],
+    [["canvas", "view-scene", "--scene-id", "scene-1"], "canvas.view-scene", { sceneId: "scene-1" }],
+    [
+      ["canvas", "view-scene", "--scene-id", "scene-1", "--level-id", "level-1"],
+      "canvas.view-scene",
+      { sceneId: "scene-1", levelId: "level-1" }
+    ],
     [["chat", "flush"], "chat.flush", {}],
     [["game", "pause", "--paused", "true"], "game.pause", { paused: true }],
     [["game", "pause", "--paused", "false"], "game.pause", { paused: false }],
@@ -3338,6 +3649,53 @@ describe("fvtt-world-cli commands", () => {
       ["journal", "ownership", "set", "--journal-id", "j-1", "--page-id", "p-1", "--default", "-1"],
       "journal.ownership.set",
       { journalId: "j-1", pageId: "p-1", default: -1 }
+    ],
+    [
+      [
+        "actor",
+        "ownership",
+        "set",
+        "--actor-id",
+        "actor-1",
+        "--user",
+        "player-1=3",
+        "--user",
+        "player-2=default"
+      ],
+      "actor.ownership.set",
+      { actorId: "actor-1", users: { "player-1": 3, "player-2": null } }
+    ],
+    [
+      [
+        "journal",
+        "ownership",
+        "set",
+        "--journal-id",
+        "j-1",
+        "--page-id",
+        "p-1",
+        "--user",
+        "player-1=-1",
+        "--user",
+        "player-2=default"
+      ],
+      "journal.ownership.set",
+      { journalId: "j-1", pageId: "p-1", users: { "player-1": -1, "player-2": null } }
+    ],
+    [
+      ["item", "ownership", "set", "--item-id", "item-1", "--users-json", '{"player-1":null}'],
+      "item.ownership.set",
+      { itemId: "item-1", users: { "player-1": null } }
+    ],
+    [
+      ["item", "ownership", "set", "--item-id", "item-1", "--user", "default=default"],
+      "item.ownership.set",
+      { itemId: "item-1", users: { default: null } }
+    ],
+    [
+      ["item", "ownership", "set", "--item-id", "item-1", "--users-json", '{"default":null}'],
+      "item.ownership.set",
+      { itemId: "item-1", users: { default: null } }
     ]
   ])("serializes %j to %s", async (argv, expectedCommand, expectedParams) => {
     const sendCommand = vi.fn(async () => ({

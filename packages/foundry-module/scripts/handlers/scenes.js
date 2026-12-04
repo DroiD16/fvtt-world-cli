@@ -1,4 +1,5 @@
 import { BATCH_GET_MAX_IDS, ERROR_CODES } from "../generated/protocol.js";
+import { filterByFolder } from "../lib/folders.js";
 import { getSceneById, getScenesCollection } from "../lib/game-collections.js";
 import { assertInitialLevelExists, assertSceneLevelsFieldsSupported } from "../lib/scene-embedded.js";
 import {
@@ -10,6 +11,7 @@ import {
 } from "../lib/world-docs.js";
 import { resolveBroadcastUsers } from "../lib/broadcast-targets.js";
 import { createBridgeError } from "../lib/errors.js";
+import { buildMismatchReport, createMismatchError } from "../lib/mismatch-report.js";
 import {
   applyConfirmedUpdate,
   assertDocumentDeleteCommitted,
@@ -33,7 +35,10 @@ function assertScenePatch(scene, patch) {
 export function createSceneHandlers() {
   return {
     async "scene.list"(params) {
-      const scenes = filterByName(Array.from(getScenesCollection()), params.name);
+      const scenes = filterByName(
+        filterByFolder(Array.from(getScenesCollection()), params.folder, "Scene"),
+        params.name
+      );
       const { page, total, hasMore } = paginate(scenes, params);
       return {
         scenes: page.map((scene) => serializeScene(scene)),
@@ -190,13 +195,15 @@ export function createSceneHandlers() {
       await scene.activate();
       const stored = getSceneById(sceneId);
       if (!stored.active) {
-        throw createBridgeError(
-          ERROR_CODES.INTERNAL_ERROR,
-          `Foundry accepted the activation of scene ${sceneId} and still reports it as inactive, so the requested ` +
-            `state did not land: another client may have activated a different scene in the meantime. Re-read the ` +
-            `scene before retrying`,
-          { sceneId }
-        );
+        throw createMismatchError({
+          subject: `Scene ${sceneId}`,
+          report: buildMismatchReport([{ segments: ["active"], requested: true }], {
+            active: Boolean(stored.active)
+          }),
+          hookName: "preUpdateScene",
+          changedFields: [],
+          details: { sceneId }
+        });
       }
 
       return { sceneId, active: true, wasActive, changed: true };

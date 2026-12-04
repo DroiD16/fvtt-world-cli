@@ -18,13 +18,17 @@ import {
   type NameFilterOptions,
   type PaginationOptions,
   type RegistrationContext,
+  type WorldListOptions,
+  addWorldListOptions,
   createSharedRegistrars,
   addIdempotencyKeyOption,
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
   paginationParams,
-  bindProtocolCommand
+  bindProtocolCommand,
+  worldListParams,
+  DELETE_RESULT_KEY_HELP
 } from "./shared.js";
 import { write } from "../deps.js";
 
@@ -40,8 +44,6 @@ interface CardsActionOptions extends CardsScopeOptions {
   chat?: boolean;
   idempotencyKey?: string;
 }
-
-interface ListCardsOptions extends NameFilterOptions, PaginationOptions {}
 
 interface GetManyCardsOptions {
   ids: string[];
@@ -101,10 +103,14 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
   const { registerOwnershipSet, registerCompendiumImport } = createSharedRegistrars(dependencies);
   const cards = program.command("cards").description("Foundry card stack (Cards) commands");
   cards.addHelpText(
-    "after",
+    "afterAll",
     "\nResult key (--json): .result.cards (a SINGLE stack on get/create/update/clone) /" +
-      " .result.cards[] (list, get-many). The stack's own card rows are .result.cards.cards[]." +
-      "\n`cards delete` is NOT a plain delete: Foundry's Cards#_preDelete RECALLS the stack first, so" +
+      " .result.cards[] (list, get-many). The stack's own card rows are .result.cards.cards[];" +
+      " `cards card` returns .result.card / .result.cards[] (card rows)."
+  );
+  cards.addHelpText(
+    "after",
+    "\n`cards delete` is NOT a plain delete: Foundry's Cards#_preDelete RECALLS the stack first, so" +
       " it mutates OTHER stacks — a DECK pulls its cards back out of every other stack (deleting them" +
       " there, and since the deck goes too they cease to exist), a HAND/PILE pushes its cards back to" +
       " their origin decks. Read .result.recall for every affected stack and card id; `--dry-run`" +
@@ -135,11 +141,11 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
     commandName: "cards.ownership.set",
     noun: "cards"
   });
-  addNameFilterOption(addPaginationOptions(bindProtocolCommand(cards.command("list"), "cards.list"))).action(
-    async function listCards(options: ListCardsOptions) {
+  addWorldListOptions(bindProtocolCommand(cards.command("list"), "cards.list")).action(
+    async function listCards(options: WorldListOptions) {
       await executeRemoteCommand({
         commandName: "cards.list",
-        params: { ...nameFilterParams(options), ...paginationParams(options) },
+        params: worldListParams(options),
         command: this,
         dependencies
       });
@@ -220,6 +226,10 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
     });
   addIdempotencyKeyOption(bindProtocolCommand(cards.command("delete"), "cards.delete"))
     .requiredOption("--cards-id <cardsId>", "Card stack id")
+    .addHelpText(
+      "after",
+      "\nResult key (--json): .result.id, .result.deleted, .result.recall (every affected stack and card id) and .result.chatNotification."
+    )
     .action(async function deleteCards(options: CardsScopeOptions) {
       await executeRemoteCommand({
         commandName: "cards.delete",
@@ -229,6 +239,8 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
 
+  const CARDS_ACTION_RESULT_KEY_HELP =
+    "\nResult key (--json): .result.cardsId, .result.complete, .result.mutation, .result.reconciliation and .result.chatNotification; shuffle adds .result.shuffle, reset .result.recall, and deal/draw/pass .result.from and .result.to[]. There is no .result.cards.";
   const cardsActionHelp =
     "\nEvery action verb returns four markers: `complete`, `mutation` (committed/partial/unknown/" +
     "not-executed), `reconciliation` (confirmed/best-effort/not-executed) and `chatNotification`." +
@@ -252,6 +264,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
   cards.addHelpText("after", cardsActionHelp);
 
   addIdempotencyKeyOption(bindProtocolCommand(cards.command("shuffle"), "cards.shuffle"))
+    .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .option("--no-chat", "Suppress Foundry's chat notification")
     .action(async function shuffleCards(options: CardsActionOptions) {
@@ -268,6 +281,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
     });
 
   addIdempotencyKeyOption(bindProtocolCommand(cards.command("reset"), "cards.reset"))
+    .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .option("--no-chat", "Suppress Foundry's chat notification")
     .action(async function resetCards(options: CardsActionOptions) {
@@ -284,6 +298,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
     });
 
   bindProtocolCommand(cards.command("deal"), "cards.deal")
+    .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
     .requiredOption("--cards-id <cardsId>", "SOURCE card stack id (the stack dealt FROM)")
     .requiredOption(
       "--idempotency-key <key>",
@@ -317,6 +332,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
     });
 
   bindProtocolCommand(cards.command("draw"), "cards.draw")
+    .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
     .requiredOption("--cards-id <cardsId>", "DESTINATION card stack id (the stack drawn INTO)")
     .requiredOption(
       "--idempotency-key <key>",
@@ -348,6 +364,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
     });
 
   bindProtocolCommand(cards.command("pass"), "cards.pass")
+    .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
     .requiredOption("--cards-id <cardsId>", "SOURCE card stack id (the stack passed FROM)")
     .requiredOption(
       "--idempotency-key <key>",
@@ -483,6 +500,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(card.command("delete"), "cards.card.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .requiredOption("--card-id <cardId>", "Card id")
     .action(async function deleteCard2(options: CardScopeOptions) {

@@ -3,12 +3,14 @@ import { Command, Option } from "commander";
 import { registerActor } from "./commands/actor.js";
 import { registerAuth } from "./commands/auth.js";
 import { registerBridge } from "./commands/bridge.js";
+import { registerCanvas } from "./commands/canvas.js";
 import { registerCards } from "./commands/cards.js";
 import { registerChat } from "./commands/chat.js";
 import { registerCombat } from "./commands/combat.js";
 import { registerCompendium } from "./commands/compendium.js";
 import { registerConfig } from "./commands/config.js";
 import { registerDiscovery } from "./commands/discovery.js";
+import { registerDocument } from "./commands/document.js";
 import { registerExec } from "./commands/exec.js";
 import { registerFile } from "./commands/file.js";
 import { registerFolder } from "./commands/folder.js";
@@ -92,10 +94,12 @@ export function createProgram(partialDependencies: Partial<CliDependencies> = {}
   registerUser({ program, dependencies });
   registerSetting({ program, dependencies });
   registerCompendium({ program, dependencies });
+  registerDocument({ program, dependencies });
   registerFolder({ program, dependencies });
   registerFile({ program, dependencies });
   registerGame({ program, dependencies });
   registerImage({ program, dependencies });
+  registerCanvas({ program, dependencies });
 
   applyOutputRouting(program, dependencies);
   applyExitOverride(program);

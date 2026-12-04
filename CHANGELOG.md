@@ -2,6 +2,152 @@
 
 All notable user-visible changes to fvtt-world-cli will be recorded in this file.
 
+## [1.5.1] - 2026-12-01
+
+### New
+
+- Agents can approve script macros that Foundry 14.371 holds until a Gamemaster approves them,
+  one at a time or many at once. The approval window shows the GM each macro's author and its
+  full code, and nothing is approved until the GM allows it.
+- Macro reads show who wrote a macro and whether Foundry counts it as approved.
+
+### Improvements
+
+- When Foundry refuses to run a macro that is waiting for approval, the agent is told so and how to
+  get it approved. Before, it was told it lacked ownership of the macro.
+- The approval window shows a macro's whole code. Before, the code could shrink to a thin strip.
+- The CLI install is smaller, 8 MB instead of 20 MB, and no longer warns about a blocked esbuild
+  install script.
+
+### Compatibility
+
+- Macro approval needs Foundry 14.371 or later. On earlier versions the approve commands report
+  that they are not supported, and everything else works as before.
+
+## [1.5.0] - 2026-11-23
+
+### New
+
+- Agents can turn status effects such as prone on and off for actors and tokens.
+- You can give an agent a document's UUID, copied from Foundry or from a link, and it opens that
+  document directly. Compendium entries work too.
+- Agents can list the documents in one folder, and the actors of one type.
+- Agents can check a file's size.
+- A user's access to a document can be reset to the document's default, like "Default" in Foundry's
+  ownership dialog.
+
+### Improvements
+
+- Items added to an actor or imported from a compendium keep their effects linked, so dnd5e
+  activities that apply effects keep working.
+- Copies behave like Foundry's Duplicate: a copied playlist does not start playing, and copied
+  drawings and notes keep their author.
+- Agents see all of a token's or tile's settings when they read it, such as whether a token shows
+  its name and bars.
+- Agents find their way around command results with fewer retries.
+- Long-running macros no longer stop at the CLI's default wait.
+- Reading a file that is not text as text gives a clear error instead of garbled content.
+
+### Changed behavior
+
+- Documents imported from a compendium keep their id and their player permissions, as in Foundry 14.
+  Links between imported scenes, journals and actors keep working. Before, an imported copy got a
+  new id and only the GM could see it.
+- File info no longer includes `size`, which was always empty. `file size` returns it.
+
+### Known limitations
+
+- With dnd5e 6 on Foundry 14, turning exhaustion off raises its level instead, because that is how
+  dnd5e's own toggle works. The agent is told to check the result.
+- Macros that run longer than about two minutes time out.
+
+## [1.4.0] - 2026-11-13
+
+### New
+
+- Agents can look at a scene. `scene snapshot` returns an image of any scene with its walls, doors,
+  lights, sounds, tokens, regions, drawings, templates, notes and grid drawn over the map. It
+  changes nothing in the world, and the CLI saves the image to a file.
+- `canvas capture` saves what the GM currently sees, with lighting and vision. `canvas pan` and
+  `canvas view-scene` move the GM's view or switch the GM to another scene without activating it
+  for players. These two need GM approval by default.
+- Tokens can be placed by their center and snapped to the grid, the way a dropped token lands.
+- Token create, update and clone results can show what the token overrides from its actor, also in
+  dry runs.
+- Item reads with `--include prepared` show each activity's attack bonus, damage and save DC.
+
+### Improvements
+
+- Actor reads with `--include prepared` return the values the game system computes, such as
+  proficiency bonus, armor class, skill totals and XP. Before, many of them came back as `null`.
+- Tokens created in one batch get numbers the way Foundry gives them, (1), (2), (3), instead of all
+  getting (1). New tokens sit above the tokens already on the scene.
+- Data copied out of Foundry can be written back when it has empty fields that Foundry allows, such
+  as a drawing without a texture or an actor without an image.
+- Dry runs of `create-many` show the name each new document would get.
+- `scene thumbnail generate` reports the real size of the image it wrote.
+
+### Changes that affect scripts
+
+- A token created from an actor is now linked or unlinked as the actor's prototype token says. On a
+  linked token, item and effect writes change the world actor. `--unlinked` gives the old result.
+- `scene token create-many` creates tokens one at a time. A batch that fails part way keeps the
+  tokens it already created and reports the rest as `notAttempted`.
+- `prepared.system` has a new shape. JSON fields arrive parsed, references to other documents
+  arrive as `{documentName, id, uuid}`, and a value over the size limit comes back as `null` with
+  an `omitted` reason.
+
+### Known limitations
+
+- On Foundry 13, batch numbering is right only when the target scene is the one the GM is viewing.
+- On Foundry 13, a snapshot of a scene without a background image can miss tiles. The result then
+  carries `partialRender: true`.
+- The global `--dry-run` flag does not stop `canvas pan` and `canvas view-scene`. They move the
+  view.
+
+## [1.3.0] - 2026-11-12
+
+### New
+
+- Journal pages have their own commands to list, read, create, edit and delete one page at a
+  time. Listing pages no longer returns every page body.
+- `world references` shows every place in the world that points at a document, so you can check
+  before a delete or relink. It covers UUIDs and content links, token actors and other id fields,
+  module flags, folders, world and user settings, hotbar slots, and relative links between journal
+  pages and roll table results. It also finds an actor's tokens across all scenes. Chat messages
+  are searched only on request.
+- Actor items can be created, updated and deleted in bulk.
+- Every `clone` command accepts `--patch-json` to change fields of the copy.
+
+### Improvements
+
+- `file read` handles files up to the transfer limit (100 MiB by default) instead of 1 MiB.
+- A setting value or macro result with a part that has no JSON form, such as a getter or a
+  circular reference, now comes back with that part marked and listed. Before, the whole read
+  failed.
+- Documents that hold a stored Foundry 14 delete or replace operator can be read again.
+- Clearer errors for dotted patch keys, uploads the server rejects, and creates that Foundry
+  silently drops.
+- The agent skill tells agents to reuse a running daemon and to check references before deleting
+  a document.
+
+### Changes that affect scripts
+
+- Colours in `--include prepared` reads are `#rrggbb` strings, the form Foundry stores, instead of
+  numbers.
+- The `SETTING_VALUE_NOT_SERIALIZABLE` error code is removed. Setting reads return a partial value
+  instead.
+
+## [1.2.1] - 2026-11-09
+
+- When Foundry stores something other than what was requested, the error now shows both values for
+  each field and no longer tells you to disable modules.
+- Fixed false "not updated" errors when deleting or replacing fields.
+- Setting changes that Foundry or a module altered are now reported instead of passing as success.
+- You can see what an unlinked token overrides from its actor and make it follow the actor again.
+- Several compendium entries can be read in one call, and reads show where a document was imported
+  or duplicated from.
+
 ## [1.2.0] - 2026-11-03
 
 Foundry v14 moved scene maps onto levels, and until now a scene created through the CLI there could

@@ -11,14 +11,16 @@ import {
   compendiumImportSchema,
   dryRunProperty,
   emptyScopeProperties,
+  folderFilteredListSchema,
   freeformObjectSchema,
   idempotencyKeyProperty,
   includeProperty,
+  itemGetIncludeProperty,
   nameFilterProperty,
-  nameFilteredListSchema,
   nullableStringSchema,
   paginationProperties,
-  patchFrom
+  patchFrom,
+  statusSetProperties
 } from "./shared.js";
 
 const actorDataSchema = {
@@ -27,7 +29,7 @@ const actorDataSchema = {
   properties: {
     name: { type: "string", minLength: 1 },
     type: { type: "string", minLength: 1 },
-    img: { type: "string", minLength: 1 },
+    img: { type: ["string", "null"], minLength: 1 },
     folder: nullableStringSchema,
     sort: { type: "number" },
     system: freeformObjectSchema,
@@ -40,9 +42,13 @@ const actorDataSchema = {
 const actorPatchSchema = patchFrom(actorDataSchema, { omit: ["type"] });
 
 export const actorCommands = {
-  "actor.list": cmd(nameFilteredListSchema, {
-    description: "List the actors with optional name filter and pagination."
-  }),
+  "actor.list": cmd(
+    {
+      ...folderFilteredListSchema,
+      properties: { ...folderFilteredListSchema.properties, type: { type: "string", minLength: 1 } }
+    },
+    { description: "List the actors with optional name, folder and type filters and pagination." }
+  ),
   "actor.get": cmd(
     {
       type: "object",
@@ -119,6 +125,22 @@ export const actorCommands = {
     },
     { description: "Duplicate an actor, optionally with field overrides.", mutation: true }
   ),
+  "actor.status.set": cmd(
+    {
+      type: "object",
+      required: ["actorId", "statusId", "active"],
+      properties: {
+        actorId: { type: "string", minLength: 1 },
+        ...statusSetProperties,
+        ...dryRunProperty
+      },
+      additionalProperties: false
+    },
+    {
+      description: "Turn one configured status effect on or off for an actor, as the token HUD does.",
+      mutation: true
+    }
+  ),
   "actor.ownership.set": cmd(ownershipSetSchema("actorId", { levelSchema: ownershipLevelSchema }), {
     description: "Set the default and per-user ownership levels of an actor.",
     mutation: true
@@ -174,7 +196,7 @@ export const actorCommands = {
       properties: {
         actorId: { type: "string", minLength: 1 },
         itemId: { type: "string", minLength: 1 },
-        ...includeProperty
+        ...itemGetIncludeProperty
       },
       additionalProperties: false
     },
@@ -226,6 +248,12 @@ export const actorCommands = {
     },
     { description: "Import an item from a compendium pack onto an actor.", mutation: true }
   ),
+  ...batchWriteCommands("actor.item", {
+    noun: "actor item",
+    scopeProperties: actorScopeProperties,
+    createSchema: embeddedItemDataSchema,
+    patchSchema: itemPatchSchema
+  }),
   ...batchWriteCommands("actor", {
     noun: "actor",
     scopeProperties: emptyScopeProperties,

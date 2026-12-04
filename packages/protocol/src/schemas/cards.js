@@ -6,10 +6,10 @@ import {
   compendiumImportSchema,
   deepFreeze,
   dryRunProperty,
+  folderFilteredListSchema,
   freeformObjectSchema,
   idempotencyKeyProperty,
   nameFilterProperty,
-  nameFilteredListSchema,
   paginationProperties,
   patchFrom
 } from "./shared.js";
@@ -122,8 +122,8 @@ const cardsIdSchema = {
 };
 
 export const cardsCommands = {
-  "cards.list": cmd(nameFilteredListSchema, {
-    description: "List the card stacks with optional name filter and pagination."
+  "cards.list": cmd(folderFilteredListSchema, {
+    description: "List the card stacks with optional name and folder filters and pagination."
   }),
   "cards.get": cmd(cardsIdSchema, { description: "Read one card stack with its cards." }),
   "cards.get-many": cmd(

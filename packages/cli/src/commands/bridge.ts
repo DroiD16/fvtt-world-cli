@@ -85,7 +85,7 @@ export function registerBridge({ program, dependencies }: RegistrationContext) {
     .option("--request-timeout-ms <ms>", "Response timeout for forwarded Foundry requests", parsePositiveInt)
     .option(
       "--upload-limit-bytes <size>",
-      "Override the file.upload size limit as bytes or a size like 100MiB (max 512MiB)"
+      "Override the file.upload and file.read size limit for this run, as bytes or a size like 100MiB (max 512MiB)"
     )
     .option(
       "--managed",

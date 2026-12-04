@@ -12,10 +12,12 @@ import {
 } from "./constants.js";
 import { actorCommands, actorCompendiumImportCommands } from "./schemas/actor.js";
 import { approvalCommands } from "./schemas/approval.js";
+import { canvasCommands } from "./schemas/canvas.js";
 import { cardsCommands } from "./schemas/cards.js";
 import { chatCommands } from "./schemas/chat.js";
 import { combatCommands } from "./schemas/combat.js";
 import { compendiumCommands } from "./schemas/compendium.js";
+import { documentCommands } from "./schemas/document.js";
 import { fileCommands, worldAuditCommands } from "./schemas/file.js";
 import { folderCommands } from "./schemas/folder.js";
 import { gameCommands } from "./schemas/game.js";
@@ -55,7 +57,7 @@ export {
   COMBAT_ROLL_MODES,
   COMBAT_TRANSITIONS
 } from "./schemas/combat.js";
-export { AUDIT_FILE_SCOPES } from "./schemas/file.js";
+export { AUDIT_FILE_SCOPES, REFERENCE_DEFAULT_SCOPES, REFERENCE_SCOPES } from "./schemas/file.js";
 export { TABLE_MUTATION_OUTCOMES, TABLE_ROLL_MODES } from "./schemas/table.js";
 
 export const COMMAND_DEFINITIONS = deepFreeze(
@@ -77,11 +79,13 @@ export const COMMAND_DEFINITIONS = deepFreeze(
     folderCommands,
     gameCommands,
     imageCommands,
+    canvasCommands,
     userCommands,
     settingCommands,
     actorCompendiumImportCommands,
     worldAuditCommands,
     worldSearchCommands,
+    documentCommands,
     approvalCommands
   ])
 );

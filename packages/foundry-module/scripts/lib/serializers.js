@@ -1,12 +1,9 @@
 import { hasSceneLevels } from "./foundry-capabilities.js";
+import { serializePreparedValue } from "./prepared-values.js";
 export { paginate, filterByName, filterByPath } from "./pagination.js";
 
 export function cloneValue(value) {
-  if (typeof globalThis.structuredClone === "function") {
-    return globalThis.structuredClone(value);
-  }
-
-  return JSON.parse(JSON.stringify(value));
+  return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 }
 
 function safeDerived(modelOrDoc) {
@@ -19,9 +16,14 @@ function safeDerived(modelOrDoc) {
   }
 }
 
+function preparedSystem(system) {
+  const { value, omitted } = serializePreparedValue(system);
+  return { system: value, ...(omitted ? { omitted } : {}) };
+}
+
 function buildPreparedActor(actor) {
   return {
-    system: safeDerived(actor.system),
+    ...preparedSystem(actor.system),
     prototypeToken: safeDerived(actor.prototypeToken),
     detectionModes: safeDerived(actor.detectionModes)
   };
@@ -33,7 +35,7 @@ function buildPreparedToken(token) {
     detectionModes: d.detectionModes ?? null,
     sight: d.sight ?? null,
     light: d.light ?? null,
-    system: safeDerived(token.actor?.system)
+    ...preparedSystem(token.actor?.system)
   };
 }
 
@@ -50,8 +52,21 @@ function identityFields(document, data) {
   return { id, _id: id };
 }
 
-function compendiumSourceField(data) {
-  return data?._stats?.compendiumSource ?? null;
+/**
+ * @param {Record<string, any>} data
+ * @param {string[]} [omitted]
+ */
+function storedFields(data, omitted = []) {
+  const stored = cloneValue(data) ?? {};
+  for (const key of ["_id", "_stats", "ownership", ...omitted]) delete stored[key];
+  return data?._stats === undefined ? stored : { ...stored, ...provenanceFields(data) };
+}
+
+export function provenanceFields(data) {
+  return {
+    compendiumSource: data?._stats?.compendiumSource ?? null,
+    duplicateSource: data?._stats?.duplicateSource ?? null
+  };
 }
 
 function serializeOwnership(document, data) {
@@ -101,6 +116,22 @@ export function serializeJournalPage(page, { ownership = false } = {}) {
     system: cloneValue(data.system ?? {}),
     flags: cloneValue(data.flags ?? {}),
     ...(ownership ? { ownership: serializeOwnership(page, data) } : {})
+  };
+}
+
+const MEDIA_PAGE_TYPES = new Set(["image", "pdf", "video"]);
+
+/** @param {any} page */
+export function serializeJournalPageSummary(page) {
+  const data = documentData(page);
+  return {
+    ...identityFields(page, data),
+    name: page.name ?? data.name ?? null,
+    type: page.type ?? data.type ?? null,
+    sort: page.sort ?? data.sort ?? 0,
+    category: page.category ?? data.category ?? null,
+    src: page.src ?? data.src ?? null,
+    textFormat: MEDIA_PAGE_TYPES.has(page.type ?? data.type) ? null : (data.text?.format ?? null)
   };
 }
 
@@ -214,7 +245,7 @@ export function serializeJournal(journal, { ownership = false } = {}) {
 
     flags: cloneValue(data.flags ?? {}),
 
-    compendiumSource: compendiumSourceField(data),
+    ...provenanceFields(data),
     ...(ownership ? { ownership: serializeOwnership(journal, data) } : {})
   };
 }
@@ -251,9 +282,12 @@ export function serializeMacro(macro, { ownership = false } = {}) {
     img: macro.img ?? data.img ?? null,
     folder: macro.folder?.id ?? macro.folder ?? data.folder ?? null,
     scope: macro.scope ?? data.scope ?? null,
+    author: macro.author?.id ?? macro.author ?? data.author ?? null,
+    approver: data.approver ?? null,
+    foundryApproved: typeof macro.isApproved === "boolean" ? macro.isApproved : null,
     flags: cloneValue(data.flags ?? {}),
 
-    compendiumSource: compendiumSourceField(data),
+    ...provenanceFields(data),
     ...(ownership ? { ownership: serializeOwnership(macro, data) } : {})
   };
 }
@@ -266,7 +300,9 @@ export function serializeMacroSummary(macro) {
     type: macro.type ?? data.type ?? null,
     img: macro.img ?? data.img ?? null,
     folder: macro.folder?.id ?? macro.folder ?? data.folder ?? null,
-    scope: macro.scope ?? data.scope ?? null
+    scope: macro.scope ?? data.scope ?? null,
+    approver: macro._source?.approver ?? data.approver ?? null,
+    foundryApproved: typeof macro?.isApproved === "boolean" ? macro.isApproved : null
   };
 }
 
@@ -337,7 +373,7 @@ export function serializePlaylist(playlist, { ownership = false } = {}) {
     sort: playlist.sort ?? data.sort ?? 0,
     flags: cloneValue(data.flags ?? {}),
 
-    compendiumSource: compendiumSourceField(data),
+    ...provenanceFields(data),
 
     sounds: sounds.map((s) => serializePlaylistSound(s)),
     ...(ownership ? { ownership: serializeOwnership(playlist, data) } : {})
@@ -436,7 +472,7 @@ export function serializeTable(table, { ownership = false } = {}) {
     sort: table.sort ?? data.sort ?? 0,
     flags: cloneValue(data.flags ?? {}),
 
-    compendiumSource: compendiumSourceField(data),
+    ...provenanceFields(data),
     results: results.map((result) => serializeTableResult(result)),
     ...(ownership ? { ownership: serializeOwnership(table, data) } : {})
   };
@@ -745,7 +781,7 @@ export function serializeCards(cards, { ownership = false } = {}) {
     system: cloneValue(data.system ?? {}),
     flags: cloneValue(data.flags ?? {}),
 
-    compendiumSource: compendiumSourceField(data),
+    ...provenanceFields(data),
     cards: rows.map((card) => serializeCard(card)),
     ...(ownership ? { ownership: serializeOwnership(cards, data) } : {})
   };
@@ -895,7 +931,7 @@ export function serializeScene(
     ...(hasLevels && levels ? { levels: Array.from(scene.levels, serializeLevel) } : {}),
     ...(flags ? { flags: cloneValue(data.flags ?? {}) } : {}),
 
-    ...(provenance ? { compendiumSource: compendiumSourceField(data) } : {}),
+    ...(provenance ? provenanceFields(data) : {}),
     ...(counts ? { counts: sceneEmbeddedCounts(scene, data) } : {}),
     ...(ownership ? { ownership: serializeOwnership(scene, data) } : {})
   };
@@ -903,18 +939,7 @@ export function serializeScene(
 
 export function serializeLevel(level) {
   const data = documentData(level);
-  return {
-    ...identityFields(level, data),
-    name: data.name ?? null,
-    elevation: cloneValue(data.elevation ?? null),
-    background: cloneValue(data.background ?? null),
-    foreground: cloneValue(data.foreground ?? null),
-    fog: cloneValue(data.fog ?? null),
-    textures: cloneValue(data.textures ?? null),
-    visibility: cloneValue(data.visibility ?? null),
-    sort: data.sort ?? 0,
-    flags: cloneValue(data.flags ?? {})
-  };
+  return { ...identityFields(level, data), ...storedFields(data) };
 }
 
 export function serializeLevelSummary(level) {
@@ -962,6 +987,7 @@ function sceneEmbeddedCounts(scene, data) {
  */
 export function serializeItem(item, { include, ownership = false, nested = false } = {}) {
   const data = documentData(item);
+  const withPrepared = Array.isArray(include) && include.includes("prepared");
 
   const withFlags = nested ? Array.isArray(include) && include.includes("flags") : true;
   const withEffects = nested ? Array.isArray(include) && include.includes("effects") : true;
@@ -980,7 +1006,8 @@ export function serializeItem(item, { include, ownership = false, nested = false
 
     ...(nested ? { effectCount: effects.length } : {}),
 
-    ...(nested ? {} : { compendiumSource: compendiumSourceField(data) }),
+    ...(nested ? {} : provenanceFields(data)),
+    ...(withPrepared ? { prepared: preparedSystem(item.system) } : {}),
     ...(ownership ? { ownership: serializeOwnership(item, data) } : {})
   };
 }
@@ -1149,40 +1176,65 @@ export function placeableName(document, data) {
 }
 
 /**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function holdsOverride(value) {
+  if (value === null || value === undefined) return false;
+  if (typeof value !== "object") return true;
+  return Object.keys(value).length > 0;
+}
+
+/**
+ * @param {Record<string, any> | null | undefined} delta
+ * @returns {{ itemEntries: number, effectEntries: number, overriddenKeys: string[] } | null}
+ */
+export function summarizeTokenDelta(delta) {
+  if (!delta || typeof delta !== "object") return null;
+  const overriddenKeys = Object.keys(delta).filter((key) => key !== "_id" && holdsOverride(delta[key]));
+  if (overriddenKeys.length === 0) return null;
+  return {
+    itemEntries: Array.isArray(delta.items) ? delta.items.length : 0,
+    effectEntries: Array.isArray(delta.effects) ? delta.effects.length : 0,
+    overriddenKeys
+  };
+}
+
+/**
+ * @param {any} token
+ * @param {any} [data]
+ * @returns {Record<string, any> | null}
+ */
+export function storedTokenDelta(token, data = documentData(token)) {
+  if (data.actorLink ?? token.actorLink ?? false) return null;
+  const delta = data.delta ?? null;
+  return delta && typeof delta === "object" ? cloneValue(delta) : null;
+}
+
+/**
  * @param {any} token
  * @param {{ include?: string[] }} [options]
  */
 export function serializeToken(token, { include } = {}) {
   const data = documentData(token);
   const withPrepared = Array.isArray(include) && include.includes("prepared");
+  const withDelta = Array.isArray(include) && include.includes("delta");
   return {
     ...identityFields(token, data),
+    ...storedFields(data, ["delta"]),
     name: tokenName(token, data),
-
-    actorId: data.actorId ?? token.actorId ?? null,
-    actorLink: data.actorLink ?? token.actorLink ?? false,
-    x: data.x ?? token.x ?? 0,
-    y: data.y ?? token.y ?? 0,
-    elevation: data.elevation ?? token.elevation ?? 0,
-    ...levelMembership(data, "level"),
-    rotation: data.rotation ?? token.rotation ?? 0,
-    width: data.width ?? token.width ?? null,
-    height: data.height ?? token.height ?? null,
-    hidden: data.hidden ?? token.hidden ?? false,
-    disposition: data.disposition ?? token.disposition ?? null,
-
-    texture: cloneValue(data.texture ?? null),
-    light: cloneValue(data.light ?? null),
-    sight: cloneValue(data.sight ?? null),
-    bar1: cloneValue(data.bar1 ?? null),
-    bar2: cloneValue(data.bar2 ?? null),
-    flags: cloneValue(data.flags ?? {}),
+    ...(withDelta ? { delta: storedTokenDelta(token, data) } : {}),
     ...(withPrepared ? { prepared: buildPreparedToken(token) } : {})
   };
 }
 
-export function serializeTokenSummary(token) {
+/**
+ * @param {any} token
+ * @param {{ include?: string[] }} [options]
+ */
+export function serializeTokenSummary(token, { include } = {}) {
   const data = documentData(token);
+  const withDelta = Array.isArray(include) && include.includes("delta");
   return {
     ...identityFields(token, data),
     name: tokenName(token, data),
@@ -1191,27 +1243,14 @@ export function serializeTokenSummary(token) {
     x: data.x ?? token.x ?? 0,
     y: data.y ?? token.y ?? 0,
     ...levelMembership(data, "level"),
-    hidden: data.hidden ?? token.hidden ?? false
+    hidden: data.hidden ?? token.hidden ?? false,
+    ...(withDelta ? { deltaSummary: summarizeTokenDelta(storedTokenDelta(token, data)) } : {})
   };
 }
 
 export function serializeTile(tile) {
   const data = documentData(tile);
-  return {
-    ...identityFields(tile, data),
-    texture: cloneValue(data.texture ?? null),
-    x: data.x ?? tile.x ?? 0,
-    y: data.y ?? tile.y ?? 0,
-    width: data.width ?? tile.width ?? null,
-    height: data.height ?? tile.height ?? null,
-    rotation: data.rotation ?? tile.rotation ?? 0,
-    elevation: data.elevation ?? tile.elevation ?? 0,
-    ...levelMembership(data, "levels"),
-    sort: data.sort ?? tile.sort ?? 0,
-    hidden: data.hidden ?? tile.hidden ?? false,
-    locked: data.locked ?? tile.locked ?? false,
-    flags: cloneValue(data.flags ?? {})
-  };
+  return { ...identityFields(tile, data), ...storedFields(data) };
 }
 
 export function serializeTileSummary(tile) {
@@ -1229,22 +1268,7 @@ export function serializeTileSummary(tile) {
 
 export function serializeSound(sound) {
   const data = documentData(sound);
-  return {
-    ...identityFields(sound, data),
-    path: data.path ?? sound.path ?? null,
-    x: data.x ?? sound.x ?? 0,
-    y: data.y ?? sound.y ?? 0,
-    radius: data.radius ?? sound.radius ?? 0,
-    elevation: data.elevation ?? sound.elevation ?? 0,
-    ...levelMembership(data, "levels"),
-    volume: data.volume ?? sound.volume ?? null,
-    walls: data.walls ?? sound.walls ?? false,
-    easing: data.easing ?? sound.easing ?? false,
-    repeat: data.repeat ?? sound.repeat ?? false,
-    hidden: data.hidden ?? sound.hidden ?? false,
-    darkness: cloneValue(data.darkness ?? null),
-    flags: cloneValue(data.flags ?? {})
-  };
+  return { ...identityFields(sound, data), ...storedFields(data) };
 }
 
 export function serializeSoundSummary(sound) {
@@ -1262,21 +1286,7 @@ export function serializeSoundSummary(sound) {
 
 export function serializeWall(wall) {
   const data = documentData(wall);
-  return {
-    ...identityFields(wall, data),
-    c: cloneValue(data.c ?? wall.c ?? null),
-    ...levelMembership(data, "levels"),
-    light: data.light ?? wall.light ?? null,
-    sight: data.sight ?? wall.sight ?? null,
-    sound: data.sound ?? wall.sound ?? null,
-    move: data.move ?? wall.move ?? null,
-    dir: data.dir ?? wall.dir ?? null,
-    door: data.door ?? wall.door ?? null,
-    ds: data.ds ?? wall.ds ?? null,
-    doorSound: data.doorSound ?? wall.doorSound ?? null,
-    threshold: cloneValue(data.threshold ?? null),
-    flags: cloneValue(data.flags ?? {})
-  };
+  return { ...identityFields(wall, data), ...storedFields(data) };
 }
 
 export function serializeWallSummary(wall) {
@@ -1293,25 +1303,7 @@ export function serializeWallSummary(wall) {
 
 export function serializeNote(note) {
   const data = documentData(note);
-  return {
-    ...identityFields(note, data),
-    entryId: data.entryId ?? note.entryId ?? null,
-    pageId: data.pageId ?? note.pageId ?? null,
-    x: data.x ?? note.x ?? 0,
-    y: data.y ?? note.y ?? 0,
-    elevation: data.elevation ?? note.elevation ?? 0,
-    ...levelMembership(data, "levels"),
-    sort: data.sort ?? note.sort ?? 0,
-    texture: cloneValue(data.texture ?? null),
-    iconSize: data.iconSize ?? note.iconSize ?? null,
-    text: data.text ?? note.text ?? null,
-    fontFamily: data.fontFamily ?? note.fontFamily ?? null,
-    fontSize: data.fontSize ?? note.fontSize ?? null,
-    textAnchor: data.textAnchor ?? note.textAnchor ?? null,
-    textColor: data.textColor ?? note.textColor ?? null,
-    global: data.global ?? note.global ?? false,
-    flags: cloneValue(data.flags ?? {})
-  };
+  return { ...identityFields(note, data), ...storedFields(data) };
 }
 
 export function serializeNoteSummary(note) {
@@ -1331,36 +1323,7 @@ export function serializeNoteSummary(note) {
 
 export function serializeDrawing(drawing) {
   const data = documentData(drawing);
-  return {
-    ...identityFields(drawing, data),
-
-    name: placeableName(drawing, data),
-    author: drawing.author?.id ?? data.author ?? drawing.author ?? null,
-    shape: cloneValue(data.shape ?? null),
-    x: data.x ?? drawing.x ?? 0,
-    y: data.y ?? drawing.y ?? 0,
-    elevation: data.elevation ?? drawing.elevation ?? 0,
-    ...levelMembership(data, "levels"),
-    sort: data.sort ?? drawing.sort ?? 0,
-    rotation: data.rotation ?? drawing.rotation ?? 0,
-    bezierFactor: data.bezierFactor ?? drawing.bezierFactor ?? 0,
-    fillType: data.fillType ?? drawing.fillType ?? null,
-    fillColor: data.fillColor ?? drawing.fillColor ?? null,
-    fillAlpha: data.fillAlpha ?? drawing.fillAlpha ?? null,
-    strokeWidth: data.strokeWidth ?? drawing.strokeWidth ?? null,
-    strokeColor: data.strokeColor ?? drawing.strokeColor ?? null,
-    strokeAlpha: data.strokeAlpha ?? drawing.strokeAlpha ?? null,
-    texture: data.texture ?? drawing.texture ?? null,
-    text: data.text ?? drawing.text ?? null,
-    fontFamily: data.fontFamily ?? drawing.fontFamily ?? null,
-    fontSize: data.fontSize ?? drawing.fontSize ?? null,
-    textColor: data.textColor ?? drawing.textColor ?? null,
-    textAlpha: data.textAlpha ?? drawing.textAlpha ?? null,
-    hidden: data.hidden ?? drawing.hidden ?? false,
-    locked: data.locked ?? drawing.locked ?? false,
-    interface: data.interface ?? drawing.interface ?? false,
-    flags: cloneValue(data.flags ?? {})
-  };
+  return { ...identityFields(drawing, data), ...storedFields(data), name: placeableName(drawing, data) };
 }
 
 export function serializeDrawingSummary(drawing) {
@@ -1380,21 +1343,7 @@ export function serializeDrawingSummary(drawing) {
 
 export function serializeAmbientLight(light) {
   const data = documentData(light);
-  return {
-    ...identityFields(light, data),
-
-    name: placeableName(light, data),
-    x: data.x ?? light.x ?? 0,
-    y: data.y ?? light.y ?? 0,
-    elevation: data.elevation ?? light.elevation ?? 0,
-    ...levelMembership(data, "levels"),
-    rotation: data.rotation ?? light.rotation ?? 0,
-    walls: data.walls ?? light.walls ?? false,
-    vision: data.vision ?? light.vision ?? false,
-    config: cloneValue(data.config ?? null),
-    hidden: data.hidden ?? light.hidden ?? false,
-    flags: cloneValue(data.flags ?? {})
-  };
+  return { ...identityFields(light, data), ...storedFields(data), name: placeableName(light, data) };
 }
 
 export function serializeAmbientLightSummary(light) {
@@ -1417,24 +1366,7 @@ export function serializeAmbientLightSummary(light) {
 
 export function serializeMeasuredTemplate(template) {
   const data = documentData(template);
-  return {
-    ...identityFields(template, data),
-    author: template.author?.id ?? data.author ?? template.author ?? null,
-    t: data.t ?? template.t ?? null,
-    x: data.x ?? template.x ?? 0,
-    y: data.y ?? template.y ?? 0,
-    elevation: data.elevation ?? template.elevation ?? 0,
-    sort: data.sort ?? template.sort ?? 0,
-    distance: data.distance ?? template.distance ?? 0,
-    direction: data.direction ?? template.direction ?? 0,
-    angle: data.angle ?? template.angle ?? 0,
-    width: data.width ?? template.width ?? 0,
-    borderColor: data.borderColor ?? template.borderColor ?? null,
-    fillColor: data.fillColor ?? template.fillColor ?? null,
-    texture: data.texture ?? template.texture ?? null,
-    hidden: data.hidden ?? template.hidden ?? false,
-    flags: cloneValue(data.flags ?? {})
-  };
+  return { ...identityFields(template, data), ...storedFields(data) };
 }
 
 export function serializeMeasuredTemplateSummary(template) {
@@ -1483,11 +1415,8 @@ export function serializeRegionBehavior(behavior, { knownBehaviorIds = null } = 
   const data = documentData(behavior);
   return {
     ...regionBehaviorIdentityFields(behavior, data, knownBehaviorIds),
-    name: storedRegionBehaviorName(behavior),
-    type: data.type ?? null,
-    disabled: data.disabled ?? false,
-    system: cloneValue(data.system ?? {}),
-    flags: cloneValue(data.flags ?? {})
+    ...storedFields(data),
+    name: storedRegionBehaviorName(behavior)
   };
 }
 
@@ -1511,17 +1440,11 @@ export function serializeRegion(region, { knownBehaviorIds = null } = {}) {
   const behaviors = region.behaviors ? Array.from(region.behaviors) : (data.behaviors ?? []);
   return {
     ...identityFields(region, data),
+    ...storedFields(data),
     name: placeableName(region, data),
-    color: data.color ?? region.color ?? null,
-    shapes: cloneValue(data.shapes ?? region.shapes ?? []),
-    elevation: cloneValue(data.elevation ?? region.elevation ?? null),
-    ...levelMembership(data, "levels"),
-    visibility: data.visibility ?? region.visibility ?? null,
-    locked: data.locked ?? region.locked ?? false,
     behaviors: Array.isArray(behaviors)
       ? behaviors.map((behavior) => serializeRegionBehavior(behavior, { knownBehaviorIds }))
-      : [],
-    flags: cloneValue(data.flags ?? {})
+      : []
   };
 }
 
@@ -1566,7 +1489,7 @@ export function serializeActor(actor, { include, ownership = false } = {}) {
     system: cloneValue(data.system ?? actor.system ?? {}),
     prototypeToken: normalizePrototypeToken(data),
 
-    compendiumSource: compendiumSourceField(data),
+    ...provenanceFields(data),
 
     itemCount: items.length,
     ...(withItems

@@ -1,8 +1,20 @@
 const DESTRUCTIVE_VERBS = Object.freeze(["delete", "delete-many"]);
 
-const DESTRUCTIVE_COMMANDS = Object.freeze(["chat.flush", "file.move", "scene.fog.reset"]);
+const DESTRUCTIVE_COMMANDS = Object.freeze([
+  "chat.flush",
+  "file.move",
+  "scene.fog.reset",
+  "scene.token.restore-delta"
+]);
 
-export const APPROVE_EXTRA_COMMANDS = Object.freeze(["system.reload", "user.create"]);
+export const APPROVE_EXTRA_COMMANDS = Object.freeze([
+  "system.reload",
+  "user.create",
+  "canvas.pan",
+  "canvas.view-scene",
+  "macro.approve",
+  "macro.approve-many"
+]);
 
 export const DENIED_BY_DEFAULT_COMMANDS = Object.freeze([
   "macro.execute",

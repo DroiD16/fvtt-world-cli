@@ -96,12 +96,29 @@ export const nameFilteredListSchema = {
   additionalProperties: false
 };
 
+export const folderFilteredListSchema = {
+  type: "object",
+  required: [],
+  properties: { ...nameFilterProperty, folder: { type: "string", minLength: 1 }, ...paginationProperties },
+  additionalProperties: false
+};
+
+export const statusSetProperties = {
+  statusId: { type: "string", minLength: 1 },
+  active: { type: "boolean" },
+  overlay: { type: "boolean" }
+};
+
 export const dryRunProperty = {
   dryRun: { type: "boolean" }
 };
 
 export const includeProperty = {
   include: { type: "array", items: { type: "string", enum: ["flags", "effects"] } }
+};
+
+export const itemGetIncludeProperty = {
+  include: { type: "array", items: { type: "string", enum: ["flags", "effects", "prepared"] } }
 };
 
 export const actorIncludeProperty = {
@@ -121,7 +138,11 @@ export const batchIdsProperty = {
 };
 
 export const tokenIncludeProperty = {
-  include: { type: "array", items: { type: "string", enum: ["prepared"] } }
+  include: { type: "array", items: { type: "string", enum: ["prepared", "delta"] } }
+};
+
+export const tokenDeltaIncludeProperty = {
+  include: { type: "array", items: { type: "string", enum: ["delta"] } }
 };
 
 export const compendiumIncludeProperty = {
@@ -166,7 +187,7 @@ function batchUpdateManyProperties(patchSchema) {
   };
 }
 
-const batchDeleteManyProperties = {
+export const batchWriteIdsProperty = {
   ids: {
     type: "array",
     minItems: 1,
@@ -232,7 +253,7 @@ export function batchWriteCommands(
       }
       return build("update-many", "patches", batchUpdateManyProperties(patchSchema));
     },
-    "delete-many": () => build("delete-many", "ids", batchDeleteManyProperties)
+    "delete-many": () => build("delete-many", "ids", batchWriteIdsProperty)
   };
 
   return Object.fromEntries(verbs.map((suffix) => [`${prefix}.${suffix}`, builders[suffix]()]));

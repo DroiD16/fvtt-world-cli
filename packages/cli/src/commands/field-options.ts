@@ -69,17 +69,28 @@ export function addReservedIncludeOption(
   command: Command,
   presence: "in the result" | "on this command"
 ): Command {
-  return command.option(
-    "--include <fields>",
-    `Reserved (allowed: flags, effects) — both are always present ${presence}, so this option currently has no effect`,
-    parseIncludeFor(protocolCommandOf(command))
+  return command.addOption(
+    new Option(
+      "--include <fields>",
+      `Reserved (allowed: flags, effects) — both are always present ${presence}, so this option currently has no effect`
+    )
+      .argParser(parseIncludeFor(protocolCommandOf(command)))
+      .hideHelp()
   );
 }
 
 export function addActorIncludeOption(command: Command): Command {
   return command.option(
     "--include <fields>",
-    "Comma-separated extra fields (items adds the owned items, which items.flags and items.effects also imply; prepared adds derived data; flags/effects are always present, so those two have no effect)",
+    "Comma-separated extra fields (items adds the owned items, which items.flags and items.effects also imply; prepared adds the actor's system data after the system computed its derived values, such as totals, modifiers and DCs — for an item's derived values use actor item get --include prepared; flags/effects are always present, so those two have no effect)",
+    parseIncludeFor(protocolCommandOf(command))
+  );
+}
+
+export function addItemGetIncludeOption(command: Command): Command {
+  return command.option(
+    "--include <fields>",
+    "Comma-separated extra fields (prepared adds the item's system data after the system computed its derived values, such as attack bonuses, damage labels and save DCs; flags/effects are always present, so those two have no effect)",
     parseIncludeFor(protocolCommandOf(command))
   );
 }
@@ -162,7 +173,8 @@ const TOKEN_BODY_FIELDS: readonly FieldSpec[] = [
   {
     flag: "--linked",
     help: {
-      create: "Link the token to the world actor",
+      create:
+        "Link the token to the world actor (default with --actor-id: as the actor's prototype token says; without it, unlinked)",
       update: "Link the token to the world actor",
       clone: "Link the clone to the world actor"
     }
@@ -170,7 +182,8 @@ const TOKEN_BODY_FIELDS: readonly FieldSpec[] = [
   {
     flag: "--unlinked",
     help: {
-      create: "Keep the token unlinked (per-token actor delta)",
+      create:
+        "Create the token unlinked, with a per-token actor delta (default with --actor-id: as the actor's prototype token says; without it, unlinked)",
       update: "Unlink the token (per-token actor delta)",
       clone: "Unlink the clone (per-token actor delta)"
     },
@@ -183,7 +196,20 @@ export function addTokenFieldOptions(command: Command, verb: FieldVerb): Command
     verb === "create"
       ? [...TOKEN_POSITION_FIELDS, TOKEN_NAME_FIELD, ...TOKEN_BODY_FIELDS]
       : [TOKEN_NAME_FIELD, ...TOKEN_POSITION_FIELDS, ...TOKEN_BODY_FIELDS];
-  return addFieldOptions(command, verb, ordered);
+  return addFieldOptions(command, verb, ordered).option(
+    "--include <fields>",
+    "Comma-separated extra fields in the result token (allowed: delta — the stored ActorDelta source, null for a linked token or when none is stored)",
+    parseIncludeFor(protocolCommandOf(command))
+  );
+}
+
+export function addTokenPlacementOptions(command: Command): Command {
+  return command
+    .option(
+      "--center",
+      "Read x and y as the token's center instead of its top-left corner, as Foundry does for a dropped token"
+    )
+    .option("--snap", "Snap the position to the scene grid, as Foundry does for a dropped token");
 }
 
 const TILE_FIELDS: readonly FieldSpec[] = [
@@ -440,6 +466,30 @@ export function addJournalCategoryFieldOptions(command: Command, verb: "create" 
       ? [JOURNAL_CATEGORY_SORT_FIELD]
       : [JOURNAL_CATEGORY_NAME_FIELD, JOURNAL_CATEGORY_SORT_FIELD];
   return addFieldOptions(command, verb, ordered);
+}
+
+const JOURNAL_PAGE_FIELDS: readonly FieldSpec[] = [
+  {
+    flag: "--sort <sort>",
+    help: { create: "Page sort value", update: "New page sort value" },
+    parser: parseNumber
+  },
+  {
+    flag: "--category <categoryId>",
+    help: {
+      create: "Category id from journal category list",
+      update: "New category id from journal category list"
+    }
+  },
+  { flag: "--clear-category", help: "Explicitly set category to null", conflicts: "category" },
+  {
+    flag: "--src <src>",
+    help: { create: "Media path of an image, pdf or video page", update: "New media path" }
+  }
+];
+
+export function addJournalPageFieldOptions(command: Command, verb: "create" | "update"): Command {
+  return addFieldOptions(command, verb, JOURNAL_PAGE_FIELDS);
 }
 
 const PLAYLIST_FIELDS: readonly FieldSpec[] = [

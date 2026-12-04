@@ -1,4 +1,5 @@
 import {
+  batchIdsProperty,
   cmd,
   compendiumIncludeProperty,
   nameFilterProperty,
@@ -38,5 +39,18 @@ export const compendiumCommands = {
       additionalProperties: false
     },
     { description: "Read one document from a compendium pack." }
+  ),
+  "compendium.get-many": cmd(
+    {
+      type: "object",
+      required: ["pack", "ids"],
+      properties: {
+        pack: { type: "string", minLength: 1 },
+        ...batchIdsProperty,
+        ...compendiumIncludeProperty
+      },
+      additionalProperties: false
+    },
+    { description: "Read several documents of one compendium pack in one request." }
   )
 };

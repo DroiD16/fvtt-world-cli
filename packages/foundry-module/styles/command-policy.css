@@ -480,6 +480,16 @@
   white-space: pre;
 }
 
+/* Inside the scrolling summary the code keeps its full height: the shared `flex: 1 1 0` above would
+   shrink it to its padding, leaving the GM a sliver of what Allow runs or approves. */
+.fvtt-world-cli-approval-summary .fvtt-world-cli-approval-json {
+  flex: 0 0 auto;
+}
+
+.fvtt-world-cli-approval-summary:has(.fvtt-world-cli-approval-json) {
+  max-height: 75%;
+}
+
 .fvtt-world-cli-approval-footer {
   display: flex;
   align-items: center;

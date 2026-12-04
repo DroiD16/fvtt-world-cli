@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createCommandRouter } from "../scripts/command-router.js";
+import { READ_ENCODING_CEILING_BYTES } from "../scripts/generated/protocol.js";
 
 import {
   createFetchResponse,
@@ -97,6 +98,101 @@ describe("command router", () => {
     expect(response.result.file.path).toBe("worlds/world-1/readme.txt");
     expect(response.result.encoding).toBe("text");
     expect(response.result.content).toBe("hello world");
+  });
+
+  it("refuses a text read of bytes that are not UTF-8 and still reads them as base64", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe]);
+    globalThis.__routerTestState.fetchOverrides.set(
+      "worlds/world-1/readme.txt",
+      createFetchResponse({ ok: true, status: 200, bytes, contentLength: String(bytes.length) })
+    );
+
+    const text = await router.route(
+      createRequest("file.read", { path: "worlds/world-1/readme.txt", encoding: "text" })
+    );
+    const base64 = await router.route(
+      createRequest("file.read", { path: "worlds/world-1/readme.txt", encoding: "base64" })
+    );
+
+    expect(text.ok).toBe(false);
+    expect(text.error.code).toBe("INVALID_PARAMS");
+    expect(text.error.details).toEqual({ path: "worlds/world-1/readme.txt", encoding: "text" });
+    expect(text.error.message).toContain("base64");
+    expect(base64.ok).toBe(true);
+    expect(base64.result.content).toBe(Buffer.from(bytes).toString("base64"));
+  });
+
+  it("reports a file's size from the Content-Length of a HEAD request", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+
+    const response = await router.route(createRequest("file.size", { path: "worlds/world-1/readme.txt" }));
+
+    expect(response.ok).toBe(true);
+    expect(response.result).toEqual({ path: "worlds/world-1/readme.txt", size: 11 });
+    expect(globalThis.fetch).toHaveBeenCalledWith("worlds/world-1/readme.txt", {
+      method: "HEAD",
+      cache: "no-store"
+    });
+  });
+
+  it("refuses a file size it cannot read from the response instead of guessing", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const overrides = globalThis.__routerTestState.fetchOverrides;
+
+    for (const contentLength of ["", "12abc", "-1"]) {
+      overrides.set(
+        "worlds/world-1/readme.txt",
+        createFetchResponse({ ok: true, status: 200, bytes: new Uint8Array(11), contentLength })
+      );
+      const response = await router.route(createRequest("file.size", { path: "worlds/world-1/readme.txt" }));
+      expect(response.ok).toBe(false);
+      expect(response.error.code).toBe("INTERNAL_ERROR");
+      expect(response.error.details).toMatchObject({
+        path: "worlds/world-1/readme.txt",
+        status: 200,
+        contentLength
+      });
+      expect(response.error.message).toContain("Content-Length");
+    }
+
+    overrides.set("worlds/world-1/readme.txt", {
+      ok: true,
+      status: 200,
+      headers: { get: () => null }
+    });
+    const missing = await router.route(createRequest("file.size", { path: "worlds/world-1/readme.txt" }));
+    expect(missing.error.code).toBe("INTERNAL_ERROR");
+    expect(missing.error.details.contentLength).toBeNull();
+  });
+
+  it("reports a missing file, a directory and a path outside the data source as for file.stat", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+
+    const missing = await router.route(createRequest("file.size", { path: "worlds/world-1/nope.txt" }));
+    expect(missing.error.code).toBe("FILE_NOT_FOUND");
+
+    const directory = await router.route(createRequest("file.size", { path: "worlds/world-1/maps" }));
+    expect(directory.error.code).toBe("INVALID_PARAMS");
+
+    const traversal = await router.route(createRequest("file.size", { path: "worlds/../secret.txt" }));
+    expect(traversal.error.code).toBe("PATH_NOT_ALLOWED");
+
+    globalThis.__routerTestState.fetchOverrides.set(
+      "worlds/world-1/readme.txt",
+      createFetchResponse({ ok: false, status: 404, bytes: new Uint8Array() })
+    );
+    const vanished = await router.route(createRequest("file.size", { path: "worlds/world-1/readme.txt" }));
+    expect(vanished.error.code).toBe("FILE_NOT_FOUND");
+
+    globalThis.__routerTestState.fetchOverrides.set(
+      "worlds/world-1/readme.txt",
+      createFetchResponse({ ok: false, status: 403, bytes: new Uint8Array() })
+    );
+    const refused = await router.route(createRequest("file.size", { path: "worlds/world-1/readme.txt" }));
+    expect(refused.error.code).toBe("INTERNAL_ERROR");
+    expect(refused.error.details).toMatchObject({ path: "worlds/world-1/readme.txt", status: 403 });
+    expect(refused.error.message).not.toContain("Content-Length");
   });
 
   it("reads a file whose name contains '#' (per-segment fetch encoding)", async () => {
@@ -469,6 +565,32 @@ describe("command router", () => {
     }
   );
 
+  it("marks an upload FilePicker.upload answers with false as rejected by the server", async () => {
+    const router = createCommandRouter({
+      bridgeClient: { getStatus: () => ({ status: "connected" }) }
+    });
+
+    await router.route(createRequest("file.mkdir", { path: "worlds/world-1/fvtt-world-cli" }));
+    await router.route(createRequest("file.mkdir", { path: "worlds/world-1/fvtt-world-cli/assets" }));
+
+    globalThis.foundry.applications.apps.FilePicker.implementation.upload = vi.fn(async () => false);
+
+    const uploadResponse = await router.route(
+      createRequest("file.upload", {
+        path: "worlds/world-1/fvtt-world-cli/assets/ghost.txt",
+        contentBase64: Buffer.from("never-written", "utf8").toString("base64"),
+        mimeType: "text/plain"
+      })
+    );
+
+    expect(uploadResponse.error.code).toBe("INTERNAL_ERROR");
+    expect(uploadResponse.error.details).toMatchObject({
+      path: "worlds/world-1/fvtt-world-cli/assets/ghost.txt",
+      reason: "server_rejected"
+    });
+    expect(uploadResponse.error.message).toContain("notification");
+  });
+
   function installMovePrimitive() {
     const spy = vi.fn(async (_source, _from, _to) => {});
     globalThis.foundry.applications.apps.FilePicker.implementation.move = spy;
@@ -657,6 +779,10 @@ describe("command router", () => {
     });
     expect(statResponse.result.entry.kind).toBe(listedEntry.kind);
     expect(statResponse.result.entry.path).toBe(listedEntry.path);
+    expect(listedEntry).not.toHaveProperty("size");
+    expect(statResponse.result.entry).not.toHaveProperty("size");
+    expect(uploadResponse.result.file.size).toBe(Buffer.byteLength(expectedText));
+    expect(readTextResponse.result.file.size).toBe(Buffer.byteLength(expectedText));
     expect(readTextResponse.result.content).toBe(expectedText);
     expect(readTextResponse.result.file.kind).toBe("file");
     expect(readBase64Response.result.content).toBe(expectedBase64);
@@ -921,7 +1047,30 @@ describe("command router", () => {
     expect(response.error.code).toBe("PATH_NOT_ALLOWED");
   });
 
-  it("returns payload-too-large for oversized file reads", async () => {
+  it("reads a file larger than 1 MiB under the default limit", async () => {
+    const size = 1024 * 1024 + 1;
+    globalThis.__routerTestState.fetchOverrides.set(
+      "worlds/world-1/readme.txt",
+      createFetchResponse({
+        ok: true,
+        status: 200,
+        bytes: new Uint8Array(size),
+        contentType: "image/webp",
+        contentLength: String(size)
+      })
+    );
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+
+    const response = await router.route(
+      createRequest("file.read", { path: "worlds/world-1/readme.txt", encoding: "base64" })
+    );
+
+    expect(response.ok).toBe(true);
+    expect(response.result.file.size).toBe(size);
+  });
+
+  it("returns payload-too-large past the effective transfer limit and reports that limit", async () => {
+    const limit = 2048;
     globalThis.__routerTestState.fetchOverrides.set(
       "worlds/world-1/readme.txt",
       createFetchResponse({
@@ -929,13 +1078,14 @@ describe("command router", () => {
         status: 200,
         bytes: new Uint8Array([1]),
         contentType: "text/plain",
-        contentLength: String(1024 * 1024 + 1)
+        contentLength: String(limit + 1)
       })
     );
 
     const router = createCommandRouter({
       bridgeClient: {
-        getStatus: () => ({ status: "connected" })
+        getStatus: () => ({ status: "connected" }),
+        getEffectiveLimits: () => ({ uploadBytes: limit, wsMaxPayloadBytes: 10 * limit })
       }
     });
 
@@ -945,10 +1095,59 @@ describe("command router", () => {
 
     expect(response.ok).toBe(false);
     expect(response.error.code).toBe("PAYLOAD_TOO_LARGE");
+    expect(response.error.message).toContain("uploadLimitBytes");
+    expect(response.error.details.limitBytes).toBe(limit);
+    expect(response.error.details.sizeBytes).toBe(limit + 1);
+  });
 
-    expect(response.error.message).toContain(String(1024 * 1024));
-    expect(response.error.message).toContain(String(1024 * 1024 + 1));
-    expect(response.error.details.limitBytes).toBe(1024 * 1024);
-    expect(response.error.details.sizeBytes).toBe(1024 * 1024 + 1);
+  it("caps the read limit at the largest file whose base64 form fits one browser string", async () => {
+    const declared = READ_ENCODING_CEILING_BYTES + 1;
+    globalThis.__routerTestState.fetchOverrides.set(
+      "worlds/world-1/readme.txt",
+      createFetchResponse({
+        ok: true,
+        status: 200,
+        bytes: new Uint8Array([1]),
+        contentType: "application/octet-stream",
+        contentLength: String(declared)
+      })
+    );
+    const router = createCommandRouter({
+      bridgeClient: {
+        getStatus: () => ({ status: "connected" }),
+        getEffectiveLimits: () => ({ uploadBytes: 512 * 1024 * 1024, wsMaxPayloadBytes: 700 * 1024 * 1024 })
+      }
+    });
+
+    const response = await router.route(
+      createRequest("file.read", { path: "worlds/world-1/readme.txt", encoding: "base64" })
+    );
+
+    expect(response.error.code).toBe("PAYLOAD_TOO_LARGE");
+    expect(response.error.details).toMatchObject({
+      limitBytes: READ_ENCODING_CEILING_BYTES,
+      sizeBytes: declared
+    });
+    expect(Math.ceil(READ_ENCODING_CEILING_BYTES / 3) * 4).toBeLessThan(536_870_888);
+  });
+
+  it("checks the actual byte count when the server declares no length", async () => {
+    globalThis.__routerTestState.fetchOverrides.set(
+      "worlds/world-1/readme.txt",
+      createFetchResponse({ ok: true, status: 200, bytes: new Uint8Array(17), contentType: "text/plain" })
+    );
+    const router = createCommandRouter({
+      bridgeClient: {
+        getStatus: () => ({ status: "connected" }),
+        getEffectiveLimits: () => ({ uploadBytes: 16, wsMaxPayloadBytes: 1024 })
+      }
+    });
+
+    const response = await router.route(
+      createRequest("file.read", { path: "worlds/world-1/readme.txt", encoding: "text" })
+    );
+
+    expect(response.error.code).toBe("PAYLOAD_TOO_LARGE");
+    expect(response.error.details).toMatchObject({ limitBytes: 16, sizeBytes: 17 });
   });
 });

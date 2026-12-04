@@ -62,6 +62,7 @@ import {
   serializeTileSummary,
   serializeToken,
   serializeTokenSummary,
+  summarizeTokenDelta,
   placeableName,
   tokenName,
   worldDocumentName,
@@ -406,6 +407,91 @@ describe("placeable level membership", () => {
 });
 
 describe("serializeItem", () => {
+  it("adds the live system with its derived values only with include:['prepared']", () => {
+    const item = {
+      id: "item-1",
+      name: "Scimitar",
+      type: "weapon",
+      system: { damage: { base: "1d6" }, activities: { attack: { labels: { toHit: "+4" } } } },
+      toObject() {
+        return { _id: "item-1", name: "Scimitar", type: "weapon", system: { damage: { base: "1d6" } } };
+      }
+    };
+
+    expect("prepared" in serializeItem(item)).toBe(false);
+    const result = serializeItem(item, { include: ["prepared"] });
+    expect(result.system).toEqual({ damage: { base: "1d6" } });
+    expect(result.prepared).toEqual({
+      system: { damage: { base: "1d6" }, activities: { attack: { labels: { toHit: "+4" } } } }
+    });
+    assertStructuredCloneable(result);
+  });
+
+  it("serializes stored source holding a value structuredClone rejects through its JSON form", () => {
+    class ForcedReplacement {
+      toJSON() {
+        return { __$OPERATOR$__: "ForcedReplacement", value: { cast: { type: "cast" } } };
+      }
+    }
+    const operator = new ForcedReplacement();
+    const nativeClone = globalThis.structuredClone;
+    vi.stubGlobal("structuredClone", (value) => {
+      const visit = (node) => {
+        if (node instanceof ForcedReplacement) {
+          throw new DOMException("#<ForcedReplacement> could not be cloned.", "DataCloneError");
+        }
+        if (node && typeof node === "object") Object.values(node).forEach(visit);
+      };
+      visit(value);
+      return nativeClone(value);
+    });
+    const item = {
+      id: "item-1",
+      name: "Torch",
+      type: "loot",
+      toObject() {
+        return { _id: "item-1", name: "Torch", type: "loot", system: { activities: operator } };
+      }
+    };
+
+    const result = serializeItem(item);
+
+    expect(result.system).toEqual({
+      activities: { __$OPERATOR$__: "ForcedReplacement", value: { cast: { type: "cast" } } }
+    });
+  });
+
+  it("serializes a stored operator that structuredClone would copy as an empty object in its JSON form", () => {
+    const VALUE = Symbol("DataFieldOperatorValue");
+    class ForcedDeletion {
+      constructor() {
+        this[VALUE] = undefined;
+      }
+      toJSON() {
+        return { __$OPERATOR$__: "ForcedDeletion", value: this[VALUE] };
+      }
+    }
+    const operator = new ForcedDeletion();
+    expect(structuredClone(operator)).toEqual({});
+    const item = {
+      id: "item-1",
+      name: "Fighter",
+      type: "class",
+      toObject() {
+        return {
+          _id: "item-1",
+          name: "Fighter",
+          type: "class",
+          system: { advancement: { hp: { chosen: operator } } }
+        };
+      }
+    };
+
+    expect(serializeItem(item).system).toEqual({
+      advancement: { hp: { chosen: { __$OPERATOR$__: "ForcedDeletion" } } }
+    });
+  });
+
   it("prefers the persisted source system from toObject() over the prepared live system", () => {
     const item = {
       id: "item-1",
@@ -588,11 +674,42 @@ describe("serializeMacro", () => {
       img: "heal.webp",
       folder: null,
       scope: "global",
+      author: null,
+      approver: null,
+      foundryApproved: null,
       flags: { "midi-qol": { onUseMacroName: "heal" } },
 
-      compendiumSource: null
+      compendiumSource: null,
+      duplicateSource: null
     });
     assertStructuredCloneable(result);
+  });
+
+  it("reports the stored author and approver, and Foundry's own verdict as a separate derived field", () => {
+    const macro = {
+      id: "macro-3",
+      name: "Player Script",
+      type: "script",
+      author: { id: "player-1", name: "Hrelga" },
+      isApproved: false,
+      toObject() {
+        return {
+          _id: "macro-3",
+          name: "Player Script",
+          type: "script",
+          author: "player-1",
+          approver: "required"
+        };
+      }
+    };
+
+    expect(serializeMacro(macro)).toMatchObject({
+      author: "player-1",
+      approver: "required",
+      foundryApproved: false
+    });
+    expect(serializeMacro({ ...macro, isApproved: true }).foundryApproved).toBe(true);
+    expect(serializeMacro({ ...macro, author: null }).author).toBe("player-1");
   });
 
   it("defaults flags to an empty object when the macro has none", () => {
@@ -649,11 +766,27 @@ describe("serializeMacroSummary", () => {
       type: "script",
       img: "heal.webp",
       folder: null,
-      scope: "global"
+      scope: "global",
+      approver: null,
+      foundryApproved: null
     });
     expect("command" in result).toBe(false);
     expect("flags" in result).toBe(false);
     assertStructuredCloneable(result);
+  });
+
+  it("lists the stored approver so an unapproved macro can be found without reading each one", () => {
+    const waiting = {
+      id: "macro-3",
+      name: "Player Script",
+      _source: { approver: "required" },
+      approver: "required"
+    };
+    const approved = { id: "macro-5", name: "GM Script", approver: "user-1", isApproved: true };
+
+    expect(serializeMacroSummary(waiting)).toMatchObject({ approver: "required", foundryApproved: null });
+    expect(serializeMacroSummary({ ...waiting, isApproved: false }).foundryApproved).toBe(false);
+    expect(serializeMacroSummary(approved)).toMatchObject({ approver: "user-1", foundryApproved: true });
   });
 });
 
@@ -1733,11 +1866,7 @@ describe("serializeActor", () => {
       type: "character",
       items: [],
 
-      system: {
-        toObject(source) {
-          return source === false ? { attributes: { senses: { darkvision: 60 } } } : { attributes: {} };
-        }
-      },
+      system: { attributes: { senses: { darkvision: 60 } } },
       prototypeToken: {
         toObject(source) {
           return source === false ? { sight: { range: 60 } } : { sight: { range: 0 } };
@@ -1762,17 +1891,48 @@ describe("serializeActor", () => {
     assertStructuredCloneable(withPrepared);
   });
 
-  it("degrades a derived subtree to null when its toObject(false) throws, without crashing", () => {
+  it("reports a prepared colour in the stored #rrggbb form Foundry's Color#toJSON gives", () => {
+    class Color extends Number {
+      toJSON() {
+        return `#${this.toString(16).padStart(6, "0")}`;
+      }
+    }
     const actor = {
       id: "actor-1",
       name: "Valeros",
       type: "character",
       items: [],
-      system: {
+      system: null,
+      prototypeToken: {
         toObject() {
-          throw new Error("unserializable derived system");
+          return { light: { color: new Color(0xff0000) } };
         }
       },
+      detectionModes: null,
+      toObject() {
+        return { _id: "actor-1", name: "Valeros", type: "character", system: {} };
+      }
+    };
+
+    const prepared = /** @type {any} */ (serializeActor(actor, { include: ["prepared"] }).prepared);
+
+    expect(prepared.prototypeToken.light.color).toBe("#ff0000");
+  });
+
+  it("degrades a derived subtree to null when reading it throws, without crashing", () => {
+    const actor = {
+      id: "actor-1",
+      name: "Valeros",
+      type: "character",
+      items: [],
+      system: new Proxy(
+        {},
+        {
+          ownKeys() {
+            throw new Error("unserializable derived system");
+          }
+        }
+      ),
       prototypeToken: null,
       detectionModes: null,
       toObject() {
@@ -1783,6 +1943,7 @@ describe("serializeActor", () => {
     const result = serializeActor(actor, { include: ["prepared"] });
     const prepared = /** @type {any} */ (result.prepared);
     expect(prepared.system).toBeNull();
+    expect(prepared.omitted).toEqual({ reason: "unreadable" });
     expect(prepared.prototypeToken).toBeNull();
     expect(prepared.detectionModes).toBeNull();
   });
@@ -1993,6 +2154,32 @@ describe("worldDocumentName / effectName", () => {
 });
 
 describe("serializeToken", () => {
+  it("returns every stored field and keeps delta for --include delta", () => {
+    const source = {
+      _id: "token-1",
+      name: "Goblin",
+      actorLink: false,
+      displayName: 50,
+      displayBars: 40,
+      alpha: 0.5,
+      lockRotation: true,
+      ring: { enabled: true },
+      detectionModes: [{ id: "basicSight", enabled: true, range: 30 }],
+      movementAction: "walk",
+      _movementHistory: [],
+      delta: { system: { hp: 3 } },
+      flags: {}
+    };
+    const token = { id: "token-1", actorLink: false, toObject: () => structuredClone(source) };
+
+    const plain = serializeToken(token);
+    const withDelta = serializeToken(token, { include: ["delta"] });
+
+    const { delta, ...rest } = source;
+    expect(plain).toEqual({ id: "token-1", ...rest });
+    expect(withDelta.delta).toEqual(delta);
+  });
+
   it("reads nested config (texture/light/sight/bars/flags) from the toObject() source", () => {
     const token = {
       id: "token-1",
@@ -2038,13 +2225,7 @@ describe("serializeToken", () => {
   it("appends the token's runtime vision + effective actor derived system only with include:['prepared']", () => {
     const token = {
       id: "token-1",
-      actor: {
-        system: {
-          toObject(source) {
-            return source === false ? { attributes: { senses: { darkvision: 90 } } } : { attributes: {} };
-          }
-        }
-      },
+      actor: { system: { attributes: { senses: { darkvision: 90 } } } },
       toObject(source) {
         if (source === false) {
           return {
@@ -2136,6 +2317,21 @@ describe("serializeTokenSummary", () => {
 });
 
 describe("serializeTile", () => {
+  it("returns every stored field, including alpha, occlusion, restrictions and video", () => {
+    const source = {
+      _id: "tile-1",
+      alpha: 0.7,
+      occlusion: { mode: 1, alpha: 0 },
+      restrictions: { light: true, weather: false },
+      video: { loop: true, autoplay: true, volume: 0 },
+      flags: {}
+    };
+    expect(serializeTile({ id: "tile-1", toObject: () => structuredClone(source) })).toEqual({
+      id: "tile-1",
+      ...source
+    });
+  });
+
   it("reads texture/flags from the toObject() source", () => {
     const tile = {
       id: "tile-1",
@@ -2476,12 +2672,12 @@ describe("serializeDrawing", () => {
     assertStructuredCloneable(result);
   });
 
-  it("reads author from a live User-document accessor when present", () => {
+  it("reads author from the stored source, not the live User-document accessor", () => {
     const drawing = {
       id: "drawing-1",
-      author: { id: "user-9" },
+      author: { id: "user-live" },
       toObject() {
-        return { _id: "drawing-1", x: 0, y: 0 };
+        return { _id: "drawing-1", author: "user-9", x: 0, y: 0 };
       }
     };
     expect(serializeDrawing(drawing).author).toBe("user-9");
@@ -2666,12 +2862,12 @@ describe("serializeMeasuredTemplate", () => {
     assertStructuredCloneable(result);
   });
 
-  it("reads author from a live User-document accessor when present", () => {
+  it("reads author from the stored source, not the live User-document accessor", () => {
     const template = {
       id: "template-1",
-      author: { id: "user-9" },
+      author: { id: "user-live" },
       toObject() {
-        return { _id: "template-1", t: "circle", x: 0, y: 0 };
+        return { _id: "template-1", author: "user-9", t: "circle", x: 0, y: 0 };
       }
     };
     expect(serializeMeasuredTemplate(template).author).toBe("user-9");
@@ -2752,9 +2948,7 @@ describe("serializeRegion", () => {
           _id: null,
           name: "",
           type: "damage",
-          disabled: false,
-          system: { damage: "2d6" },
-          flags: {}
+          system: { damage: "2d6" }
         }
       ],
       flags: { mymod: { z: 1 } }
@@ -2785,14 +2979,22 @@ describe("serializeRegion", () => {
         _id: "b-1",
         name: "Trap",
         type: "executeMacro",
-        disabled: false,
-        system: { uuid: "Macro.abc" },
-        flags: {}
+        system: { uuid: "Macro.abc" }
       }
     ]);
   });
 
-  it("defensively emits empty shapes/behaviors when both source and collections are absent", () => {
+  it("leaves the stored ownership of a v14 region out of the read", () => {
+    const region = {
+      id: "region-1",
+      toObject() {
+        return { _id: "region-1", name: "Owned", ownership: { default: 0, "user-1": 3 } };
+      }
+    };
+    expect(serializeRegion(region)).not.toHaveProperty("ownership");
+  });
+
+  it("defensively emits empty behaviors when both source and collection are absent", () => {
     const region = {
       id: "region-1",
       toObject() {
@@ -2801,9 +3003,7 @@ describe("serializeRegion", () => {
     };
 
     const result = serializeRegion(region);
-    expect(result.shapes).toEqual([]);
     expect(result.behaviors).toEqual([]);
-    expect(result.elevation).toBeNull();
     assertStructuredCloneable(result);
   });
 });
@@ -2879,7 +3079,7 @@ describe("serializeRegionBehavior", () => {
     }
   };
 
-  it("projects the measured field set from stored source and never echoes _stats", () => {
+  it("returns the stored source with provenance hoisted out of _stats", () => {
     const result = serializeRegionBehavior({
       id: "b-2",
       toObject() {
@@ -2890,7 +3090,7 @@ describe("serializeRegionBehavior", () => {
           disabled: false,
           system: { darknessLevel: 0.5 },
           flags: { mymod: { z: 1 } },
-          _stats: { coreVersion: "13.351" }
+          _stats: { coreVersion: "13.351", duplicateSource: "Scene.s.Region.r.RegionBehavior.b-1" }
         };
       }
     });
@@ -2902,7 +3102,9 @@ describe("serializeRegionBehavior", () => {
       type: "adjustDarknessLevel",
       disabled: false,
       system: { darknessLevel: 0.5 },
-      flags: { mymod: { z: 1 } }
+      flags: { mymod: { z: 1 } },
+      compendiumSource: null,
+      duplicateSource: "Scene.s.Region.r.RegionBehavior.b-1"
     });
 
     expect(result).not.toHaveProperty("ownership");
@@ -2913,24 +3115,6 @@ describe("serializeRegionBehavior", () => {
   it("reports the STORED name, not the localized type label a blank name derives", () => {
     expect(serializeRegionBehavior(backfilledBehavior).name).toBe("");
     expect(serializeRegionBehaviorSummary(backfilledBehavior).name).toBe("");
-  });
-
-  it("defaults an absent disabled/system/flags rather than emitting undefined", () => {
-    const result = serializeRegionBehavior({
-      id: "b-3",
-      toObject() {
-        return { _id: "b-3", type: "pauseGame" };
-      }
-    });
-    expect(result).toEqual({
-      id: "b-3",
-      _id: "b-3",
-      name: "",
-      type: "pauseGame",
-      disabled: false,
-      system: {},
-      flags: {}
-    });
   });
 
   it("summary projection carries identity + name/type/disabled and NOT system/flags", () => {
@@ -4459,8 +4643,9 @@ describe("serializeCardSummary / storedCardName", () => {
   });
 });
 
-describe("compendiumSource", () => {
+describe("provenance: compendiumSource and duplicateSource", () => {
   const UUID = "Compendium.dnd5e.items.Item.abcdefghij123456";
+  const DUPLICATE_UUID = "Item.abcdefghij654321";
 
   /** @type {[string, (document: any, options?: any) => any, any][]} */
   const FULL = [
@@ -4476,13 +4661,17 @@ describe("compendiumSource", () => {
   ];
 
   it.each(FULL)(
-    "%s FULL projection reports the stored compendiumSource and never raw _stats",
+    "%s FULL projection reports the stored compendiumSource and duplicateSource and never raw _stats",
     (_name, serialize, source) => {
       const imported = serialize({
         id: source._id,
-        toObject: () => ({ ...source, _stats: { compendiumSource: UUID, coreVersion: "13.351" } })
+        toObject: () => ({
+          ...source,
+          _stats: { compendiumSource: UUID, duplicateSource: DUPLICATE_UUID, coreVersion: "13.351" }
+        })
       });
       expect(imported.compendiumSource).toBe(UUID);
+      expect(imported.duplicateSource).toBe(DUPLICATE_UUID);
 
       expect(imported._stats).toBeUndefined();
       expect(imported.coreVersion).toBeUndefined();
@@ -4499,13 +4688,15 @@ describe("compendiumSource", () => {
 
       expect(Object.hasOwn(authored, "compendiumSource")).toBe(true);
       expect(authored.compendiumSource).toBeNull();
+      expect(Object.hasOwn(authored, "duplicateSource")).toBe(true);
+      expect(authored.duplicateSource).toBeNull();
     }
   );
 
   it("stays OFF the lean list projections and OFF actor.get's nested items[] rows", () => {
     const withStats = (source) => ({
       id: source._id,
-      toObject: () => ({ ...source, _stats: { compendiumSource: UUID } })
+      toObject: () => ({ ...source, _stats: { compendiumSource: UUID, duplicateSource: DUPLICATE_UUID } })
     });
     /** @type {{ name: string, summary: (document: any) => any, source: any }[]} */
     const LEAN = [
@@ -4532,7 +4723,9 @@ describe("compendiumSource", () => {
       { name: "scene", summary: (document) => serializeScene(document), source: { _id: "s1", name: "S" } }
     ];
     for (const { name, summary, source } of LEAN) {
-      expect(Object.hasOwn(summary(withStats(source)), "compendiumSource"), `${name} list row`).toBe(false);
+      const row = summary(withStats(source));
+      expect(Object.hasOwn(row, "compendiumSource"), `${name} list row`).toBe(false);
+      expect(Object.hasOwn(row, "duplicateSource"), `${name} list row`).toBe(false);
     }
 
     expect(
@@ -4548,12 +4741,140 @@ describe("compendiumSource", () => {
           name: "A",
           type: "npc",
           effects: [],
-          items: [{ _id: "i1", name: "I", type: "loot", effects: [], _stats: { compendiumSource: UUID } }]
+          items: [
+            {
+              _id: "i1",
+              name: "I",
+              type: "loot",
+              effects: [],
+              _stats: { compendiumSource: UUID, duplicateSource: DUPLICATE_UUID }
+            }
+          ]
         })
       },
       { include: ["items"] }
     );
     expect(actor.compendiumSource).toBeNull();
     expect(Object.hasOwn(actor.items[0], "compendiumSource")).toBe(false);
+    expect(Object.hasOwn(actor.items[0], "duplicateSource")).toBe(false);
+  });
+});
+
+describe("token delta reads", () => {
+  const V13_EMPTY_DELTA = { _id: "d1", system: {}, items: [], effects: [], flags: {} };
+  const OVERRIDING_DELTA = {
+    _id: "d1",
+    name: "Renamed",
+    system: { attributes: { hp: { value: 1 } } },
+    items: [{ _id: "item-1", name: "Talons OVR", type: "weapon" }],
+    effects: [],
+    flags: {}
+  };
+  const token = (source) => ({
+    id: "tok-1",
+    toObject: () => ({ _id: "tok-1", name: "T", actorId: "actor-1", ...source })
+  });
+
+  it("returns the stored delta source only when asked for it", () => {
+    const unlinked = token({ actorLink: false, delta: OVERRIDING_DELTA });
+    expect(Object.hasOwn(serializeToken(unlinked), "delta")).toBe(false);
+    const read = serializeToken(unlinked, { include: ["delta"] });
+    expect(read.delta).toEqual(OVERRIDING_DELTA);
+    expect(read.delta).not.toBe(OVERRIDING_DELTA);
+    assertStructuredCloneable(read);
+  });
+
+  it("reports null for a linked token even when a dormant delta is stored, and when none is stored", () => {
+    expect(
+      serializeToken(token({ actorLink: true, delta: OVERRIDING_DELTA }), { include: ["delta"] }).delta
+    ).toBeNull();
+    expect(serializeToken(token({ actorLink: false, delta: null }), { include: ["delta"] }).delta).toBeNull();
+    expect(
+      serializeToken(token({ actorLink: false, delta: V13_EMPTY_DELTA }), { include: ["delta"] }).delta
+    ).toEqual(V13_EMPTY_DELTA);
+  });
+
+  it("summarizes a stored delta per list row as derived counts and overridden keys", () => {
+    const row = serializeTokenSummary(token({ actorLink: false, delta: OVERRIDING_DELTA }), {
+      include: ["delta"]
+    });
+    expect(row.deltaSummary).toEqual({
+      itemEntries: 1,
+      effectEntries: 0,
+      overriddenKeys: ["name", "system", "items"]
+    });
+    expect(Object.hasOwn(row, "delta")).toBe(false);
+    expect(
+      Object.hasOwn(
+        serializeTokenSummary(token({ actorLink: false, delta: OVERRIDING_DELTA })),
+        "deltaSummary"
+      )
+    ).toBe(false);
+  });
+
+  it("summarizes no delta, an empty delta, a null-valued delta and a linked token alike as no overrides", () => {
+    const summaryOf = (source) => serializeTokenSummary(token(source), { include: ["delta"] }).deltaSummary;
+    expect(summaryOf({ actorLink: false, delta: null })).toBeNull();
+    expect(summaryOf({ actorLink: false, delta: V13_EMPTY_DELTA })).toBeNull();
+    expect(
+      summaryOf({
+        actorLink: false,
+        delta: { ...V13_EMPTY_DELTA, name: null, type: null, img: null, ownership: null }
+      })
+    ).toBeNull();
+    expect(summaryOf({ actorLink: true, delta: OVERRIDING_DELTA })).toBeNull();
+    expect(
+      summaryOf({
+        actorLink: false,
+        delta: { ...V13_EMPTY_DELTA, flags: { mod: {} }, system: { attributes: { hp: { temp: null } } } }
+      })?.overriddenKeys
+    ).toEqual(["system", "flags"]);
+  });
+});
+
+describe("summarizeTokenDelta", () => {
+  const EMPTY = { _id: "d1", system: {}, items: [], effects: [], flags: {} };
+
+  it("reports no overrides for a missing delta and for top-level values that are null, [] or {}", () => {
+    expect(summarizeTokenDelta(null)).toBeNull();
+    expect(summarizeTokenDelta(EMPTY)).toBeNull();
+    expect(summarizeTokenDelta({ ...EMPTY, name: null, img: null, ownership: null })).toBeNull();
+  });
+
+  it("counts any content below the top level as an override, nested null, [] and {} included", () => {
+    expect(
+      summarizeTokenDelta({ ...EMPTY, system: { attributes: { hp: { temp: null } } } })?.overriddenKeys
+    ).toEqual(["system"]);
+    expect(
+      summarizeTokenDelta({ ...EMPTY, system: { traits: { dr: { value: [] } } } })?.overriddenKeys
+    ).toEqual(["system"]);
+    expect(summarizeTokenDelta({ ...EMPTY, flags: { world: { x: {} } } })?.overriddenKeys).toEqual(["flags"]);
+    expect(summarizeTokenDelta({ ...EMPTY, flags: { mod: {} } })?.overriddenKeys).toEqual(["flags"]);
+  });
+
+  it("names every top-level key holding a value and counts delta entries, deletion markers included", () => {
+    expect(
+      summarizeTokenDelta({
+        ...EMPTY,
+        name: "Aarakocra Skirmisher",
+        system: { attributes: { hp: { value: 0 } } },
+        flags: { mod: { enabled: false } },
+        items: [
+          { _id: "i1", name: "Talons" },
+          { _id: "i2", _tombstone: true }
+        ],
+        effects: [{ _id: "e1", _tombstone: true }]
+      })
+    ).toEqual({
+      itemEntries: 2,
+      effectEntries: 1,
+      overriddenKeys: ["system", "items", "effects", "flags", "name"]
+    });
+  });
+
+  it("treats empty strings, zero and false as override values", () => {
+    expect(summarizeTokenDelta({ ...EMPTY, name: "" })?.overriddenKeys).toEqual(["name"]);
+    expect(summarizeTokenDelta({ ...EMPTY, system: { hp: 0 } })?.overriddenKeys).toEqual(["system"]);
+    expect(summarizeTokenDelta({ ...EMPTY, flags: { m: { on: false } } })?.overriddenKeys).toEqual(["flags"]);
   });
 });

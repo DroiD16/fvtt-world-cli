@@ -17,13 +17,17 @@ import {
   type NameFilterOptions,
   type PaginationOptions,
   type RegistrationContext,
+  type WorldListOptions,
+  addWorldListOptions,
   createSharedRegistrars,
   addIdempotencyKeyOption,
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
   paginationParams,
-  bindProtocolCommand
+  bindProtocolCommand,
+  worldListParams,
+  DELETE_RESULT_KEY_HELP
 } from "./shared.js";
 
 interface PlaylistScopeOptions {
@@ -33,8 +37,6 @@ interface PlaylistScopeOptions {
 interface PlaylistSoundScopeOptions extends PlaylistScopeOptions {
   soundId: string;
 }
-
-interface ListPlaylistsOptions extends NameFilterOptions, PaginationOptions {}
 
 interface GetManyPlaylistsOptions {
   ids: string[];
@@ -81,7 +83,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
   const { registerOwnershipSet, registerCompendiumImport } = createSharedRegistrars(dependencies);
   const playlist = program.command("playlist").description("Foundry playlist commands");
   playlist.addHelpText(
-    "after",
+    "afterAll",
     "\nResult key (--json): .result.playlist / .result.playlists[] (list, get-many); sounds at .result.sound / .result.sounds[] (+ .result.playlistId)."
   );
   registerOwnershipSet(playlist, {
@@ -90,16 +92,16 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
     commandName: "playlist.ownership.set",
     noun: "playlist"
   });
-  addNameFilterOption(
-    addPaginationOptions(bindProtocolCommand(playlist.command("list"), "playlist.list"))
-  ).action(async function listPlaylists(options: ListPlaylistsOptions) {
-    await executeRemoteCommand({
-      commandName: "playlist.list",
-      params: { ...nameFilterParams(options), ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
+  addWorldListOptions(bindProtocolCommand(playlist.command("list"), "playlist.list")).action(
+    async function listPlaylists(options: WorldListOptions) {
+      await executeRemoteCommand({
+        commandName: "playlist.list",
+        params: worldListParams(options),
+        command: this,
+        dependencies
+      });
+    }
+  );
   bindProtocolCommand(playlist.command("get"), "playlist.get")
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .action(async function getPlaylist(options: PlaylistScopeOptions) {
@@ -153,6 +155,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
     });
   addPlaylistFieldOptions(
     addIdempotencyKeyOption(bindProtocolCommand(playlist.command("clone"), "playlist.clone"))
+      .addHelpText("after", "\nThe copy and its sounds are stopped.")
       .requiredOption("--playlist-id <playlistId>", "Source playlist id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
@@ -167,6 +170,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
       });
     });
   bindProtocolCommand(playlist.command("delete"), "playlist.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .action(async function deletePlaylist(options: PlaylistScopeOptions) {
       await executeRemoteCommand({
@@ -252,7 +256,10 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
       .requiredOption("--path <path>", "Audio file path"),
     "create"
   )
-    .option("--data-json <json>", "Full/extra sound data as a JSON object (merged last)")
+    .option(
+      "--data-json <json>",
+      "Extra sound fields as a JSON object, merged last; the schema's data fields map to the flags above, so --path is required here too"
+    )
     .action(async function createPlaylistSoundCommand(options: CreatePlaylistSoundOptions) {
       await executeRemoteCommand({
         commandName: "playlist.sound.create",
@@ -278,6 +285,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
     });
   addPlaylistSoundFieldOptions(
     addIdempotencyKeyOption(bindProtocolCommand(playlistSound.command("clone"), "playlist.sound.clone"))
+      .addHelpText("after", "\nThe copy is stopped unless --playing true.")
       .requiredOption("--playlist-id <playlistId>", "Playlist id")
       .requiredOption("--sound-id <soundId>", "Source sound id"),
     "clone"
@@ -292,6 +300,7 @@ export function registerPlaylist({ program, dependencies }: RegistrationContext)
       });
     });
   bindProtocolCommand(playlistSound.command("delete"), "playlist.sound.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--playlist-id <playlistId>", "Playlist id")
     .requiredOption("--sound-id <soundId>", "Sound id")
     .action(async function deletePlaylistSound(options: PlaylistSoundScopeOptions) {

@@ -1,3 +1,4 @@
+import { fakeSettingDocument } from "./fake-settings.js";
 import { expect, vi } from "vitest";
 
 import {
@@ -7,6 +8,24 @@ import {
   PROTOCOL_VERSION
 } from "../../scripts/generated/protocol.js";
 import { MODULE_SETTING_KEYS } from "../../scripts/lib/validators.js";
+
+/**
+ * @param {any} value
+ * @returns {any}
+ */
+export function expandObject(value) {
+  if (Array.isArray(value)) return value.map(expandObject);
+  if (!value || typeof value !== "object") return value;
+  /** @type {Record<string, any>} */
+  const out = {};
+  for (const [key, inner] of Object.entries(value)) {
+    const segments = key.split(".");
+    let node = out;
+    for (const segment of segments.slice(0, -1)) node = node[segment] ??= {};
+    node[/** @type {string} */ (segments.at(-1))] = expandObject(inner);
+  }
+  return out;
+}
 
 function ensureFilePickerNamespace() {
   globalThis.foundry ??= {};
@@ -50,6 +69,20 @@ function isPlainMergeTarget(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+// Both cores REBUILD an array a patch descends into from the patch alone, destroying the entries
+// the patch does not name; mirror that so the guards see what Foundry would store.
+function rebuildArray(container) {
+  const rebuilt = [];
+  for (const [entryKey, entryValue] of Object.entries(container)) {
+    if (entryKey === "length") {
+      rebuilt.length = Number(entryValue) || 0;
+      continue;
+    }
+    rebuilt[Number(entryKey)] = entryValue;
+  }
+  return rebuilt;
+}
+
 function applyMergeKey(out, rawKey, value, performDeletions) {
   const dot = rawKey.indexOf(".");
   const segment = dot === -1 ? rawKey : rawKey.slice(0, dot);
@@ -73,28 +106,20 @@ function applyMergeKey(out, rawKey, value, performDeletions) {
       return;
     }
     const target = out[name];
-    if (isPlainMergeTarget(value) && isPlainMergeTarget(target)) {
-      out[name] = applyDocumentMerge(target, value, { performDeletions });
+    if (Array.isArray(target) && isPlainMergeTarget(value)) {
+      out[name] = rebuildArray(applyDocumentMerge({}, value, { performDeletions }));
+    } else if (isPlainMergeTarget(value)) {
+      out[name] = applyDocumentMerge(isPlainMergeTarget(target) ? target : {}, value, { performDeletions });
     } else {
       out[name] = value;
     }
     return;
   }
 
-  // Both cores REBUILD an array a dotted write descends into from the patch alone, destroying the
-  // entries the patch does not name; mirror that so the guards see what Foundry would store.
   if (Array.isArray(out[name])) {
     const container = {};
     applyMergeKey(container, rest, value, performDeletions);
-    const rebuilt = [];
-    for (const [entryKey, entryValue] of Object.entries(container)) {
-      if (entryKey === "length") {
-        rebuilt.length = Number(entryValue) || 0;
-        continue;
-      }
-      rebuilt[Number(entryKey)] = entryValue;
-    }
-    out[name] = rebuilt;
+    out[name] = rebuildArray(container);
     return;
   }
   const base = operator === "==" || !isPlainMergeTarget(out[name]) ? {} : out[name];
@@ -255,6 +280,10 @@ function makePreviewConstructor(validatePreview, mutateSource) {
   };
 }
 
+function createdDocumentId(data, options, fallbackId) {
+  return options?.keepId && typeof data?._id === "string" ? data._id : fallbackId;
+}
+
 /** @param {{ create?: Function, validatePreview?: (source: any, context?: any) => (string | null), applyDefaults?: (source: any) => any, cleanSource?: (source: any) => any, mutateSource?: (source: any) => void, prepareSelf?: (document: any) => void, prepareParent?: (document: any, parent: any) => void, previewUpdateSource?: boolean }} [options] */
 export function makeDocumentClass({
   create,
@@ -284,11 +313,12 @@ export function makeDocumentClass({
       mutateSource(source);
     }
     let previewSource = withDefaults;
+    const previewId = typeof source?._id === "string" ? source._id : null;
     const preview = {
       ...withDefaults,
-      id: null,
+      id: previewId,
       toObject() {
-        return { ...previewSource, _id: null };
+        return { ...previewSource, _id: previewId };
       }
     };
     if (previewUpdateSource === true) {
@@ -396,13 +426,17 @@ export function createDocument(id, data, { validatePreview, swallowPatchKeys } =
         );
       if (context.dryRun) {
         const diff = {};
+        const setDiff = (/** @type {string[]} */ segments, /** @type {unknown} */ value) => {
+          /** @type {Record<string, any>} */
+          let node = diff;
+          for (const segment of segments.slice(0, -1)) node = node[segment] ??= {};
+          node[/** @type {string} */ (segments.at(-1))] = value;
+        };
         for (const key of Object.keys(patch ?? {})) {
           if (key === "id" || key === "_id") continue;
           const segments = key.split(".");
-          // Foundry re-emits a "==" forced-replacement key in every diff, so the probe can never
-          // confirm it directly; the fake must model that or the merged-preview fallback goes dark.
           if (segments.some((segment) => segment.startsWith("=="))) {
-            diff[key] = patch[key];
+            setDiff(segments, patch[key]);
             continue;
           }
           const cleanPath = segments.map((segment) =>
@@ -410,11 +444,11 @@ export function createDocument(id, data, { validatePreview, swallowPatchKeys } =
           );
           const before = readAtPath(current, cleanPath);
           if (segments.some((segment) => segment.startsWith("-="))) {
-            if (before !== undefined) diff[key] = patch[key];
+            if (before !== undefined) setDiff(segments, patch[key]);
             continue;
           }
           const after = readAtPath(merged, cleanPath);
-          if (JSON.stringify(after) !== JSON.stringify(before)) diff[key] = after;
+          if (JSON.stringify(after) !== JSON.stringify(before)) setDiff(segments, after);
         }
         return diff;
       }
@@ -512,6 +546,9 @@ export function createCollection(
     get(id) {
       return byId.get(id) ?? null;
     },
+    has(id) {
+      return byId.has(id);
+    },
     set(document) {
       byId.set(document.id, document);
       return document;
@@ -582,6 +619,7 @@ function fromCompendiumLikeCore(documentName, source, options = {}) {
 
 function makePackEntry(packId, documentName, source) {
   return {
+    id: source._id,
     documentName,
     pack: packId,
     uuid: `Compendium.${packId}.${documentName}.${source._id}`,
@@ -595,7 +633,7 @@ function makePackEntry(packId, documentName, source) {
  * @param {Record<string, any>} entries
  * @param {{ label?: string }} [options]
  */
-function makeCompendiumPack(packId, documentName, entries, { label } = {}) {
+export function makeCompendiumPack(packId, documentName, entries, { label } = {}) {
   return {
     collection: packId,
     documentName,
@@ -604,7 +642,12 @@ function makeCompendiumPack(packId, documentName, entries, { label } = {}) {
     getIndex: vi.fn(async () =>
       Object.entries(entries).map(([id, source]) => ({ _id: id, name: source.name }))
     ),
-    getDocument: vi.fn(async (id) => (entries[id] ? makePackEntry(packId, documentName, entries[id]) : null))
+    getDocument: vi.fn(async (id) => (entries[id] ? makePackEntry(packId, documentName, entries[id]) : null)),
+    getDocuments: vi.fn(async ({ _id__in: wanted } = {}) =>
+      Object.entries(entries)
+        .filter(([id]) => !Array.isArray(wanted) || wanted.includes(id))
+        .map(([, source]) => makePackEntry(packId, documentName, source))
+    )
   };
 }
 
@@ -2715,7 +2758,7 @@ function attachEmbeddedEffectOps(parent, effects, effectPrefix, itemOps) {
       });
     }
     if (itemOps) {
-      return itemOps.create(type, entries);
+      return itemOps.create(type, entries, options);
     }
     throw new Error(`Unexpected embedded create type: ${type}`);
   });
@@ -2771,10 +2814,11 @@ export function createActorDocument(id, data) {
   actor.effects = effects;
 
   const itemOps = {
-    create(type, entries) {
+    create(type, entries, options = {}) {
       expect(type).toBe("Item");
       return entries.map((entry, index) => {
-        const item = createDocument(entry.id ?? `${id}-item-created-${items.size + index + 1}`, entry);
+        const keptId = options.keepId ? (entry?._id ?? entry?.id ?? null) : (entry?.id ?? null);
+        const item = createDocument(keptId ?? `${id}-item-created-${items.size + index + 1}`, entry);
         items.set(item);
         return item;
       });
@@ -2801,7 +2845,7 @@ export function createActorDocument(id, data) {
     const tokenData = {
       name: actor.name,
       actorId: id,
-      actorLink: false,
+      actorLink: actor.prototypeToken?.actorLink ?? false,
       texture: { src: "prototype.webp" },
       width: 1,
       height: 1,
@@ -3243,6 +3287,58 @@ export function createUserDocument(id, data = {}) {
   });
 
   return user;
+}
+
+function emulateMacroApproval(macro) {
+  Object.defineProperty(macro, "isApproved", {
+    get() {
+      if (this.approver === globalThis.CONST.MACRO_APPROVAL_REQUIRED) return false;
+      const role = (id) => globalThis.game.users.get(id)?.role ?? FAKE_USER_ROLES.NONE;
+      if (role(this.approver) >= FAKE_USER_ROLES.ASSISTANT) return true;
+      return role(this.author) >= FAKE_USER_ROLES.TRUSTED;
+    },
+    enumerable: false,
+    configurable: true
+  });
+  const clone = macro.clone;
+  macro.clone = vi.fn(async (...args) => emulateMacroApproval(await clone(...args)));
+  return macro;
+}
+
+export function createApprovableMacro(id, data = {}) {
+  const macro = emulateMacroApproval(
+    createDocument(id, {
+      name: "Player Macro",
+      type: "script",
+      command: "ui.notifications.info('hi');",
+      img: null,
+      folder: null,
+      scope: "global",
+      author: "player-1",
+      approver: "required",
+      flags: {},
+      ...data
+    })
+  );
+  globalThis.game.macros.set(macro);
+  return macro;
+}
+
+export function installMacroApproval() {
+  const macros = globalThis.game.macros;
+  globalThis.CONST.MACRO_APPROVAL_REQUIRED = "required";
+  macros.documentClass.schema = { has: (field) => field === "approver" };
+  macros.documentClass.updateDocuments = vi.fn(async (entries = []) =>
+    entries.map((entry) => {
+      const { _id, ...patch } = entry;
+      return macros.get(_id)?.applyStoredWrite(patch);
+    })
+  );
+  for (const macro of macros) {
+    macro.author = "user-1";
+    macro.approver = null;
+    emulateMacroApproval(macro);
+  }
 }
 
 export function installFakeFoundry() {
@@ -3828,6 +3924,19 @@ export function installFakeFoundry() {
           system: {}
         });
       }
+      if (id === "it-twin") {
+        return makePackEntry("world.test-items", "Item", {
+          _id: "it-twin",
+          name: "Twin",
+          type: "weapon",
+          system: {},
+          effects: [
+            { _id: "twinEffect000001", name: "A" },
+            { _id: "otherEffect00001", name: "B" },
+            { _id: "twinEffect000001", name: "C" }
+          ]
+        });
+      }
       if (id === "it-full") {
         return makePackEntry("world.test-items", "Item", {
           _id: "it-full",
@@ -3856,6 +3965,7 @@ export function installFakeFoundry() {
       "jrn-src": {
         _id: "jrn-src",
         name: "Saltmarsh Lore",
+        ownership: { default: 2 },
         folder: "pack-folder-journals",
         sort: 3000,
         pages: [
@@ -4003,13 +4113,11 @@ export function installFakeFoundry() {
         settingRegistrations.set(id, { ...config, namespace, key, id });
       }),
       registerMenu: vi.fn(),
-      get: vi.fn((namespace, key) => {
+      get: vi.fn((namespace, key, options) => {
         const id = `${namespace}.${key}`;
-        if (settingValues.has(id)) {
-          return copySettingValue(settingValues.get(id));
-        }
-
         const registration = settingRegistrations.get(id);
+        if (options?.document) return fakeSettingDocument(settingValues, id, registration?.default ?? null);
+        if (settingValues.has(id)) return copySettingValue(settingValues.get(id));
         return registration && registration.default !== undefined
           ? copySettingValue(registration.default)
           : "";
@@ -4127,15 +4235,17 @@ export function installFakeFoundry() {
   globalThis.Item = makeDocumentClass({
     validatePreview: (source) => validateFilePathFieldPreview(source, "img"),
     mutateSource: mutateWorldSourceLikeCore,
-    create: vi.fn(async (data) => createDocument("item-created", data))
+    create: vi.fn(async (data, options) =>
+      createDocument(createdDocumentId(data, options, "item-created"), data)
+    )
   });
 
   delete globalThis.Item.fromCompendium;
 
   globalThis.JournalEntry = makeDocumentClass({
     mutateSource: mutateWorldSourceLikeCore,
-    create: vi.fn(async (data) => {
-      const journalEntry = createJournalDocument("journal-created", data);
+    create: vi.fn(async (data, options) => {
+      const journalEntry = createJournalDocument(createdDocumentId(data, options, "journal-created"), data);
       journals.set(journalEntry);
       return journalEntry;
     })
@@ -4143,8 +4253,8 @@ export function installFakeFoundry() {
   globalThis.Macro = makeDocumentClass({
     validatePreview: (source) => validateFilePathFieldPreview(source, "img"),
     mutateSource: mutateWorldSourceLikeCore,
-    create: vi.fn(async (data) => {
-      const macroDoc = createDocument("macro-created", data);
+    create: vi.fn(async (data, options) => {
+      const macroDoc = createDocument(createdDocumentId(data, options, "macro-created"), data);
       macros.set(macroDoc);
       return macroDoc;
     })
@@ -4153,8 +4263,8 @@ export function installFakeFoundry() {
   globalThis.Scene = makeDocumentClass({
     validatePreview: (source) => validateFilePathFieldPreview(source, "thumb"),
     mutateSource: mutateWorldSourceLikeCore,
-    create: vi.fn(async (data) => {
-      const sceneDoc = createDocument("scene-created", data);
+    create: vi.fn(async (data, options) => {
+      const sceneDoc = createDocument(createdDocumentId(data, options, "scene-created"), data);
       globalThis.game.scenes.set(sceneDoc);
       return sceneDoc;
     })
@@ -4162,8 +4272,8 @@ export function installFakeFoundry() {
 
   globalThis.Playlist = makeDocumentClass({
     mutateSource: mutateWorldSourceLikeCore,
-    create: vi.fn(async (data) => {
-      const playlistDoc = createPlaylistDocument("playlist-created", data);
+    create: vi.fn(async (data, options) => {
+      const playlistDoc = createPlaylistDocument(createdDocumentId(data, options, "playlist-created"), data);
       playlists.set(playlistDoc);
       return playlistDoc;
     })
@@ -4192,8 +4302,8 @@ export function installFakeFoundry() {
         : source,
 
     mutateSource: mutateTableSourceLikeCore,
-    create: vi.fn(async (data) => {
-      const tableDoc = createTableDocument("table-created", data);
+    create: vi.fn(async (data, options) => {
+      const tableDoc = createTableDocument(createdDocumentId(data, options, "table-created"), data);
       tables.set(tableDoc);
       return tableDoc;
     })
@@ -4236,8 +4346,8 @@ export function installFakeFoundry() {
       ownership: { default: 0 },
       flags: {}
     }),
-    create: vi.fn(async (data) => {
-      const stackDoc = createCardsDocument("cards-created", {
+    create: vi.fn(async (data, options) => {
+      const stackDoc = createCardsDocument(createdDocumentId(data, options, "cards-created"), {
         ...data,
 
         cards: (data.cards ?? []).map((card) => ({ ...card, id: undefined, _id: undefined, drawn: false }))
@@ -4249,8 +4359,8 @@ export function installFakeFoundry() {
   globalThis.Actor = makeDocumentClass({
     validatePreview: (source) => validateFilePathFieldPreview(source, "img"),
     mutateSource: mutateWorldSourceLikeCore,
-    create: vi.fn(async (data) => {
-      const actorDoc = createActorDocument("actor-created", data);
+    create: vi.fn(async (data, options) => {
+      const actorDoc = createActorDocument(createdDocumentId(data, options, "actor-created"), data);
       globalThis.game.actors.set(actorDoc);
       return actorDoc;
     })
@@ -4368,6 +4478,8 @@ export function installFakeFoundry() {
       mergeObject: (base, patch, options) => applyDocumentMerge(base, patch, options),
 
       deepClone: (value) => structuredClone(value),
+
+      expandObject,
 
       randomID: () =>
         `batchid${String((globalThis.__batchIdCounter = (globalThis.__batchIdCounter ?? 0) + 1)).padStart(8, "0")}`,

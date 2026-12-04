@@ -2,7 +2,12 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 
-import { type CliDependencies, resolveDependencies, suppressCommanderStderr } from "./deps.js";
+import {
+  type CliDependencies,
+  ignoreClosedPipe,
+  resolveDependencies,
+  suppressCommanderStderr
+} from "./deps.js";
 import { planCliErrorOutput } from "./errors.js";
 import { createProgram } from "./program.js";
 
@@ -56,6 +61,8 @@ function argvWantsMcpStdio(argv: readonly string[], program: Command) {
 
 export async function executeCli(argv = process.argv, partialDependencies: Partial<CliDependencies> = {}) {
   const base = resolveDependencies(partialDependencies);
+  const releaseStdout = ignoreClosedPipe(base.stdout);
+  const releaseStderr = ignoreClosedPipe(base.stderr);
 
   let commanderWroteStderr = false;
   const dependencies: CliDependencies = {
@@ -76,6 +83,10 @@ export async function executeCli(argv = process.argv, partialDependencies: Parti
   let resolvedJsonMode = argvWantsJson(argv) && !mcpStdio;
   program.hook("preAction", (_thisCommand, actionCommand) => {
     resolvedJsonMode = Boolean(actionCommand.optsWithGlobals().json) && !mcpStdio;
+    if (mcpStdio || (actionCommand.name() === "serve" && actionCommand.parent?.name() === "bridge")) {
+      releaseStdout();
+      releaseStderr();
+    }
   });
 
   if (resolvedJsonMode) {
