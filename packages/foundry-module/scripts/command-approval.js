@@ -12,7 +12,7 @@ import { assignableUserRoles } from "./lib/validators.js";
 /** @typedef {import("./lib/approval-targets.js").ApprovalTargetSummary} ApprovalTargetSummary */
 /** @typedef {{ role: string | null, label: string | null, type: string | null, missing: boolean, unnamed: boolean, parents: string }} ApprovalTargetRow */
 /** @typedef {{ key: string | null, name: string | null, value: string }} ApprovalDetailRow */
-/** @typedef {{ rows: ApprovalDetailRow[], omitted: number, body: string | null }} ApprovalDetails */
+/** @typedef {{ rows: ApprovalDetailRow[], omitted: number, body: string | null, bodyLabel?: string }} ApprovalDetails */
 /**
  * @typedef {{
  *   command: string,
@@ -25,6 +25,7 @@ import { assignableUserRoles } from "./lib/validators.js";
  *   details: ApprovalDetailRow[],
  *   detailsOmitted: number,
  *   body: string | null,
+ *   bodyLabel: string,
  *   params: { json: string, bytes: number },
  *   timeoutMinutes: number,
  *   expiresAt: number
@@ -63,8 +64,12 @@ const DIFF_SEPARATOR = " → ";
 
 const EVENT_SEPARATOR = ", ";
 
+const MACRO_BODY_SEPARATOR = "\n\n";
+
 /** @type {ApprovalDetails} */
 const NO_DETAILS = Object.freeze({ rows: [], omitted: 0, body: null });
+
+const APPROVED_MACRO_BODY_LABEL = "FVTTWORLDCLI.Approval.DetailApprovedMacroBody";
 
 /**
  * @param {string} value
@@ -295,21 +300,12 @@ function describeMacroReference(uuid) {
  * @returns {ApprovalDetails}
  */
 function macroExecuteDetails(params, binding) {
-  const snapshot = binding !== null && typeof binding === "object" ? binding : null;
+  const snapshot = macroSnapshot(binding, params?.macroId);
   const timeoutMs = readableCount(params?.timeoutMs) ?? MACRO_EXECUTE_TIMEOUT_DEFAULT_MS;
-  const command = readableString(snapshot?.command);
-  const missing = format("FVTTWORLDCLI.Approval.MacroIdNotFound", {
-    macroId: readableString(params?.macroId) ?? ""
-  });
-  const shown = snapshot !== null && snapshot.found === true;
 
   return {
     rows: [
-      detailRow(
-        "FVTTWORLDCLI.Approval.DetailMacroType",
-        null,
-        shown ? (readableString(snapshot.type) ?? localize("FVTTWORLDCLI.Approval.ValueAbsent")) : missing
-      ),
+      detailRow("FVTTWORLDCLI.Approval.DetailMacroType", null, macroTypeText(snapshot)),
       detailRow(
         "FVTTWORLDCLI.Approval.DetailTimeout",
         null,
@@ -317,11 +313,126 @@ function macroExecuteDetails(params, binding) {
       )
     ],
     omitted: 0,
-    body: !shown
-      ? missing
-      : command === null
-        ? localize("FVTTWORLDCLI.Approval.MacroBodyEmpty")
-        : boundedText(command)
+    body: macroBodyText(snapshot)
+  };
+}
+
+/**
+ * @param {any} binding
+ * @param {unknown} macroId
+ * @returns {{ shown: boolean, missing: string, snapshot: any }}
+ */
+function macroSnapshot(binding, macroId) {
+  const snapshot = binding !== null && typeof binding === "object" ? binding : null;
+  return {
+    shown: snapshot !== null && snapshot.found === true,
+    missing: format("FVTTWORLDCLI.Approval.MacroIdNotFound", { macroId: readableString(macroId) ?? "" }),
+    snapshot
+  };
+}
+
+/**
+ * @param {{ shown: boolean, missing: string, snapshot: any }} macro
+ * @returns {string}
+ */
+function macroTypeText({ shown, missing, snapshot }) {
+  return shown ? (readableString(snapshot.type) ?? localize("FVTTWORLDCLI.Approval.ValueAbsent")) : missing;
+}
+
+/**
+ * @param {{ shown: boolean, missing: string, snapshot: any }} macro
+ * @param {{ whole?: boolean }} [options]
+ * @returns {string}
+ */
+function macroBodyText({ shown, missing, snapshot }, { whole = false } = {}) {
+  if (!shown) return missing;
+  const command = readableString(snapshot.command);
+  if (command === null) return localize("FVTTWORLDCLI.Approval.MacroBodyEmpty");
+  return whole ? command : boundedText(command);
+}
+
+/**
+ * @param {any} snapshot
+ * @returns {string}
+ */
+function macroAuthorText(snapshot) {
+  const name = readableString(snapshot?.authorName);
+  return name === null
+    ? localize("FVTTWORLDCLI.Approval.MacroAuthorUnknown")
+    : format("FVTTWORLDCLI.Approval.MacroAuthor", { name, role: describeRole(snapshot.authorRole) });
+}
+
+/**
+ * @param {any} params
+ * @param {any} binding
+ * @returns {ApprovalDetails}
+ */
+function macroApproveDetails(params, binding) {
+  const macro = macroSnapshot(binding, params?.macroId);
+  const absent = localize("FVTTWORLDCLI.Approval.ValueAbsent");
+
+  return {
+    rows: [
+      detailRow(
+        "FVTTWORLDCLI.Approval.DetailMacroName",
+        null,
+        macro.shown ? (readableString(macro.snapshot.name) ?? absent) : macro.missing
+      ),
+      detailRow(
+        "FVTTWORLDCLI.Approval.DetailMacroAuthor",
+        null,
+        macro.shown ? macroAuthorText(macro.snapshot) : absent
+      ),
+      detailRow("FVTTWORLDCLI.Approval.DetailMacroType", null, macro.shown ? macroTypeText(macro) : absent)
+    ],
+    omitted: 0,
+    body: macroBodyText(macro, { whole: true }),
+    bodyLabel: APPROVED_MACRO_BODY_LABEL
+  };
+}
+
+/**
+ * An Allow lets other users run every body the call names, so no macro of the call is left out of
+ * the window and no body is summarized by its length.
+ * @param {any} params
+ * @param {any} binding
+ * @returns {ApprovalDetails}
+ */
+function macroApproveManyDetails(params, binding) {
+  const captured = Array.isArray(binding?.macros) ? binding.macros : [];
+  const shown = captured.map((/** @type {any} */ snapshot) => macroSnapshot(snapshot, snapshot?.macroId));
+  const label = (/** @type {any} */ snapshot) => {
+    const macroId = readableString(snapshot?.macroId) ?? "";
+    const name = readableString(snapshot?.name);
+    return name === null ? macroId : `${name} [${macroId}]`;
+  };
+
+  return {
+    rows: shown.map((macro) =>
+      detailRow(
+        null,
+        label(macro.snapshot),
+        macro.shown
+          ? format("FVTTWORLDCLI.Approval.MacroSummary", {
+              type: macroTypeText(macro),
+              author: macroAuthorText(macro.snapshot)
+            })
+          : macro.missing
+      )
+    ),
+    omitted: 0,
+    body:
+      shown.length === 0
+        ? null
+        : shown
+            .map((macro) =>
+              format("FVTTWORLDCLI.Approval.MacroBodySection", {
+                macro: label(macro.snapshot),
+                body: macroBodyText(macro, { whole: true })
+              })
+            )
+            .join(MACRO_BODY_SEPARATOR),
+    bodyLabel: APPROVED_MACRO_BODY_LABEL
   };
 }
 
@@ -527,6 +638,8 @@ function userCreateDetails(params) {
 /** @type {Readonly<Record<string, (params: any, binding?: unknown) => ApprovalDetails>>} */
 const DETAIL_BUILDERS = Object.freeze({
   "macro.execute": macroExecuteDetails,
+  "macro.approve": macroApproveDetails,
+  "macro.approve-many": macroApproveManyDetails,
   "setting.set": settingSetDetails,
   "setting.set-many": settingSetManyDetails,
   "user.create": userCreateDetails,
@@ -579,6 +692,7 @@ function prepareRequest(request) {
     details: details.rows,
     detailsOmitted: details.omitted,
     body: details.body,
+    bodyLabel: details.bodyLabel ?? "FVTTWORLDCLI.Approval.DetailMacroBody",
     params: formatApprovalParams(request.params),
     timeoutMinutes: Math.max(1, Math.round((request.expiresAt - request.createdAt) / MS_PER_MINUTE)),
     expiresAt: request.expiresAt

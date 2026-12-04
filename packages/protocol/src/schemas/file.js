@@ -44,6 +44,25 @@ const auditFilesSchema = {
   additionalProperties: false
 };
 
+export const REFERENCE_SCOPES = deepFreeze([...AUDIT_FILE_SCOPES, "folder", "setting", "chat"]);
+
+export const REFERENCE_DEFAULT_SCOPES = deepFreeze(REFERENCE_SCOPES.filter((scope) => scope !== "chat"));
+
+const worldReferencesSchema = {
+  type: "object",
+  required: ["uuid"],
+  properties: {
+    uuid: { type: "string", minLength: 1 },
+    scope: {
+      type: "array",
+      minItems: 1,
+      items: { type: "string", enum: [...REFERENCE_SCOPES] }
+    },
+    ...paginationProperties
+  },
+  additionalProperties: false
+};
+
 export const fileCommands = {
   "file.list": cmd(
     {
@@ -76,6 +95,17 @@ export const fileCommands = {
       additionalProperties: false
     },
     { description: "Read the size and kind of a managed data path." }
+  ),
+  "file.size": cmd(
+    {
+      type: "object",
+      required: ["path"],
+      properties: {
+        path: nonEmptyDataPathSchema
+      },
+      additionalProperties: false
+    },
+    { description: "Report the size in bytes the server reports for a managed data file." }
   ),
   "file.read": cmd(
     {
@@ -156,5 +186,8 @@ export const fileCommands = {
 export const worldAuditCommands = {
   "world.audit-files": cmd(auditFilesSchema, {
     description: "Report document references that point at files missing from the data source."
+  }),
+  "world.references": cmd(worldReferencesSchema, {
+    description: "Report where stored world data references a document, by its UUID."
   })
 };

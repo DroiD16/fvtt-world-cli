@@ -1,3 +1,4 @@
+import { READ_ENCODING_CEILING_BYTES } from "@fvtt-world-cli/protocol";
 import { CommanderError, Option } from "commander";
 
 import { createFileUploadParams } from "../params.js";
@@ -41,12 +42,11 @@ interface RenameFileOptions {
   from: string;
   toName: string;
 }
-
 export function registerFile({ program, dependencies }: RegistrationContext) {
   const file = program.command("file").description("Foundry data source file commands");
   file.addHelpText(
-    "after",
-    "\nResult key (--json): .result.entries[] (list), .result.entry (stat), .result.content (read; also .result.file), .result.directory (mkdir), .result.file (upload/delete/move; delete also .result.deleted/.result.exists; move also .result.from)."
+    "afterAll",
+    "\nResult key (--json): .result.entries[] (list), .result.entry (stat), .result.size (size), .result.content (read; also .result.file), .result.directory (mkdir), .result.file (upload/delete/move; delete also .result.deleted/.result.exists; move also .result.from)."
   );
   addPaginationOptions(
     bindProtocolCommand(file.command("list"), "file.list")
@@ -87,10 +87,30 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
+  bindProtocolCommand(file.command("size"), "file.size")
+    .addHelpText(
+      "after",
+      "\nThe size is the Content-Length the server sends for an HTTP HEAD request on the file."
+    )
+    .requiredOption("--path <path>", "Data-relative file path")
+    .action(async function sizeFile(options: FilePathOptions) {
+      await executeRemoteCommand({
+        commandName: "file.size",
+        params: { path: options.path },
+        command: this,
+        dependencies
+      });
+    });
   bindProtocolCommand(file.command("read"), "file.read")
     .requiredOption("--path <path>", "Data-relative file path")
     .addOption(
       new Option("--encoding <encoding>", "Read encoding").choices(["text", "base64"]).makeOptionMandatory()
+    )
+    .addHelpText(
+      "after",
+      `\nA file over the upload limit (system info: limits.uploadBytes) or about ${Math.floor(READ_ENCODING_CEILING_BYTES / (1024 * 1024))} MiB returns PAYLOAD_TOO_LARGE.` +
+        "\nThe CLI's receive limit follows the persisted limit (config set-upload-limit), not bridge serve --upload-limit-bytes; a larger response closes this command's connection." +
+        "\nText escapes control bytes in JSON and refuses bytes that are not UTF-8 with INVALID_PARAMS; read a binary file as base64."
     )
     .action(async function readFileCommand(options: ReadFileOptions) {
       await executeRemoteCommand({
@@ -135,7 +155,12 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(bindProtocolCommand(file.command("move"), "file.move"))
+  addIdempotencyKeyOption(
+    bindProtocolCommand(file.command("move"), "file.move").addHelpText(
+      "after",
+      "\nCapability-gated: returns UNSUPPORTED_OPERATION on stock Foundry v13/v14."
+    )
+  )
     .requiredOption("--from <path>", "Data-relative source file path")
     .requiredOption("--to <path>", "Data-relative destination file path")
     .action(async function moveFileCommand(options: MoveFileOptions) {
@@ -147,7 +172,12 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  addIdempotencyKeyOption(bindProtocolCommand(file.command("rename"), "file.move"))
+  addIdempotencyKeyOption(
+    bindProtocolCommand(file.command("rename"), "file.move").addHelpText(
+      "after",
+      "\nRenames the file's leaf name; an alias of file move with the same capability gate (UNSUPPORTED_OPERATION on stock Foundry v13/v14)."
+    )
+  )
     .requiredOption("--from <path>", "Data-relative source file path")
     .requiredOption("--to-name <name>", "New leaf filename (no path separators)")
     .action(async function renameFileCommand(options: RenameFileOptions) {

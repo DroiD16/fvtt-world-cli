@@ -1,13 +1,9 @@
-import {
-  DEFAULT_DAEMON_URL,
-  DEFAULT_UPLOAD_SIZE_LIMIT_BYTES,
-  DEFAULT_WS_MAX_PAYLOAD_BYTES,
-  resolveEffectiveLimits
-} from "@fvtt-world-cli/protocol";
+import { DEFAULT_DAEMON_URL, DEFAULT_UPLOAD_SIZE_LIMIT_BYTES } from "@fvtt-world-cli/protocol";
 import { Command } from "commander";
 
 import {
   type CliConfigStore,
+  clientMaxPayloadForConfig,
   readOrCreateConfig,
   resolveEffectiveUploadLimitBytes,
   resolveRemoteCommandConfig
@@ -23,10 +19,7 @@ export function getEffectiveUploadLimitBytes(dependencies: CliDependencies): num
 }
 
 export function clientMaxPayloadOption(dependencies: CliDependencies): { maxPayloadBytes?: number } {
-  const maxPayloadBytes = resolveEffectiveLimits(
-    getEffectiveUploadLimitBytes(dependencies)
-  ).wsMaxPayloadBytes;
-  return maxPayloadBytes === DEFAULT_WS_MAX_PAYLOAD_BYTES ? {} : { maxPayloadBytes };
+  return clientMaxPayloadForConfig(getStoredConfig(dependencies));
 }
 
 export function getCommandConfig(command: Command, dependencies: CliDependencies) {

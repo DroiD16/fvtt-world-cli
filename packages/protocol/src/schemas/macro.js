@@ -2,12 +2,13 @@ import { MACRO_EXECUTE_TIMEOUT_MAX_MS } from "../constants.js";
 import { ownershipLevelSchema, ownershipSetSchema } from "./ownership-users.js";
 import {
   batchIdsProperty,
+  batchWriteIdsProperty,
   cmd,
   compendiumImportSchema,
   dryRunProperty,
+  folderFilteredListSchema,
   freeformObjectSchema,
   idempotencyKeyProperty,
-  nameFilteredListSchema,
   nullableStringSchema,
   patchFrom
 } from "./shared.js";
@@ -23,7 +24,7 @@ const macroDataSchema = {
     name: { type: "string", minLength: 1 },
     type: macroTypeSchema,
     command: { type: "string" },
-    img: { type: "string", minLength: 1 },
+    img: { type: ["string", "null"], minLength: 1 },
     folder: nullableStringSchema,
     scope: macroScopeSchema,
     flags: freeformObjectSchema
@@ -61,8 +62,8 @@ const macroIdSchema = {
 };
 
 export const macroCommands = {
-  "macro.list": cmd(nameFilteredListSchema, {
-    description: "List the macros with optional name filter and pagination."
+  "macro.list": cmd(folderFilteredListSchema, {
+    description: "List the macros with optional name and folder filters and pagination."
   }),
   "macro.get": cmd(macroIdSchema, { description: "Read one macro including its command body." }),
   "macro.get-many": cmd(
@@ -139,6 +140,37 @@ export const macroCommands = {
       additionalProperties: false
     },
     { description: "Run a macro in the GM client and wait for it to finish.", mutation: true }
+  ),
+  "macro.approve": cmd(
+    {
+      type: "object",
+      required: ["macroId"],
+      properties: {
+        macroId: { type: "string", minLength: 1 },
+        ...dryRunProperty
+      },
+      additionalProperties: false
+    },
+    {
+      description: "Set the GM as the approver of a script macro so users other than its author can run it.",
+      mutation: true
+    }
+  ),
+  "macro.approve-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: {
+        ...batchWriteIdsProperty,
+        ...dryRunProperty
+      },
+      additionalProperties: false
+    },
+    {
+      description:
+        "Set the GM as the approver of several script macros in one request and report each outcome.",
+      mutation: true
+    }
   ),
   "macro.import-from-compendium": cmd(compendiumImportSchema(macroPatchSchema), {
     description: "Import a macro from a compendium pack into the world.",

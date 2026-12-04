@@ -1,6 +1,8 @@
+import { SCENE_SNAPSHOT_DEFAULT_SIZE, SCENE_SNAPSHOT_LAYERS } from "@fvtt-world-cli/protocol";
 import { Option } from "commander";
 
 import {
+  booleanField,
   createEffectClonePatch,
   createEffectCreateParams,
   createEffectUpdatePatch,
@@ -49,38 +51,56 @@ import {
   type EffectFieldOptions,
   jsonObjectField,
   numberField,
+  optionalJsonObject,
   optionalPatch,
   type RegionBehaviorFieldOptions,
   type SceneFieldOptions,
   type SoundFieldOptions,
   stringField,
   type TileFieldOptions,
-  type TokenFieldOptions
+  tokenPlacementParams,
+  type TokenFieldOptions,
+  type TokenPlacementOptions
 } from "../params.js";
 import { executeRemoteCommand } from "../exec.js";
+import {
+  type ImageOutputOptions,
+  addImageOutputOptions,
+  imageRequestParams,
+  saveResultImage
+} from "../image-output.js";
 import { parseCsvList, parseIdList, parseIncludeFor, parseNumber } from "../parse.js";
 import {
   addEffectFieldOptions,
   addEmbeddedItemFieldOptions,
   addExecutableBehaviorFieldOptions,
   addRegionBehaviorFieldOptions,
+  addItemGetIncludeOption,
   addReservedIncludeOption,
   addSceneFieldOptions,
   addSceneSoundFieldOptions,
   addTileFieldOptions,
-  addTokenFieldOptions
+  addTokenFieldOptions,
+  addTokenPlacementOptions
 } from "./field-options.js";
 import {
   type NameFilterOptions,
   type PaginationOptions,
   type RegistrationContext,
+  type StatusSetOptions,
+  type WorldListOptions,
+  addStatusSetOptions,
+  addWorldListOptions,
   createSharedRegistrars,
   addIdempotencyKeyOption,
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
   paginationParams,
-  bindProtocolCommand
+  bindProtocolCommand,
+  statusSetParams,
+  worldListParams,
+  DELETE_RESULT_KEY_HELP
 } from "./shared.js";
 import { write } from "../deps.js";
 
@@ -150,8 +170,6 @@ interface TokenItemFieldOptions {
   systemJson?: string;
 }
 
-interface ListScenesOptions extends NameFilterOptions, PaginationOptions {}
-
 interface GetManyScenesOptions {
   ids: string[];
 }
@@ -160,12 +178,21 @@ interface UpdateSceneOptions extends SceneFieldOptions, SceneScopeOptions {
   patchJson?: string;
 }
 
+interface SceneSnapshotOptions extends ImageOutputOptions {
+  sceneId: string;
+  levelId?: string;
+  layers?: string[] | false;
+  tokenImages?: boolean;
+}
+
 interface CreateSceneOptions extends SceneFieldOptions {
   name: string;
   dataJson?: string;
 }
 
-interface CloneSceneOptions extends SceneFieldOptions, SceneScopeOptions {}
+interface CloneSceneOptions extends SceneFieldOptions, SceneScopeOptions {
+  patchJson?: string;
+}
 
 interface DeleteSceneOptions extends SceneScopeOptions {
   force?: boolean;
@@ -181,15 +208,19 @@ interface GenerateSceneThumbnailOptions extends SceneScopeOptions {
   includeThumb?: boolean;
 }
 
-interface ListSceneTokensOptions extends SceneScopeOptions, NameFilterOptions, PaginationOptions {}
+interface ListSceneTokensOptions extends SceneScopeOptions, NameFilterOptions, PaginationOptions {
+  include?: string[];
+}
 
 interface GetSceneTokenOptions extends SceneTokenScopeOptions {
   include?: string[];
 }
 
-interface CreateSceneTokenOptions extends TokenFieldOptions, SceneScopeOptions {
+interface CreateSceneTokenOptions extends TokenFieldOptions, TokenPlacementOptions, SceneScopeOptions {
   dataJson?: string;
 }
+
+interface SetSceneTokenStatusOptions extends SceneTokenScopeOptions, StatusSetOptions {}
 
 interface UpdateSceneTokenOptions extends TokenFieldOptions, SceneTokenScopeOptions {
   patchJson?: string;
@@ -214,8 +245,13 @@ interface UpdateSceneTokenItemOptions extends SceneTokenItemScopeOptions, TokenI
   include?: string[];
 }
 
+interface GetSceneTokenItemOptions extends SceneTokenItemScopeOptions {
+  include?: string[];
+}
+
 interface CloneSceneTokenItemOptions extends SceneTokenItemScopeOptions, TokenItemFieldOptions {
   name?: string;
+  patchJson?: string;
 }
 
 interface ListSceneTokenItemEffectsOptions
@@ -402,8 +438,8 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     createSharedRegistrars(dependencies);
   const scene = program.command("scene").description("Foundry scene commands");
   scene.addHelpText(
-    "after",
-    "\nResult key (--json): .result.scene (single/write) / .result.scenes[] (list). Embedded placeables nest under .result.<type> (e.g. .result.token, .result.wall) plus .result.sceneId. Action verbs: .result.thumbnail (thumbnail generate — the persisted asset path is .result.thumbnail.storedPath, the file stat-able value; .thumbnail.thumb is the generated data URL and only with --include-thumb) and .result.clearedCount + .result.confirmation (fog reset — confirmation is observed / nothing-to-observe / not-dispatched; reset:true alone is not proof of an observed reset), both alongside .result.sceneId."
+    "afterAll",
+    "\nResult key (--json): .result.scene (single/write) / .result.scenes[] (list, get-many); get and get-many carry counts (placeables per type), and scene <type> list reads the placeables. Placeables nest under .result.<type> / .result.<type>s[] (e.g. .result.token, .result.walls[]) with .result.sceneId; a token's items and effects at .result.item / .result.items[] and .result.effect / .result.effects[]."
   );
   registerOwnershipSet(scene, {
     idFlag: "--scene-id <sceneId>",
@@ -411,11 +447,11 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     commandName: "scene.ownership.set",
     noun: "scene"
   });
-  addNameFilterOption(addPaginationOptions(bindProtocolCommand(scene.command("list"), "scene.list"))).action(
-    async function listScenes(options: ListScenesOptions) {
+  addWorldListOptions(bindProtocolCommand(scene.command("list"), "scene.list")).action(
+    async function listScenes(options: WorldListOptions) {
       await executeRemoteCommand({
         commandName: "scene.list",
-        params: { ...nameFilterParams(options), ...paginationParams(options) },
+        params: worldListParams(options),
         command: this,
         dependencies
       });
@@ -477,15 +513,18 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       .requiredOption("--scene-id <sceneId>", "Source scene id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
-  ).action(async function cloneScene(options: CloneSceneOptions) {
-    await executeRemoteCommand({
-      commandName: "scene.clone",
-      params: createSceneCloneParams(options),
-      command: this,
-      dependencies
+  )
+    .option("--patch-json <json>", "Override fields for the clone as a JSON object (merged last)")
+    .action(async function cloneScene(options: CloneSceneOptions) {
+      await executeRemoteCommand({
+        commandName: "scene.clone",
+        params: createSceneCloneParams(options),
+        command: this,
+        dependencies
+      });
     });
-  });
   bindProtocolCommand(scene.command("delete"), "scene.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .option("--force", "Allow deleting the active scene")
     .action(async function deleteScene(options: DeleteSceneOptions) {
@@ -498,6 +537,11 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     });
 
   bindProtocolCommand(scene.command("activate"), "scene.activate")
+    .addHelpText("after", "\nA scene that is already active reports changed:false.")
+    .addHelpText(
+      "after",
+      "\nResult key (--json): .result.sceneId, .result.active, .result.wasActive and .result.changed."
+    )
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .action(async function activateScene(options: SceneScopeOptions) {
       await executeRemoteCommand({
@@ -508,6 +552,14 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(scene.command("pull-users"), "scene.pull-users")
+    .addHelpText(
+      "after",
+      "\nA broadcast, not a mutation: only users online now are reached, and nothing can be confirmed afterwards."
+    )
+    .addHelpText(
+      "after",
+      "\nResult key (--json): .result.sceneId, .result.userIds, .result.skippedUserIds and .result.dispatched."
+    )
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .option(
       "--user-ids <list>",
@@ -539,6 +591,13 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       "--include-thumb",
       "Include the generated base64 data URL in the response (read it with --json; the SCENE stores the extracted asset path, reported as .thumbnail.storedPath)"
     )
+    .addHelpText(
+      "after",
+      "\nResult key (--json): .result.thumbnail; the stored asset path is .result.thumbnail.storedPath, and .thumbnail.thumb (the generated data URL) comes only with --include-thumb." +
+        "\n.thumbnail.outputWidth and .outputHeight are read from the rendered image itself. They can exceed" +
+        "\n--width and --height: Foundry renders at the GM client's pixel ratio when its core setting for" +
+        "\npixel-ratio resolution scaling is on. A dry run reports them as null."
+    )
     .action(async function generateSceneThumbnail(options: GenerateSceneThumbnailOptions) {
       await executeRemoteCommand({
         commandName: "scene.thumbnail.generate",
@@ -553,9 +612,80 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
 
+  addImageOutputOptions(
+    bindProtocolCommand(scene.command("snapshot"), "scene.snapshot")
+      .requiredOption("--scene-id <sceneId>", "Scene id")
+      .option("--level-id <levelId>", "Level to render (Foundry v14; default: the scene's initial level)"),
+    String(SCENE_SNAPSHOT_DEFAULT_SIZE)
+  )
+    .addOption(
+      new Option(
+        "--layers <list>",
+        `Comma-separated overlays to draw: ${SCENE_SNAPSHOT_LAYERS.map((layer) =>
+          layer === "templates" ? `${layer} (v13)` : layer
+        ).join(", ")} (default: all)`
+      ).argParser((value: string) => parseCsvList(value, "--layers"))
+    )
+    .option("--no-layers", "Draw no overlays: only the background and tiles Foundry renders")
+    .option("--token-images", "Draw each token's image inside its box")
+    .addHelpText(
+      "after",
+      [
+        "",
+        "The background and visible tiles are rendered by Foundry; the overlays are drawn from document",
+        "data, not from Foundry's lighting or vision (canvas capture shows those). Nothing is written to",
+        "the world or to Foundry's data. On v13, for a scene without a background image, Foundry fits its",
+        "render to the tiles it drew, so tiles can come out cropped or missing; the result then reports",
+        "partialRender: true, and the grid and overlays still cover the whole scene.",
+        "",
+        "Walls: white blocks movement and sight, grey dashed does not block movement, cyan blocks movement",
+        "but not sight, yellow-green limits sight, orange blocks sight by proximity or distance. A thin",
+        "yellow dotted center line marks a wall that blocks sight but lets light through, a pink one a wall",
+        "that lets sight through but restricts light. A teal dot a quarter of the way along a wall marks a",
+        "sound restriction that differs from its sight restriction: filled when the wall restricts sound,",
+        "hollow when sound passes. Doors and walls that do not block movement, whose color does not show",
+        "sight, always carry the dot. Doors carry a square: blue closed, purple secret, green dashed open,",
+        "red locked. A one-way wall carries a tick on the side its `dir` names.",
+        "",
+        "Lights: dashed ring at the dim radius, solid ring at the bright radius, drawn as cones for a",
+        "directional light, in the light's color (purple for darkness, grey with a cross when hidden).",
+        "Sounds: teal dotted ring at the radius.",
+        "Tokens: box sized as Foundry sizes the token and colored by disposition (green friendly, yellow",
+        "neutral, red hostile, purple secret), dashed and marked (hidden) when hidden. Token images that",
+        "do not load within a few seconds leave the plain box. Templates (v13): the shape in the template's",
+        "fill and border colors, with flat or round cones as the core cone template setting selects. With",
+        "the core grid-based templates setting on, Foundry fits templates to grid cells; the snapshot still",
+        "draws the plain shape.",
+        "",
+        "Result key (--json): .result.image {path, mimeType, width, height, sizeBytes},",
+        ".result.transform {scale, offsetX, offsetY} (image pixel = coordinate * scale + offset),",
+        ".result.view {x, y, width, height} (the canvas rectangle the image covers), .result.layers,",
+        ".result.levelId (v14), .result.partialRender (true when Foundry v13 drew only part of the tiles)."
+      ].join("\n")
+    )
+    .action(async function snapshotScene(options: SceneSnapshotOptions) {
+      await executeRemoteCommand({
+        commandName: "scene.snapshot",
+        params: {
+          sceneId: options.sceneId,
+          ...stringField("levelId", options.levelId),
+          ...imageRequestParams(options),
+          ...(options.layers === false ? { layers: [] } : options.layers ? { layers: options.layers } : {}),
+          ...booleanField("tokenImages", options.tokenImages)
+        },
+        command: this,
+        dependencies,
+        prepareResult: saveResultImage("snapshot", options.out)
+      });
+    });
+
   const sceneFog = scene.command("fog").description("Scene fog of war commands");
   bindProtocolCommand(sceneFog.command("reset"), "scene.fog.reset")
     .requiredOption("--scene-id <sceneId>", "Scene id (must be the scene the GM client is viewing)")
+    .addHelpText(
+      "after",
+      "\nResult key (--json): .result.clearedCount and .result.confirmation (observed, nothing-to-observe or not-dispatched); reset:true alone does not prove an observed reset."
+    )
     .action(async function resetSceneFog(options: SceneScopeOptions) {
       await executeRemoteCommand({
         commandName: "scene.fog.reset",
@@ -573,20 +703,35 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         "Scene id"
       )
     )
-  ).action(async function listSceneTokens(options: ListSceneTokensOptions) {
-    await executeRemoteCommand({
-      commandName: "scene.token.list",
-      params: { sceneId: options.sceneId, ...nameFilterParams(options), ...paginationParams(options) },
-      command: this,
-      dependencies
+  )
+    .option(
+      "--include <fields>",
+      "Comma-separated extra fields to include (allowed: delta — a derived per-token summary of the token-level overrides, null when there are none)",
+      parseIncludeFor("scene.token.list")
+    )
+    .addHelpText(
+      "after",
+      "\nThe tokens of one actor across all scenes: world references --uuid Actor.<actorId> --scope scene"
+    )
+    .action(async function listSceneTokens(options: ListSceneTokensOptions) {
+      await executeRemoteCommand({
+        commandName: "scene.token.list",
+        params: {
+          sceneId: options.sceneId,
+          ...nameFilterParams(options),
+          ...paginationParams(options),
+          ...(options.include ? { include: options.include } : {})
+        },
+        command: this,
+        dependencies
+      });
     });
-  });
   bindProtocolCommand(sceneToken.command("get"), "scene.token.get")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--token-id <tokenId>", "Token id")
     .option(
       "--include <fields>",
-      "Comma-separated extra fields to include (allowed: prepared)",
+      "Comma-separated extra fields to include (allowed: prepared — the token's vision, light and its actor's system data with the derived values the system computed; delta — the stored ActorDelta source, null for a linked token or when none is stored)",
       parseIncludeFor("scene.token.get")
     )
     .action(async function getSceneToken(options: GetSceneTokenOptions) {
@@ -601,11 +746,13 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addTokenFieldOptions(
-    addIdempotencyKeyOption(bindProtocolCommand(sceneToken.command("create"), "scene.token.create"))
-      .requiredOption("--scene-id <sceneId>", "Scene id")
-      .option("--actor-id <actorId>", "Create the token from this actor's prototype token"),
-    "create"
+  addTokenPlacementOptions(
+    addTokenFieldOptions(
+      addIdempotencyKeyOption(bindProtocolCommand(sceneToken.command("create"), "scene.token.create"))
+        .requiredOption("--scene-id <sceneId>", "Scene id")
+        .option("--actor-id <actorId>", "Create the token from this actor's prototype token"),
+      "create"
+    )
   )
     .option("--data-json <json>", "Full/extra token data as a JSON object (merged last)")
     .action(async function createSceneToken(options: CreateSceneTokenOptions) {
@@ -623,6 +770,10 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     "update"
   )
     .option("--patch-json <json>", "Full/extra token patch as a JSON object (merged last)")
+    .addHelpText(
+      "after",
+      '\nA patch with "delta": {"items": []} keeps the token\'s item overrides. scene token restore-delta drops every token override; scene token item update/delete changes single items.'
+    )
     .action(async function updateSceneToken(options: UpdateSceneTokenOptions) {
       await executeRemoteCommand({
         commandName: "scene.token.update",
@@ -647,6 +798,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(sceneToken.command("delete"), "scene.token.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--token-id <tokenId>", "Token id")
     .action(async function deleteSceneToken(options: SceneTokenScopeOptions) {
@@ -658,11 +810,34 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
 
+  bindProtocolCommand(sceneToken.command("restore-delta"), "scene.token.restore-delta")
+    .addHelpText(
+      "after",
+      "\nThe overrides it discards include items, effects, system data and name." +
+        "\nResult key (--json): .result.sceneId, .result.tokenId, .result.changed and .result.discarded."
+    )
+    .requiredOption("--scene-id <sceneId>", "Scene id")
+    .requiredOption("--token-id <tokenId>", "Unlinked token id")
+    .action(async function restoreSceneTokenDelta(options: SceneTokenScopeOptions) {
+      await executeRemoteCommand({
+        commandName: "scene.token.restore-delta",
+        params: { sceneId: options.sceneId, tokenId: options.tokenId },
+        command: this,
+        dependencies
+      });
+    });
+
   registerBatchWriteCommands(sceneToken, {
     prefix: "scene.token",
     noun: "token",
     dataHelp:
-      'Token data as a JSON ARRAY of objects (each may carry actorId, e.g. [{"actorId":"…","x":0,"y":0}])'
+      'Token data as a JSON ARRAY of objects (each may carry actorId, e.g. [{"actorId":"…","x":0,"y":0}])',
+    createExtras: {
+      helpText:
+        "\nTokens are created one Foundry create per token, in order; nothing is written if any element is invalid, and the batch stops after the first token that fails to prepare, whose create call throws, or that Foundry does not store.",
+      addOptions: addTokenPlacementOptions,
+      params: tokenPlacementParams
+    }
   });
 
   const sceneTokenItem = sceneToken
@@ -686,18 +861,24 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  bindProtocolCommand(sceneTokenItem.command("get"), "scene.token.item.get")
-    .requiredOption("--scene-id <sceneId>", "Scene id")
-    .requiredOption("--token-id <tokenId>", "Token id")
-    .requiredOption("--item-id <itemId>", "Item id")
-    .action(async function getSceneTokenItem(options: SceneTokenItemScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "scene.token.item.get",
-        params: { sceneId: options.sceneId, tokenId: options.tokenId, itemId: options.itemId },
-        command: this,
-        dependencies
-      });
+  addItemGetIncludeOption(
+    bindProtocolCommand(sceneTokenItem.command("get"), "scene.token.item.get")
+      .requiredOption("--scene-id <sceneId>", "Scene id")
+      .requiredOption("--token-id <tokenId>", "Token id")
+      .requiredOption("--item-id <itemId>", "Item id")
+  ).action(async function getSceneTokenItem(options: GetSceneTokenItemOptions) {
+    await executeRemoteCommand({
+      commandName: "scene.token.item.get",
+      params: {
+        sceneId: options.sceneId,
+        tokenId: options.tokenId,
+        itemId: options.itemId,
+        ...(options.include ? { include: options.include } : {})
+      },
+      command: this,
+      dependencies
     });
+  });
   addReservedIncludeOption(
     addEmbeddedItemFieldOptions(
       addIdempotencyKeyOption(
@@ -751,26 +932,30 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       .requiredOption("--item-id <itemId>", "Source item id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
-  ).action(async function cloneSceneTokenItem(options: CloneSceneTokenItemOptions) {
-    const patch = {
-      ...stringField("name", options.name),
-      ...stringField("img", options.img),
-      ...numberField("sort", options.sort),
-      ...jsonObjectField("system", options.systemJson, "--system-json")
-    };
-    await executeRemoteCommand({
-      commandName: "scene.token.item.clone",
-      params: {
-        sceneId: options.sceneId,
-        tokenId: options.tokenId,
-        itemId: options.itemId,
-        ...optionalPatch(patch)
-      },
-      command: this,
-      dependencies
+  )
+    .option("--patch-json <json>", "Override fields for the clone as a JSON object (merged last)")
+    .action(async function cloneSceneTokenItem(options: CloneSceneTokenItemOptions) {
+      const patch = {
+        ...stringField("name", options.name),
+        ...stringField("img", options.img),
+        ...numberField("sort", options.sort),
+        ...jsonObjectField("system", options.systemJson, "--system-json"),
+        ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
+      };
+      await executeRemoteCommand({
+        commandName: "scene.token.item.clone",
+        params: {
+          sceneId: options.sceneId,
+          tokenId: options.tokenId,
+          itemId: options.itemId,
+          ...optionalPatch(patch)
+        },
+        command: this,
+        dependencies
+      });
     });
-  });
   bindProtocolCommand(sceneTokenItem.command("delete"), "scene.token.item.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--token-id <tokenId>", "Token id")
     .requiredOption("--item-id <itemId>", "Item id")
@@ -905,6 +1090,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(sceneTokenItemEffect.command("delete"), "scene.token.item.effect.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--token-id <tokenId>", "Token id")
     .requiredOption("--item-id <itemId>", "Item id")
@@ -994,6 +1180,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(sceneTile.command("delete"), "scene.tile.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--tile-id <tileId>", "Tile id")
     .action(async function deleteSceneTile(options: SceneTileScopeOptions) {
@@ -1078,6 +1265,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(sceneSound.command("delete"), "scene.sound.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--sound-id <soundId>", "Sound id")
     .action(async function deleteSceneSound(options: SceneSoundScopeOptions) {
@@ -1158,6 +1346,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(sceneWall.command("delete"), "scene.wall.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--wall-id <wallId>", "Wall id")
     .action(async function deleteSceneWall(options: SceneWallScopeOptions) {
@@ -1232,6 +1421,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(sceneLevel.command("delete"), "scene.level.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--level-id <levelId>", "Level id")
     .action(async function deleteSceneLevel(options: SceneLevelScopeOptions) {
@@ -1306,6 +1496,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(sceneNote.command("delete"), "scene.note.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--note-id <noteId>", "Note id")
     .action(async function deleteSceneNote(options: SceneNoteScopeOptions) {
@@ -1380,6 +1571,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(sceneDrawing.command("delete"), "scene.drawing.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--drawing-id <drawingId>", "Drawing id")
     .action(async function deleteSceneDrawing(options: SceneDrawingScopeOptions) {
@@ -1459,6 +1651,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(sceneLight.command("delete"), "scene.light.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--light-id <lightId>", "Light id")
     .action(async function deleteSceneLight(options: SceneLightScopeOptions) {
@@ -1533,6 +1726,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(sceneTemplate.command("delete"), "scene.template.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--template-id <templateId>", "Template id")
     .action(async function deleteSceneTemplate(options: SceneTemplateScopeOptions) {
@@ -1614,6 +1808,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(sceneRegion.command("delete"), "scene.region.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--region-id <regionId>", "Region id")
     .action(async function deleteSceneRegion(options: SceneRegionScopeOptions) {
@@ -1635,9 +1830,12 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     .command("behavior")
     .description("Region-embedded behavior commands (what a region DOES when it fires)");
   sceneRegionBehavior.addHelpText(
+    "afterAll",
+    "\nResult key (--json): .result.behavior (single/write) / .result.behaviors[] (list), with .result.sceneId and .result.regionId alongside."
+  );
+  sceneRegionBehavior.addHelpText(
     "after",
-    "\nResult key (--json): .result.behavior (single/write) / .result.behaviors[] (list), with .result.sceneId and .result.regionId alongside." +
-      '\nA behavior name may legitimately be BLANK (Foundry then displays the localized type label): pass --name "" to author one; the CLI prints it as (blank).' +
+    '\nA behavior name may legitimately be BLANK (Foundry then displays the localized type label): pass --name "" to author one; the CLI prints it as (blank).' +
       "\n--type is CREATE-ONLY, so update/clone have no --type. If a --patch-json carries a `type` key it is refused even when it restates the current type: drop the key and resend (an unchanged type is a no-op for Foundry). On this family changing a behavior's type is impossible — for that, create the new behavior and delete the old one." +
       "\nThe code-executing types executeScript and executeMacro are REFUSED on THIS family whenever you supply them, and every patch on an existing one is refused too (even --disabled). executeScript is refused everywhere — it runs its source in every connected player's browser. For executeMacro use `scene region behavior executable`; delete removes either type." +
       "\nclone with NO patch flags IS allowed on any behavior — note that cloning a code-executing one mints a NEW self-arming auto-trigger, so audit the region afterwards."
@@ -1732,6 +1930,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(sceneRegionBehavior.command("delete"), "scene.region.behavior.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--region-id <regionId>", "Region id")
     .requiredOption("--behavior-id <behaviorId>", "Behavior id")
@@ -1774,6 +1973,10 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     });
   addExecutableBehaviorFieldOptions(
     bindProtocolCommand(executableBehavior.command("update"), "scene.region.behavior.executable.update")
+      .addHelpText(
+        "after",
+        "\nThis is the only route that edits an executeMacro behavior; the ordinary behavior update refuses it."
+      )
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--region-id <regionId>", "Region id")
       .requiredOption("--behavior-id <behaviorId>", "Behavior id"),
@@ -1790,7 +1993,10 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     });
   addExecutableBehaviorFieldOptions(
     addIdempotencyKeyOption(
-      bindProtocolCommand(executableBehavior.command("clone"), "scene.region.behavior.executable.clone")
+      bindProtocolCommand(
+        executableBehavior.command("clone"),
+        "scene.region.behavior.executable.clone"
+      ).addHelpText("after", "\nThe copy is a second armed trigger.")
     )
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--region-id <regionId>", "Region id")
@@ -1811,6 +2017,25 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     commandName: "scene.import-from-compendium",
     noun: "scene",
     packExample: "dnd5e.scenes"
+  });
+
+  addStatusSetOptions(
+    bindProtocolCommand(
+      sceneToken
+        .command("status")
+        .description("Placed-token status effects (conditions) on the token's actor")
+        .command("set"),
+      "scene.token.status.set"
+    )
+      .requiredOption("--scene-id <sceneId>", "Scene id")
+      .requiredOption("--token-id <tokenId>", "Token id")
+  ).action(async function setTokenStatus(options: SetSceneTokenStatusOptions) {
+    await executeRemoteCommand({
+      commandName: "scene.token.status.set",
+      params: { sceneId: options.sceneId, tokenId: options.tokenId, ...statusSetParams(options) },
+      command: this,
+      dependencies
+    });
   });
 
   const sceneTokenEffect = sceneToken
@@ -1843,6 +2068,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
   });
   addPaginationOptions(
     bindProtocolCommand(sceneTokenEffect.command("applied"), "scene.token.effect.applied")
+      .addHelpText("after", "\nResult key (--json): .result.effects[] (+ .result.actorLink, total/hasMore).")
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--token-id <tokenId>", "Token id")
   ).action(async function listAppliedSceneTokenEffects(options: ListAppliedSceneTokenEffectsOptions) {
@@ -1927,6 +2153,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(sceneTokenEffect.command("delete"), "scene.token.effect.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .requiredOption("--token-id <tokenId>", "Token id")
     .requiredOption("--effect-id <effectId>", "Effect id")

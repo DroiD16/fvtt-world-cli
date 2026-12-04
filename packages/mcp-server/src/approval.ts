@@ -221,6 +221,7 @@ export function createApprovalManager(
         tool?: string;
         identity?: Operation;
         finalize?: (response: CommandResponseEnvelope) => Promise<unknown>;
+        dispatchWaitMs?: number;
       } = {}
     ): Promise<OperationResult> {
       prune();
@@ -267,12 +268,22 @@ export function createApprovalManager(
           );
           if (context.adapterId) contexts.set(context.adapterId, context);
           dispatched = true;
-          const response = await client.send({
-            command,
-            params,
-            timeoutMs: Math.max(1, call.deadlineAt - Date.now()),
-            signal: call.signal
-          });
+          const dispatch = (sendCall: Call, warnTimeout?: false) =>
+            client.send({
+              command,
+              params,
+              timeoutMs: Math.max(1, sendCall.deadlineAt - Date.now()),
+              signal: sendCall.signal,
+              ...(warnTimeout === false ? { warnTimeout } : {})
+            });
+          const waitMs = options.dispatchWaitMs;
+          const response =
+            waitMs === undefined
+              ? await dispatch(call)
+              : await withCall(
+                  { deadlineAt: Math.max(call.deadlineAt, Date.now() + waitMs), signal: scope.signal },
+                  (sendCall) => dispatch(sendCall, false)
+                );
           context.identity.requestId = response.id;
           const pendingContext = attachPending(context, response);
           if (pendingContext) return await resume(pendingContext, call);

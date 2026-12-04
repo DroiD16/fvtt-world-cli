@@ -328,6 +328,26 @@ describe("fvtt-world-cli commands", () => {
         "scene.token.get",
         { sceneId: "scene-1", tokenId: "token-1", include: ["prepared"] }
       ],
+      [
+        [
+          "scene",
+          "token",
+          "get",
+          "--scene-id",
+          "scene-1",
+          "--token-id",
+          "token-1",
+          "--include",
+          "prepared,delta"
+        ],
+        "scene.token.get",
+        { sceneId: "scene-1", tokenId: "token-1", include: ["prepared", "delta"] }
+      ],
+      [
+        ["scene", "token", "list", "--scene-id", "scene-1", "--include", "delta"],
+        "scene.token.list",
+        { sceneId: "scene-1", include: ["delta"] }
+      ],
 
       [
         ["item", "create", "--name", "Torch", "--type", "loot", "--include", "flags"],
@@ -440,6 +460,11 @@ describe("fvtt-world-cli commands", () => {
         ["compendium", "get", "--pack", "world.x", "--entry-id", "e-1", "--include", "effects"],
         "compendium.get",
         { pack: "world.x", entryId: "e-1", include: ["effects"] }
+      ],
+      [
+        ["compendium", "get-many", "--pack", "world.x", "--ids", "e-1,e-2", "--include", "effects"],
+        "compendium.get-many",
+        { pack: "world.x", ids: ["e-1", "e-2"], include: ["effects"] }
       ]
     ])("threads --include flags from %j into %s params", async (argv, expectedCommand, expectedParams) => {
       const sendCommand = okEmpty();
@@ -646,7 +671,9 @@ describe("fvtt-world-cli commands", () => {
       [["scene", "token", "get", "--scene-id", "scene-1", "--token-id", "token-1", "--include", "bogus"]],
 
       [["compendium", "get", "--pack", "world.x", "--entry-id", "e-1", "--include", "flags"]],
-      [["compendium", "get", "--pack", "world.x", "--entry-id", "e-1", "--include", "bogus"]]
+      [["compendium", "get", "--pack", "world.x", "--entry-id", "e-1", "--include", "bogus"]],
+      [["scene", "token", "list", "--scene-id", "scene-1", "--include", "prepared"]],
+      [["compendium", "get-many", "--pack", "world.x", "--ids", "e-1", "--include", "flags"]]
     ])("rejects %j with a local INVALID_ARGUMENT before any daemon call", async (argv) => {
       const sendCommand = failIfCalledSendCommand();
 
@@ -1302,6 +1329,37 @@ describe("fvtt-world-cli commands", () => {
       >;
       expect(call).not.toHaveProperty("timeoutMs");
     });
+
+    it.each([
+      [["macro", "execute", "--macro-id", "m1", "--macro-timeout-ms", "100000"], 105000, false],
+      [
+        ["--timeout-ms", "200000", "macro", "execute", "--macro-id", "m1", "--macro-timeout-ms", "100000"],
+        200000,
+        undefined
+      ],
+      [["macro", "execute", "--macro-id", "m1", "--macro-timeout-ms", "50000"], undefined, undefined]
+    ])(
+      "waits for %j at least as long as the macro timeout plus a margin",
+      async (argv, expectedTimeoutMs, warnTimeout) => {
+        const sendCommand = vi.fn(async () => ({
+          protocolVersion: "1.0",
+          type: "command.response",
+          id: "req-1",
+          ok: true,
+          result: {}
+        }));
+
+        const result = await runCommand(argv, sendCommand as unknown as SendCommandMock);
+
+        expect(result.error).toBeNull();
+        const call = (sendCommand as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0] as Record<
+          string,
+          unknown
+        >;
+        expect(call.timeoutMs).toBe(expectedTimeoutMs);
+        expect(call.warnTimeout).toBe(warnTimeout);
+      }
+    );
 
     it.each(["0", "-1", "1.5", "abc"])("rejects --timeout-ms %p as INVALID_ARGUMENT", async (badValue) => {
       const result = await runCommandWithBaseArgs(

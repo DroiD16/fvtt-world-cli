@@ -1,4 +1,11 @@
-import { SCENE_THUMBNAIL_MAX_DIMENSION, SCENE_THUMBNAIL_MIN_DIMENSION } from "../constants.js";
+import {
+  RENDERED_IMAGE_FORMATS,
+  RENDERED_IMAGE_MAX_DIMENSION,
+  RENDERED_IMAGE_MIN_DIMENSION,
+  SCENE_SNAPSHOT_LAYERS,
+  SCENE_THUMBNAIL_MAX_DIMENSION,
+  SCENE_THUMBNAIL_MIN_DIMENSION
+} from "../constants.js";
 import { ownershipLevelSchema, ownershipSetSchema } from "./ownership-users.js";
 import { levelCreateSchema } from "./scene-embedded.js";
 import {
@@ -6,9 +13,9 @@ import {
   cmd,
   compendiumImportSchema,
   dryRunProperty,
+  folderFilteredListSchema,
   freeformObjectSchema,
   idempotencyKeyProperty,
-  nameFilteredListSchema,
   nullableStringSchema,
   patchFrom,
   userIdsProperty
@@ -27,7 +34,7 @@ const sceneBackgroundSchema = {
   type: "object",
   required: [],
   properties: {
-    src: { type: "string", minLength: 1 },
+    src: { type: ["string", "null"], minLength: 1 },
     offsetX: { type: "number" },
     offsetY: { type: "number" },
     scaleX: { type: "number" },
@@ -70,16 +77,16 @@ const sceneCreateSchema = {
     active: { type: "boolean" },
     navigation: { type: "boolean" },
     navOrder: { type: "number" },
-    width: { type: "number" },
-    height: { type: "number" },
+    width: { type: ["number", "null"] },
+    height: { type: ["number", "null"] },
     grid: sceneGridSchema,
     background: sceneBackgroundSchema,
     backgroundColor: { type: "string", minLength: 1 },
     tokenVision: { type: "boolean" },
     weather: nullableStringSchema,
     padding: { type: "number" },
-    shiftX: { type: "number" },
-    shiftY: { type: "number" },
+    shiftX: { type: ["number", "null"] },
+    shiftY: { type: ["number", "null"] },
     navName: nullableStringSchema,
     thumb: nullableStringSchema,
     sort: { type: "number" },
@@ -108,8 +115,8 @@ const scenePatchSchema = patchFrom(sceneCreateSchema, {
 });
 
 export const sceneCommands = {
-  "scene.list": cmd(nameFilteredListSchema, {
-    description: "List the scenes of the world with optional name filter and pagination."
+  "scene.list": cmd(folderFilteredListSchema, {
+    description: "List the scenes of the world with optional name and folder filters and pagination."
   }),
   "scene.get": cmd(sceneIdSchema, { description: "Read one scene by id." }),
   "scene.get-many": cmd(
@@ -202,6 +209,29 @@ export const sceneCommands = {
       additionalProperties: false
     },
     { description: "Render and store a thumbnail image for a scene.", mutation: true }
+  ),
+  "scene.snapshot": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        levelId: { type: "string", minLength: 1 },
+        size: {
+          type: "integer",
+          minimum: RENDERED_IMAGE_MIN_DIMENSION,
+          maximum: RENDERED_IMAGE_MAX_DIMENSION
+        },
+        format: { type: "string", enum: RENDERED_IMAGE_FORMATS },
+        layers: { type: "array", items: { type: "string", enum: SCENE_SNAPSHOT_LAYERS } },
+        tokenImages: { type: "boolean" }
+      },
+      additionalProperties: false
+    },
+    {
+      description:
+        "Render a scene to an image with its walls, lights, sounds, tokens, regions, drawings, notes and grid drawn over it."
+    }
   ),
   "scene.fog.reset": cmd(
     {

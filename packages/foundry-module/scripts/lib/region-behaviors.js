@@ -13,7 +13,7 @@ import {
 import { getSceneEmbeddedById } from "./scene-embedded.js";
 
 export const REGION_BEHAVIOR_VETO_REMEDY =
-  "There is no force flag for a world-side veto — disable the module that locks this region (or make the change from the Foundry UI) and retry.";
+  "One possible cause is a module that locks this region; there is no force flag to override that, and the change can also be made from the Foundry UI.";
 
 /** @param {Record<string, any>} data */
 export function sanitizeRegionBehaviorData(data) {
@@ -60,7 +60,7 @@ export async function createRegionBehavior(region, data) {
     throw createBridgeError(
       ERROR_CODES.INTERNAL_ERROR,
       `Region behavior was NOT created on region ${region?.id ?? "(unknown)"}: RegionBehavior creation returned no document, which means a module's preCreateRegionBehavior hook or a core _preCreate refused the write, or the payload failed Foundry's own client-side validation (which Foundry reports only as a UI notification). Nothing was created. ${REGION_BEHAVIOR_VETO_REMEDY}`,
-      { regionId: region?.id ?? null }
+      { regionId: region?.id ?? null, reason: "create_returned_nothing" }
     );
   }
   return behavior;

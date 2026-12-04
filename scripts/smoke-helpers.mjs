@@ -28,6 +28,22 @@ return {
 };
 `;
 
+export const APPROVAL_WINDOW_DETAILS_SCRIPT = `
+const app = foundry.applications.instances.get("fvtt-world-cli-command-approval");
+if (app) await app.render({ force: true });
+const summary = document.querySelector(".fvtt-world-cli-approval-window .fvtt-world-cli-approval-summary");
+if (!summary) return null;
+const body = summary.querySelector("pre.fvtt-world-cli-approval-json code");
+const bodyBox = body ? body.parentElement : null;
+return {
+  rows: Array.from(summary.querySelectorAll("li.fvtt-world-cli-approval-target")).map((row) =>
+    Array.from(row.querySelectorAll("span"), (cell) => cell.textContent.trim())
+  ),
+  body: body ? body.textContent : null,
+  bodyBox: bodyBox ? { clientHeight: bodyBox.clientHeight, scrollHeight: bodyBox.scrollHeight } : null
+};
+`;
+
 export function approvalRequestMatches(view, expected) {
   if (!view?.approvalId || view.executing || view.command !== expected.command) return false;
   if (expected.approvalId !== undefined && view.approvalId !== expected.approvalId) return false;

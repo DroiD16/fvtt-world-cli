@@ -8,17 +8,18 @@ import {
   compendiumImportSchema,
   dryRunProperty,
   emptyScopeProperties,
+  folderFilteredListSchema,
   idempotencyKeyProperty,
   includeProperty,
+  itemGetIncludeProperty,
   itemScopeProperties,
   nameFilterProperty,
-  nameFilteredListSchema,
   paginationProperties
 } from "./shared.js";
 
 export const itemCommands = {
-  "item.list": cmd(nameFilteredListSchema, {
-    description: "List the world items with optional name filter and pagination."
+  "item.list": cmd(folderFilteredListSchema, {
+    description: "List the world items with optional name and folder filters and pagination."
   }),
   "item.get": cmd(
     {
@@ -26,7 +27,7 @@ export const itemCommands = {
       required: ["itemId"],
       properties: {
         itemId: { type: "string", minLength: 1 },
-        ...includeProperty
+        ...itemGetIncludeProperty
       },
       additionalProperties: false
     },
@@ -36,7 +37,7 @@ export const itemCommands = {
     {
       type: "object",
       required: ["ids"],
-      properties: { ...batchIdsProperty, ...includeProperty },
+      properties: { ...batchIdsProperty, ...itemGetIncludeProperty },
       additionalProperties: false
     },
     { description: "Read several world items by id in one request." }

@@ -18,13 +18,17 @@ import {
   type NameFilterOptions,
   type PaginationOptions,
   type RegistrationContext,
+  type WorldListOptions,
+  addWorldListOptions,
   createSharedRegistrars,
   addIdempotencyKeyOption,
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
   paginationParams,
-  bindProtocolCommand
+  bindProtocolCommand,
+  worldListParams,
+  DELETE_RESULT_KEY_HELP
 } from "./shared.js";
 
 interface TableScopeOptions {
@@ -34,8 +38,6 @@ interface TableScopeOptions {
 interface TableResultScopeOptions extends TableScopeOptions {
   resultId: string;
 }
-
-interface ListTablesOptions extends NameFilterOptions, PaginationOptions {}
 
 interface GetManyTablesOptions {
   ids: string[];
@@ -87,12 +89,8 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
     "rows at .result.result / .result.results[] (+ .result.tableId; rows also ride inside .result.table.results[] on a table read)";
 
   table.addHelpText(
-    "after",
-    `\nResult key (--json): .result.table / .result.tables[] (list, get-many); ${TABLE_RESULT_KEY_HELP}.` +
-      "\nAction verbs differ: `table draw` has NO .result.table — read .result.results[] (the drawn rows," +
-      " each carrying its own owning tableId) plus .result.complete/.mutation/.roll/.availableBefore/" +
-      ".availableAfter/.chatMessages (and .failure on a partial commit); `table reset` returns" +
-      " .result.table plus .result.tableId/.reset/.changedCount."
+    "afterAll",
+    `\nResult key (--json): .result.table / .result.tables[] (list, get-many); ${TABLE_RESULT_KEY_HELP}.`
   );
   registerOwnershipSet(table, {
     idFlag: "--table-id <tableId>",
@@ -100,11 +98,11 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
     commandName: "table.ownership.set",
     noun: "table"
   });
-  addNameFilterOption(addPaginationOptions(bindProtocolCommand(table.command("list"), "table.list"))).action(
-    async function listTables(options: ListTablesOptions) {
+  addWorldListOptions(bindProtocolCommand(table.command("list"), "table.list")).action(
+    async function listTables(options: WorldListOptions) {
       await executeRemoteCommand({
         commandName: "table.list",
-        params: { ...nameFilterParams(options), ...paginationParams(options) },
+        params: worldListParams(options),
         command: this,
         dependencies
       });
@@ -181,6 +179,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(table.command("delete"), "table.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--table-id <tableId>", "Roll table id")
     .action(async function deleteTable(options: TableScopeOptions) {
       await executeRemoteCommand({
@@ -193,6 +192,10 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
 
   bindProtocolCommand(table.command("draw"), "table.draw")
     .requiredOption("--table-id <tableId>", "Roll table id")
+    .addHelpText(
+      "after",
+      "\nResult key (--json): .result.results[] (the drawn rows, each carrying its own owning tableId; there is NO .result.table) plus .result.complete/.mutation/.roll/.availableBefore/.availableAfter/.chatMessages (and .failure on a partial commit)."
+    )
     .requiredOption(
       "--idempotency-key <key>",
       "REQUIRED: client-supplied key so a retried draw returns the original result instead of drawing again. Reuse the SAME key across retries of one draw."
@@ -229,6 +232,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
 
   addIdempotencyKeyOption(bindProtocolCommand(table.command("reset"), "table.reset"))
     .requiredOption("--table-id <tableId>", "Roll table id")
+    .addHelpText("after", "\nResult key (--json): .result.table plus .result.tableId/.reset/.changedCount.")
     .action(async function resetTableCommand(options: TableScopeOptions) {
       await executeRemoteCommand({
         commandName: "table.reset",
@@ -239,7 +243,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
     });
 
   const tableResult = table.command("result").description("Roll-table row (result) commands");
-  tableResult.addHelpText("after", `\nResult key (--json): ${TABLE_RESULT_KEY_HELP}.`);
+  tableResult.addHelpText("afterAll", `\nResult key (--json): ${TABLE_RESULT_KEY_HELP}.`);
   addNameFilterOption(
     addPaginationOptions(
       bindProtocolCommand(tableResult.command("list"), "table.result.list")
@@ -329,6 +333,7 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(tableResult.command("delete"), "table.result.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--table-id <tableId>", "Roll table id")
     .requiredOption("--result-id <resultId>", "Result (row) id")
     .action(async function deleteTableResult(options: TableResultScopeOptions) {

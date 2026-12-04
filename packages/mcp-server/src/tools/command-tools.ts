@@ -4,6 +4,7 @@ import {
   getCommandMetadata,
   isReadOnlyCommand
 } from "@fvtt-world-cli/protocol";
+import { commandRunWaitMs } from "fvtt-world-cli/lib";
 import { z } from "zod";
 import type { CallScope } from "../approval.js";
 import type { McpConnection } from "../connection.js";
@@ -127,7 +128,11 @@ export function registerCommandTools(registry: ToolRegistry) {
             `Use ${readOnly ? "command_write" : "command_read"} for this command.`,
             { command: args.name }
           );
-        return registry.approvals.execute(args.name, args.params, scope, { tool });
+        const dispatchWaitMs = commandRunWaitMs(args.name, args.params);
+        return registry.approvals.execute(args.name, args.params, scope, {
+          tool,
+          ...(dispatchWaitMs === undefined ? {} : { dispatchWaitMs })
+        });
       }
     );
   }

@@ -33,7 +33,8 @@ import {
   effectListPrefix,
   renderAppliedEffectLine,
   renderEffectDetails,
-  renderEffectSummaryLine
+  renderEffectSummaryLine,
+  renderStatusSetResult
 } from "./effects.js";
 import {
   renderDataPath,
@@ -44,8 +45,18 @@ import {
 } from "./files.js";
 import { renderFolderDetails } from "./folders.js";
 import { renderItemDetails, renderItemSummaryLine } from "./items.js";
-import { renderJournalCategoryDetails, renderJournalDetails, renderJournalShowResult } from "./journals.js";
-import { renderMacroDetails, renderMacroExecuteResult } from "./macros.js";
+import {
+  renderJournalCategoryDetails,
+  renderJournalDetails,
+  renderJournalPageDetails,
+  renderJournalShowResult
+} from "./journals.js";
+import {
+  renderMacroApproveResult,
+  renderMacroDetails,
+  renderMacroExecuteResult,
+  renderMacroSummaryLine
+} from "./macros.js";
 import { renderPlaylistDetails, renderPlaylistSoundDetails } from "./playlists.js";
 import {
   renderDrawingDetails,
@@ -59,7 +70,9 @@ import {
   renderSoundDetails,
   renderTemplateDetails,
   renderTileDetails,
+  renderTokenDeltaRestore,
   renderTokenDetails,
+  tokenDeltaSummaryCell,
   renderWallDetails,
   renderLevelDetails,
   renderLevelRow,
@@ -191,6 +204,29 @@ export const BATCH_WRITE_COMMANDS = COMMAND_NAMES.filter((name) =>
   /\.(create|update|delete)-many$/.test(name)
 );
 
+function renderPoint(point: any) {
+  return `(${Math.round(point?.x ?? NaN)}, ${Math.round(point?.y ?? NaN)})`;
+}
+
+function renderRect(rect: any) {
+  return `x ${Math.round(rect?.x ?? NaN)}, y ${Math.round(rect?.y ?? NaN)}, ${Math.round(rect?.width ?? NaN)}x${Math.round(rect?.height ?? NaN)}`;
+}
+
+function sceneLabel(result: any) {
+  return `scene ${result.sceneId}${result.levelId ? ` level ${result.levelId}` : ""}`;
+}
+
+function renderImageLines(result: any) {
+  const image = result.image ?? {};
+  const transform = result.transform ?? {};
+  return [
+    `image: ${image.path ?? "(not saved)"}`,
+    `size: ${image.width}x${image.height} px, ${image.mimeType}, ${image.sizeBytes} bytes`,
+    `covers: ${renderRect(result.view)}`,
+    `pixel = coordinate * ${transform.scale} + (${transform.offsetX}, ${transform.offsetY})`
+  ];
+}
+
 export const RENDERERS = registerRenderers([
   detailRenderer("system.ping", (result) =>
     [
@@ -225,6 +261,28 @@ export const RENDERERS = registerRenderers([
     [
       `Showed image ${result.src}${result.title ? ` as "${result.title}"` : ""} to other users`,
       ...renderBroadcastLines(result)
+    ].join("\n")
+  ),
+  detailRenderer("canvas.capture", (result) =>
+    [
+      `Captured the GM view of ${sceneLabel(result)}`,
+      ...renderImageLines(result),
+      `zoom: ${result.position?.scale}`
+    ].join("\n")
+  ),
+  detailRenderer("canvas.pan", (result) =>
+    [
+      `GM view of scene ${result.sceneId}: center ${renderPoint(result.position)} at zoom ${result.position?.scale}`,
+      `previous: center ${renderPoint(result.previous)} at zoom ${result.previous?.scale}`,
+      `visible: ${renderRect(result.view)}`
+    ].join("\n")
+  ),
+  detailRenderer("canvas.view-scene", (result) =>
+    [
+      result.changed
+        ? `The GM client now views ${sceneLabel(result)}`
+        : `The GM client already viewed ${sceneLabel(result)}`,
+      `previous: ${result.previousSceneId ?? "no scene"}${result.previousLevelId ? ` level ${result.previousLevelId}` : ""}`
     ].join("\n")
   ),
   detailRenderer("system.reload", () =>
@@ -308,6 +366,29 @@ export const RENDERERS = registerRenderers([
     return lines.join("\n");
   }),
 
+  customRenderer("world.references", (result, offset) => {
+    const references = result.references ?? [];
+    const target = result.target ?? {};
+    const lines = [
+      `target: ${target.uuid ?? ""}\t${humanCell(target.name)}\texists=${target.exists === null ? "unknown" : String(target.exists)}`
+    ];
+    if (references.length) {
+      lines.push(
+        `References (${references.length})`,
+        ...references.map(
+          (ref: any) =>
+            `${ref.uuid}\t${humanCell(ref.name)}\t${ref.field}\t${ref.match}${ref.matchedUuid ? `\t${ref.matchedUuid}` : ""}`
+        )
+      );
+    } else {
+      lines.push("No stored references found.");
+    }
+    lines.push(...listFooterLines(result, references.length, offset));
+    lines.push(
+      `summary: references=${result.total ?? references.length} scannedDocuments=${result.scannedDocuments ?? 0} selfReferences=${result.selfReferences ?? 0} scopes=${(result.scopes ?? []).join(",")}`
+    );
+    return lines.join("\n");
+  }),
   listRenderer("scene.list", {
     key: "scenes",
     empty: "No scenes found.",
@@ -334,7 +415,11 @@ export const RENDERERS = registerRenderers([
       `${
         result.dryRun ? "[dry-run] would generate a thumbnail for scene" : "Generated thumbnail for scene"
       } ${result.sceneId}`,
-      `output: ${thumbnail.outputWidth ?? "?"}x${thumbnail.outputHeight ?? "?"}`,
+      `output: ${
+        thumbnail.outputWidth == null || thumbnail.outputHeight == null
+          ? "n/a (dry run)"
+          : `${thumbnail.outputWidth}x${thumbnail.outputHeight} px (decoded from the rendered image)`
+      }`,
       `source: ${
         thumbnail.sourceWidth == null || thumbnail.sourceHeight == null
           ? "not reported by this Foundry version"
@@ -355,6 +440,16 @@ export const RENDERERS = registerRenderers([
     }
     return lines.join("\n");
   }),
+  detailRenderer("scene.snapshot", (result) =>
+    [
+      `Rendered ${sceneLabel(result)}`,
+      ...renderImageLines(result),
+      `layers: ${(result.layers ?? []).join(", ") || "none"}`,
+      ...(result.partialRender
+        ? ["partial render: Foundry drew only part of the scene's tiles (v13, no background image)"]
+        : [])
+    ].join("\n")
+  ),
   detailRenderer("scene.fog.reset", (result) =>
     [
       `${
@@ -769,6 +864,24 @@ export const RENDERERS = registerRenderers([
   }),
   deleteRenderer("journal.delete", "journal"),
   detailRenderer("journal.show", (result) => renderJournalShowResult(result)),
+  listRenderer("journal.page.list", {
+    key: "pages",
+    empty: "No pages found.",
+    heading: "Pages",
+    prefix: (result) => [`journal: ${result.journalId}`],
+    row: (page) =>
+      `${page.id}\t${page.name ?? ""}\t${page.type ?? ""}\tsort=${page.sort ?? 0}${
+        page.textFormat === 2 ? "\tformat=markdown" : page.textFormat === 1 ? "\tformat=html" : ""
+      }`
+  }),
+  detailRenderer(["journal.page.get", "journal.page.create", "journal.page.update"], (result) =>
+    renderJournalPageDetails(result.journalId, result.page)
+  ),
+  detailRenderer("journal.page.delete", (result) =>
+    result.deleted
+      ? `Deleted journal page ${result.id} from journal ${result.journalId}`
+      : `Would delete journal page ${result.id} from journal ${result.journalId}`
+  ),
   listRenderer("journal.category.list", {
     key: "categories",
     empty: "No categories found.",
@@ -805,7 +918,7 @@ export const RENDERERS = registerRenderers([
     key: "macros",
     empty: "No macros found.",
     heading: "Macros",
-    row: (m) => `${m.id}\t${m.name}\t${m.type ?? ""}\t${m.scope ?? ""}`
+    row: (m) => renderMacroSummaryLine(m)
   }),
   detailRenderer(
     ["macro.get", "macro.create", "macro.update", "macro.clone", "macro.import-from-compendium"],
@@ -814,10 +927,12 @@ export const RENDERERS = registerRenderers([
   getManyRenderer("macro.get-many", {
     key: "macros",
     heading: "Macros",
-    rows: (m) => [`${m.id}\t${m.name}\t${m.type ?? ""}\t${m.scope ?? ""}`, ...batchOwnershipLines(m)]
+    rows: (m) => [renderMacroSummaryLine(m), ...batchOwnershipLines(m)]
   }),
   deleteRenderer("macro.delete", "macro"),
   detailRenderer("macro.execute", (result) => renderMacroExecuteResult(result)),
+  detailRenderer("macro.approve", (result) => renderMacroApproveResult(result)),
+  detailRenderer("macro.approve-many", (result, command) => renderBatchWriteResult(command, result)),
 
   listRenderer("playlist.list", {
     key: "playlists",
@@ -929,6 +1044,18 @@ export const RENDERERS = registerRenderers([
       `document: ${JSON.stringify(result.document ?? null, null, 2)}`
     ].join("\n")
   ),
+  customRenderer("compendium.get-many", (result) => {
+    const entries = result.entries ?? [];
+    return [
+      `pack: ${result.pack}`,
+      `Entries (${entries.length})`,
+      ...entries.map(
+        (entry: any) =>
+          `${entry.entryId}\t${entry.documentName ?? ""}\t${entry.document?.name ?? ""}${Array.isArray(entry.effects) ? `\teffects=${entry.effects.length}` : ""}`
+      ),
+      "(use --json for the documents)"
+    ].join("\n");
+  }),
 
   listRenderer("folder.list", {
     key: "folders",
@@ -1077,13 +1204,15 @@ export const RENDERERS = registerRenderers([
     heading: "Tokens",
     prefix: scenePrefix,
     row: (token) =>
-      `${token.id}\t${token.name}\tactor=${token.actorId ?? "-"}\tlinked=${String(Boolean(token.actorLink))}\t(${token.x},${token.y})${levelMembershipCell(token)}`
+      `${token.id}\t${token.name}\tactor=${token.actorId ?? "-"}\tlinked=${String(Boolean(token.actorLink))}\t(${token.x},${token.y})${levelMembershipCell(token)}${tokenDeltaSummaryCell(token)}`
   }),
   detailRenderer(
     ["scene.token.get", "scene.token.create", "scene.token.update", "scene.token.clone"],
     (result) => renderTokenDetails(result.sceneId, result.token)
   ),
   deleteRenderer("scene.token.delete", "token", { suffix: sceneSuffix }),
+  detailRenderer("scene.token.restore-delta", (result) => renderTokenDeltaRestore(result)),
+  detailRenderer(["actor.status.set", "scene.token.status.set"], (result) => renderStatusSetResult(result)),
   listRenderer("scene.token.item.list", {
     key: "items",
     empty: "No items found.",
@@ -1299,7 +1428,18 @@ export const RENDERERS = registerRenderers([
       ...listFooterLines(result, result.entries.length, offset)
     ].join("\n");
   }),
+  detailRenderer("document.resolve", (result) =>
+    [
+      `uuid: ${result.uuid}`,
+      `document: ${result.documentName}`,
+      `command: ${result.command}`,
+      `params: ${JSON.stringify(result.params ?? {})}`
+    ].join("\n")
+  ),
   detailRenderer("file.stat", (result) => renderFileEntryDetails(result.entry ?? {})),
+  detailRenderer("file.size", (result) =>
+    [`path: ${renderDataPath(result.path)}`, `size: ${renderFileSize(result.size)} bytes`].join("\n")
+  ),
   detailRenderer("file.read", (result) =>
     [
       `path: ${renderDataPath(result.file?.path)}`,
@@ -1330,11 +1470,10 @@ export const RENDERERS = registerRenderers([
 
     return `deleted: ${renderDataPath(result.file?.path)}`;
   }),
-  detailRenderer("file.move", (result) =>
-    [
-      `${result.dryRun ? "would move" : "moved"}: ${renderDataPath(result.from)} -> ${renderDataPath(result.file?.path)}`,
-      `size: ${renderFileSize(result.file?.size)}`
-    ].join("\n")
+  detailRenderer(
+    "file.move",
+    (result) =>
+      `${result.dryRun ? "would move" : "moved"}: ${renderDataPath(result.from)} -> ${renderDataPath(result.file?.path)}`
   )
 ]);
 

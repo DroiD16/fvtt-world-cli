@@ -6,10 +6,10 @@ import {
   compendiumImportSchema,
   deepFreeze,
   dryRunProperty,
+  folderFilteredListSchema,
   freeformObjectSchema,
   idempotencyKeyProperty,
   nameFilterProperty,
-  nameFilteredListSchema,
   nullableStringSchema,
   paginationProperties,
   patchFrom
@@ -99,8 +99,8 @@ const tableDrawSchema = {
 export const TABLE_MUTATION_OUTCOMES = deepFreeze(["committed", "unknown", "not-executed"]);
 
 export const tableCommands = {
-  "table.list": cmd(nameFilteredListSchema, {
-    description: "List the roll tables with optional name filter and pagination."
+  "table.list": cmd(folderFilteredListSchema, {
+    description: "List the roll tables with optional name and folder filters and pagination."
   }),
   "table.get": cmd(tableIdSchema, { description: "Read one roll table with its results." }),
   "table.get-many": cmd(

@@ -14,10 +14,22 @@ import {
   getTablesCollection
 } from "./game-collections.js";
 
-export function getCreateResult(results, errorMessage) {
+export function createReturnedNothingError(subject) {
+  return createBridgeError(
+    ERROR_CODES.INTERNAL_ERROR,
+    `${subject} returned no document: Foundry created nothing and gave no reason. One possible cause is a ` +
+      "preCreate hook of Foundry core, the game system or a module that refused the document; another is a " +
+      "payload that failed a client-side check Foundry reports only as a notification in the GM browser. " +
+      "The GM browser's notifications and console show the cause; re-read the parent before deciding whether " +
+      "to resend, change the payload, or make the change from the Foundry UI",
+    { reason: "create_returned_nothing" }
+  );
+}
+
+export function getCreateResult(results, subject) {
   const document = Array.isArray(results) ? (results[0] ?? null) : results;
   if (!document) {
-    throw createBridgeError(ERROR_CODES.INTERNAL_ERROR, errorMessage);
+    throw createReturnedNothingError(subject);
   }
 
   return document;
@@ -42,21 +54,21 @@ export function resolveWorldDocumentClass(type) {
   return WORLD_DOCUMENT_COLLECTIONS[type]().documentClass ?? globalThis[type];
 }
 
-export async function createWorldDocument(type, data) {
+export async function createWorldDocument(type, data, { keepId = false } = {}) {
   const DocumentClass = resolveWorldDocumentClass(type);
   if (!DocumentClass?.create) {
     throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, `Foundry ${type} document class is not available`);
   }
 
-  const document = await DocumentClass.create(data, { render: true });
+  const document = await DocumentClass.create(data, { render: true, ...(keepId ? { keepId } : {}) });
   if (!document) {
-    throw createBridgeError(ERROR_CODES.INTERNAL_ERROR, `${type}.create returned no document`);
+    throw createReturnedNothingError(`${type}.create`);
   }
 
   return document;
 }
 
-export async function updateWorldDocumentMany(type, entries) {
+export async function updateWorldDocumentMany(type, entries, { diff = true } = {}) {
   const DocumentClass = resolveWorldDocumentClass(type);
   if (typeof DocumentClass?.updateDocuments !== "function") {
     throw createBridgeError(
@@ -64,7 +76,7 @@ export async function updateWorldDocumentMany(type, entries) {
       `Foundry ${type} batch update API is not available`
     );
   }
-  return DocumentClass.updateDocuments(entries, { diff: true, render: true });
+  return DocumentClass.updateDocuments(entries, { diff, render: true });
 }
 
 export async function deleteWorldDocumentMany(type, ids) {
@@ -83,7 +95,7 @@ export function getWorldDocumentCollection(type) {
   return WORLD_DOCUMENT_COLLECTIONS[type]?.() ?? null;
 }
 
-/** @param {"Item"|"Actor"|"JournalEntry"} type */
+/** @param {"Item"|"Actor"|"JournalEntry"|"Macro"} type */
 export function getWorldDocumentClass(type) {
   return (WORLD_DOCUMENT_COLLECTIONS[type] ? resolveWorldDocumentClass(type) : null) ?? null;
 }
@@ -121,18 +133,20 @@ export async function cloneDocument(document, patch = {}, { dryRun = false } = {
     throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Foundry document clone API is not available");
   }
 
+  const addSource = document.schema?.has?.("_stats") === true;
+
   if (dryRun) {
-    const preview = await document.clone(patch ?? {}, { save: false });
+    const preview = await document.clone(patch ?? {}, { save: false, addSource });
     if (!preview) {
       throw createBridgeError(ERROR_CODES.INTERNAL_ERROR, "Document clone returned no preview");
     }
     return preview;
   }
 
-  const result = await document.clone(patch, { save: true, render: true });
+  const result = await document.clone(patch, { save: true, render: true, addSource });
   const clone = Array.isArray(result) ? (result[0] ?? null) : result;
   if (!clone) {
-    throw createBridgeError(ERROR_CODES.INTERNAL_ERROR, "Document clone returned no document");
+    throw createReturnedNothingError("Document clone");
   }
 
   return clone;
@@ -145,6 +159,14 @@ export async function cloneDocument(document, patch = {}, { dryRun = false } = {
  */
 export async function assertClonePatchValid(document, patch = {}) {
   await computeDocumentUpdateDiff(document, patch ?? {});
+}
+
+/**
+ * @param {Record<string, any> | null | undefined} patch
+ * @returns {Record<string, any>}
+ */
+function expandLikeClient(patch) {
+  return /** @type {any} */ (globalThis).foundry.utils.expandObject(patch ?? {});
 }
 
 export async function previewDocumentUpdate(document, patch = {}) {
@@ -160,7 +182,7 @@ export async function previewDocumentUpdate(document, patch = {}) {
     throw createBridgeError(ERROR_CODES.INTERNAL_ERROR, "Document clone returned no update preview");
   }
 
-  preview.updateSource(patch ?? {});
+  preview.updateSource(expandLikeClient(patch));
   return preview;
 }
 
@@ -180,7 +202,11 @@ export async function computeDocumentUpdateDiff(document, patch = {}) {
   if (!probe || typeof probe.updateSource !== "function") {
     throw createBridgeError(ERROR_CODES.INTERNAL_ERROR, "Document clone returned no update probe");
   }
-  const diff = probe.updateSource(patch ?? {}, { dryRun: true, fallback: false, clean: { partial: true } });
+  const diff = probe.updateSource(expandLikeClient(patch), {
+    dryRun: true,
+    fallback: false,
+    clean: { partial: true }
+  });
   return diff && typeof diff === "object" ? diff : {};
 }
 

@@ -1,4 +1,5 @@
-import { renderCompendiumSourceLines, renderOwnershipLines } from "./common.js";
+import { renderProvenanceLines, renderOwnershipLines } from "./common.js";
+import { renderOmissionLines } from "./settings.js";
 
 const CHAT_CAPTURE_NOTES: Record<string, string> = {
   captured: "captured (every message the macro created while the bridge waited)",
@@ -21,6 +22,9 @@ export function renderMacroExecuteResult(result: any) {
     `type: ${result?.type ?? "(unknown)"}`,
     `returned: ${JSON.stringify(result?.returned ?? null, null, 2)}`
   ];
+  lines.push(
+    ...renderOmissionLines("returned", result?.returnedOmissions, result?.returnedOmissionsTruncated)
+  );
   if (result?.returnedOmitted) {
     lines.push(`returned omitted: ${result.returnedOmitted.code} — ${result.returnedOmitted.message}`);
   }
@@ -32,21 +36,53 @@ export function renderMacroExecuteResult(result: any) {
   return lines.join("\n");
 }
 
+function derivedApproval(macro: any) {
+  return macro?.foundryApproved === null || macro?.foundryApproved === undefined
+    ? ""
+    : String(macro.foundryApproved);
+}
+
+export function renderMacroSummaryLine(macro: any) {
+  return [
+    macro?.id,
+    macro?.name,
+    macro?.type ?? "",
+    macro?.scope ?? "",
+    `approver=${macro?.approver ?? ""}`,
+    `foundryApproved(derived)=${derivedApproval(macro)}`
+  ].join("\t");
+}
+
 export function renderMacroDetails(macro: any) {
   const lines = [
     `id: ${macro?.id}`,
     `name: ${macro?.name}`,
     `type: ${macro?.type ?? ""}`,
     `scope: ${macro?.scope ?? ""}`,
+    `author: ${macro?.author ?? ""}`,
+    `approver: ${macro?.approver ?? ""}`,
+    `foundryApproved (derived): ${derivedApproval(macro)}`,
     `img: ${macro?.img ?? ""}`,
     `folder: ${macro?.folder ?? ""}`,
     `flags: ${JSON.stringify(macro?.flags ?? {}, null, 2)}`,
     `command: ${macro?.command ?? ""}`
   ];
-  lines.push(...renderCompendiumSourceLines(macro));
+  lines.push(...renderProvenanceLines(macro));
 
   if (macro && Object.hasOwn(macro, "ownership")) {
     lines.push(...renderOwnershipLines(macro.ownership));
   }
   return lines.join("\n");
+}
+
+export function renderMacroApproveResult(result: any) {
+  const id = result?.macro?.id ?? "";
+  const headline = result?.dryRun
+    ? result?.changed
+      ? `[dry-run] would set this GM user as Foundry's approver of macro ${id}`
+      : `[dry-run] Foundry already counts macro ${id} as approved; nothing would be written`
+    : result?.changed
+      ? `Set this GM user as Foundry's approver of macro ${id}`
+      : `Foundry already counts macro ${id} as approved; nothing was written`;
+  return [headline, renderMacroDetails(result?.macro)].join("\n");
 }

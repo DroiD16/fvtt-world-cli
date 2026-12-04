@@ -20,6 +20,7 @@ import { parseIdList, parseIncludeFor, parseNumber } from "../parse.js";
 import {
   addActorFieldOptions,
   addActorIncludeOption,
+  addItemGetIncludeOption,
   addEffectFieldOptions,
   addEmbeddedItemFieldOptions,
   addReservedIncludeOption
@@ -28,13 +29,20 @@ import {
   type NameFilterOptions,
   type PaginationOptions,
   type RegistrationContext,
+  type StatusSetOptions,
+  addStatusSetOptions,
+  type WorldListOptions,
+  addWorldListOptions,
   createSharedRegistrars,
   addIdempotencyKeyOption,
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
   paginationParams,
-  bindProtocolCommand
+  bindProtocolCommand,
+  statusSetParams,
+  worldListParams,
+  DELETE_RESULT_KEY_HELP
 } from "./shared.js";
 import { write } from "../deps.js";
 
@@ -60,7 +68,9 @@ interface ActorItemFieldOptions {
   systemJson?: string;
 }
 
-interface ListActorsOptions extends NameFilterOptions, PaginationOptions {}
+interface ListActorsOptions extends WorldListOptions {
+  type?: string;
+}
 
 interface GetActorOptions extends ActorScopeOptions {
   include?: string[];
@@ -83,7 +93,9 @@ interface UpdateActorOptions extends ActorFieldOptions, ActorScopeOptions {
   include?: string[];
 }
 
-interface CloneActorOptions extends ActorFieldOptions, ActorScopeOptions {}
+interface CloneActorOptions extends ActorFieldOptions, ActorScopeOptions {
+  patchJson?: string;
+}
 
 interface DeleteActorOptions extends ActorScopeOptions {
   force?: boolean;
@@ -100,6 +112,8 @@ interface ImportActorFromCompendiumOptions {
   sort?: number;
   patchJson?: string;
 }
+
+interface SetActorStatusOptions extends ActorScopeOptions, StatusSetOptions {}
 
 interface ListActorItemsOptions extends ActorScopeOptions, NameFilterOptions, PaginationOptions {
   include?: string[];
@@ -124,6 +138,7 @@ interface GetActorItemOptions extends ActorItemScopeOptions {
 
 interface CloneActorItemOptions extends ActorItemScopeOptions, ActorItemFieldOptions {
   name?: string;
+  patchJson?: string;
 }
 
 interface ImportActorItemFromCompendiumOptions extends ActorScopeOptions, ActorItemFieldOptions {
@@ -151,13 +166,12 @@ interface CreateActorItemEffectOptions extends EffectFieldOptions, ActorItemScop
 interface UpdateActorItemEffectOptions extends EffectFieldOptions, ActorItemEffectScopeOptions {}
 
 interface CloneActorItemEffectOptions extends EffectFieldOptions, ActorItemEffectScopeOptions {}
-
 export function registerActor({ program, dependencies }: RegistrationContext) {
   const { registerOwnershipSet, registerBatchWriteCommands } = createSharedRegistrars(dependencies);
   const actor = program.command("actor").description("Foundry actor commands");
   actor.addHelpText(
-    "after",
-    "\nResult key (--json): .result.actor (single/write) / .result.actors[] (list, get-many). Embedded items at .result.item; effects at .result.effect."
+    "afterAll",
+    "\nResult key (--json): .result.actor (single/write) / .result.actors[] (list, get-many). Embedded items at .result.item / .result.items[]; effects at .result.effect / .result.effects[]."
   );
 
   registerBatchWriteCommands(actor, {
@@ -173,16 +187,19 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     commandName: "actor.ownership.set",
     noun: "actor"
   });
-  addNameFilterOption(addPaginationOptions(bindProtocolCommand(actor.command("list"), "actor.list"))).action(
-    async function listActors(options: ListActorsOptions) {
+  addWorldListOptions(bindProtocolCommand(actor.command("list"), "actor.list"))
+    .option("--type <type>", "Only actors of this exact type (e.g. character, npc)")
+    .action(async function listActors(options: ListActorsOptions) {
       await executeRemoteCommand({
         commandName: "actor.list",
-        params: { ...nameFilterParams(options), ...paginationParams(options) },
+        params: {
+          ...worldListParams(options),
+          ...(options.type !== undefined ? { type: options.type } : {})
+        },
         command: this,
         dependencies
       });
-    }
-  );
+    });
   addActorIncludeOption(
     bindProtocolCommand(actor.command("get"), "actor.get").requiredOption("--actor-id <actorId>", "Actor id")
   ).action(async function getActor(options: GetActorOptions) {
@@ -256,15 +273,18 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       .requiredOption("--actor-id <actorId>", "Source actor id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
-  ).action(async function cloneActorCommand(options: CloneActorOptions) {
-    await executeRemoteCommand({
-      commandName: "actor.clone",
-      params: createActorCloneParams(options),
-      command: this,
-      dependencies
+  )
+    .option("--patch-json <json>", "Override fields for the clone as a JSON object (merged last)")
+    .action(async function cloneActorCommand(options: CloneActorOptions) {
+      await executeRemoteCommand({
+        commandName: "actor.clone",
+        params: createActorCloneParams(options),
+        command: this,
+        dependencies
+      });
     });
-  });
   bindProtocolCommand(actor.command("delete"), "actor.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--actor-id <actorId>", "Actor id")
     .option("--force", "Allow deleting an actor referenced by tokens")
     .action(async function deleteActorCommand(options: DeleteActorOptions) {
@@ -278,6 +298,10 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
   addIdempotencyKeyOption(
     bindProtocolCommand(actor.command("import-from-compendium"), "actor.import-from-compendium")
   )
+    .addHelpText(
+      "after",
+      "\nThe imported actor keeps the compendium entry's id unless the world already uses it; its provenance is reported as compendiumSource."
+    )
     .requiredOption("--pack <pack>", "Compendium pack id (e.g. dnd5e.monsters)")
     .requiredOption("--entry-id <entryId>", "Compendium entry id")
     .option("--folder <folder>", "Destination folder id")
@@ -296,7 +320,28 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
 
+  addStatusSetOptions(
+    bindProtocolCommand(
+      actor.command("status").description("Actor status effects (conditions)").command("set"),
+      "actor.status.set"
+    ).requiredOption("--actor-id <actorId>", "Actor id")
+  ).action(async function setActorStatus(options: SetActorStatusOptions) {
+    await executeRemoteCommand({
+      commandName: "actor.status.set",
+      params: { actorId: options.actorId, ...statusSetParams(options) },
+      command: this,
+      dependencies
+    });
+  });
+
   const actorItem = actor.command("item").description("Foundry actor embedded item commands");
+  registerBatchWriteCommands(actorItem, {
+    prefix: "actor.item",
+    noun: "item",
+    scope: "actor",
+    dataHelp:
+      "Item data as a JSON ARRAY of objects; each element takes what `actor item create --data-json` takes plus name and type"
+  });
   addNameFilterOption(
     addPaginationOptions(
       bindProtocolCommand(actorItem.command("list"), "actor.item.list").requiredOption(
@@ -355,11 +400,10 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  addReservedIncludeOption(
+  addItemGetIncludeOption(
     bindProtocolCommand(actorItem.command("get"), "actor.item.get")
       .requiredOption("--actor-id <actorId>", "Actor id")
-      .requiredOption("--item-id <itemId>", "Item id"),
-    "on this command"
+      .requiredOption("--item-id <itemId>", "Item id")
   ).action(async function getActorItem(options: GetActorItemOptions) {
     await executeRemoteCommand({
       commandName: "actor.item.get",
@@ -378,14 +422,16 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       .requiredOption("--item-id <itemId>", "Source item id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
-  ).action(async function cloneActorItem(options: CloneActorItemOptions) {
-    await executeRemoteCommand({
-      commandName: "actor.item.clone",
-      params: createActorItemCloneParams(options),
-      command: this,
-      dependencies
+  )
+    .option("--patch-json <json>", "Override fields for the clone as a JSON object (merged last)")
+    .action(async function cloneActorItem(options: CloneActorItemOptions) {
+      await executeRemoteCommand({
+        commandName: "actor.item.clone",
+        params: createActorItemCloneParams(options),
+        command: this,
+        dependencies
+      });
     });
-  });
   addReservedIncludeOption(
     addIdempotencyKeyOption(
       bindProtocolCommand(actorItem.command("import-from-compendium"), "actor.item.import-from-compendium")
@@ -408,6 +454,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     });
   });
   bindProtocolCommand(actorItem.command("delete"), "actor.item.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--actor-id <actorId>", "Actor id")
     .requiredOption("--item-id <itemId>", "Item id")
     .action(async function deleteActorItem(options: ActorItemScopeOptions) {
@@ -438,10 +485,9 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
     });
   });
   addPaginationOptions(
-    bindProtocolCommand(actorEffect.command("applied"), "actor.effect.applied").requiredOption(
-      "--actor-id <actorId>",
-      "Actor id"
-    )
+    bindProtocolCommand(actorEffect.command("applied"), "actor.effect.applied")
+      .addHelpText("after", "\nResult key (--json): .result.effects[] (+ .result.actorId, total/hasMore).")
+      .requiredOption("--actor-id <actorId>", "Actor id")
   ).action(async function listAppliedActorEffects(options: ListAppliedActorEffectsOptions) {
     await executeRemoteCommand({
       commandName: "actor.effect.applied",
@@ -514,6 +560,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(actorEffect.command("delete"), "actor.effect.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--actor-id <actorId>", "Actor id")
     .requiredOption("--effect-id <effectId>", "Effect id")
     .action(async function deleteActorEffect(options: ActorEffectScopeOptions) {
@@ -627,6 +674,7 @@ export function registerActor({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(actorItemEffect.command("delete"), "actor.item.effect.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--actor-id <actorId>", "Actor id")
     .requiredOption("--item-id <itemId>", "Item id")
     .requiredOption("--effect-id <effectId>", "Effect id")

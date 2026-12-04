@@ -34,12 +34,13 @@ a correlated control-request error.
 
 ## Size limits
 
-The upload limit and the transport frame limit are distinct: the first bounds raw upload content,
-the second accounts for encoding and envelope overhead and is never lower than what legitimate
-large read responses require. The daemon advertises its effective limits during the handshake, and
-the bridge checks response size before sending, so an oversized response returns
-`PAYLOAD_TOO_LARGE` instead of destroying the shared session. A persisted upload-limit change is
-applied to the transport only after the daemon restarts.
+The upload limit and the transport frame limit are distinct: the first bounds raw upload content
+and the raw size of a `file.read`, the second accounts for encoding and envelope overhead and is
+never lower than what legitimate large read responses require. The daemon advertises its effective
+limits during the handshake, and the bridge checks response size before sending, so an oversized
+response, or one the browser cannot serialize, returns `PAYLOAD_TOO_LARGE` instead of destroying the
+shared session. A persisted upload-limit change is applied to the transport only after the daemon
+restarts.
 
 ## Pairing
 
@@ -323,8 +324,26 @@ filters apply before pagination. Previewed documents have no persistent identity
 observed during a preview must not be reused. Some result fields depend on the connected Foundry
 version; [Foundry compatibility](compatibility.md) lists them.
 
+World document reads carry `compendiumSource` and `duplicateSource`, hoisted from Foundry's
+`_stats` and `null` when absent.
+
+`include: ["prepared"]` adds `prepared.system`, the live `system` data after the game system
+computed its derived values. Prepared values are derived: writing them back stores them as source.
+Nested documents appear as `{ documentName, id, uuid }`, keyed collections as objects keyed by id
+and sets as arrays. A field with no JSON form, or whose accessor throws, becomes
+`{"$unserializable": "<reason>"}` and the rest of the value is still returned. A value a system
+exposes only through a class getter outside its data model is absent. A value over the bridge's
+size, node or depth limit, or one it cannot read at all, gives `prepared.system: null` and
+`prepared.omitted` with a `reason` (`too-large` or `unreadable`) and, for `too-large`, the `limit`
+and its `max`; the read itself still succeeds.
+
 Broadcast actions report `dispatched` and target users rather than a confirmed player-side result.
 The active/inactive split is included where knowable.
+
+A setting value or macro return value node with no JSON form, such as a function, an own accessor
+property or a circular reference, is replaced by `{"$unserializable": "<reason>"}` and listed with
+its path in an `...Omissions` field. A value with omissions is incomplete; writing it back stores the
+markers as data.
 
 ### Macro results
 
@@ -338,10 +357,12 @@ world state when the return value does not establish the effect.
 
 ### Setting results
 
-Setting writes return the observed `value` and its `previous` value. Registered types or callbacks
-may normalize the input. Confirmation establishes that the previous value changed, not that the
-requested value was stored exactly. Writing an already-stored value succeeds as unchanged without
-calling Foundry. `requiresReload: true` indicates that the GM client needs a reload.
+Setting writes return the observed `value` and its `previous` value, as `game.settings.get`
+returns them after the registered type's cast. Confirmation compares the JSON Foundry stores with
+the JSON of the validated request; a different stored value, for example one rewritten by an
+`onChange` callback, is a mismatch error with a `paths` entry for `value`. Writing an
+already-stored value succeeds as unchanged without calling Foundry. `requiresReload: true`
+indicates that the GM client needs a reload.
 
 ## Write confirmation
 
@@ -349,11 +370,24 @@ Document writes report success only after confirmation. Foundry can resolve a ve
 write without throwing, and hooks can remove or rewrite part of a patch. Single and bulk updates
 pass Foundry a private copy, then compare stored state with the original request.
 
+Confirmation compares each requested leaf path that survives Foundry's cleaning with the stored
+source. Foundry drops a key the document's schema does not declare without an error before that
+comparison, so a write made only of undeclared keys reports success with nothing stored. A deletion (`-=key` or
+Foundry 14's `ForcedDeletion`) is confirmed when the key is absent. A forced replacement (`==key`
+or Foundry 14's `ForcedReplacement`) is confirmed when the whole stored value at that path equals the requested
+value after Foundry's cleaning.
+
 A valid patch whose requested state is already stored remains a successful no-op. A validation
 failure recovered after an unwritten update returns `INVALID_PARAMS`. Unconfirmed, partial, or
 indeterminate updates can return `INTERNAL_ERROR` with these details:
 
-- `fields`: requested fields whose state was not confirmed.
+- `fields`: requested top-level fields whose state was not confirmed.
+- `paths`: up to 20 entries `{ path, requested, stored }`, one per leaf path where the stored value
+  differs from the request. `absent: "stored"` replaces `stored` when the key is missing from the
+  stored source, and `absent: "requested"` replaces `requested` for a deletion that did not land.
+  A long string, or an object or array whose JSON is long, is shortened to a window around the
+  first differing character; `truncated` then carries `format` (`text` or `json`), `offset`, and
+  the full `requestedLength` and `storedLength`. `pathsTruncated` counts the entries beyond 20.
 - `partial: true`: stored data changed in a requested field, but the full requested state was
   not reached. A hook may have applied only part of a nested object or replaced a value.
 - `changedFields`: requested top-level fields observed to change, including fields that changed
@@ -362,6 +396,12 @@ indeterminate updates can return `INTERNAL_ERROR` with these details:
   even when `partial` is true.
 - `indeterminate: true`: confirmation could not establish the outcome. Some or all of the write
   may have persisted. `changedFields` is `null` when the before/after comparison was unavailable.
+
+When stored differs from requested, the message says that the bridge cannot verify whether Foundry
+core, the game system or a module normalized the value, or whether a hook rewrote, dropped or vetoed
+the change. A blocking module is listed as one possible cause, never as the diagnosis. Resending the
+same patch does not change the result. Every confirmed write that can report a mismatch carries the
+same `paths`, and so does a `dropped` bulk outcome when the stored state was compared.
 
 Parent patches that create embedded entries without `_id`, such as new `behaviors` in
 `scene.region.update`, return an indeterminate error after writing because parent update results
@@ -373,10 +413,10 @@ new operation with a fresh idempotency key if using one.
 
 ### Patch shape checks
 
-Single updates, bulk updates, and dry runs reject ambiguous field spellings, invalid or discarded
-array values, and dotted writes inside arrays with `INVALID_PARAMS` before mutation. Recognized
-legacy fields are checked against their migrated destinations as well. Send whole arrays; ordinary
-dotted object-property writes remain supported where the schema permits them.
+Single updates, bulk updates, and dry runs reject invalid or discarded array values, top-level
+dotted writes into array fields, and writes to legacy fields the running core moved, with
+`INVALID_PARAMS` before mutation. Send whole arrays; ordinary dotted object-property writes remain
+supported where the schema permits them. Other key spellings reach Foundry as written.
 
 Errors identify the `field` and may include `arrayField`, `requested`, `stored`, or migration
 destination details. Bulk failures add the entry's `index` and `id`; single failures use document
@@ -390,6 +430,9 @@ persistence using the normal result shape with an explicit dry-run marker. Only 
 before execution are reported: random selection, rendering, hooks, and other execution-dependent
 observations may be absent or explicitly unconfirmed. A successful preview reserves nothing; the
 world can change between preview and commit.
+
+A `create-many` preview carries `id: null` and, in families whose outcomes carry a name, the name
+of each element's preview.
 
 ## Idempotency
 
@@ -422,6 +465,14 @@ Its input ids and line indexes belong to CLI output, not the wire contract.
 
 Bulk writes accept bounded arrays and prevalidate their elements. Persistence is not transactional;
 results report `complete` and per-element `outcomes`, all of which the caller must inspect.
+
+`scene.token.create-many` is the one sequential bulk write. It validates every element first and
+writes nothing if one fails, then creates the tokens one at a time, so each is prepared against a
+scene that already holds the tokens before it. It stops at the first element that fails. That
+element reports `created` if its create call threw but the token was stored, `unknown` if the call
+threw and no token was found, and `dropped` if its preparation failed or Foundry stored nothing
+without an error; `failure` names its index. The elements after it report `notAttempted` and were
+never sent. When no token was created, the request fails instead, with `details.index`.
 
 `get-many` fails the request if any requested id cannot be read. `setting.get-many` is the exception;
 it reports an unregistered key as `SETTING_NOT_FOUND` on that row without failing the whole request.

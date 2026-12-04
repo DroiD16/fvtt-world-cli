@@ -24,12 +24,14 @@ import { createChatHandlers } from "./handlers/chat.js";
 import { createCombatHandlers } from "./handlers/combats.js";
 import { createCompendiumHandlers } from "./handlers/compendium.js";
 import { createCompendiumImportHandlers } from "./handlers/compendium-imports.js";
+import { createDocumentHandlers } from "./handlers/documents.js";
 import { createItemEffectHandlers } from "./handlers/item-effects.js";
 import { createSceneTokenEffectHandlers } from "./handlers/scene-token-effects.js";
 import { createFileHandlers } from "./handlers/files.js";
 import { createFolderHandlers } from "./handlers/folders.js";
 import { createGameHandlers } from "./handlers/game.js";
 import { createImageHandlers } from "./handlers/image.js";
+import { createCanvasHandlers } from "./handlers/canvas.js";
 import { createItemHandlers } from "./handlers/items.js";
 import { createJournalHandlers } from "./handlers/journals.js";
 import { createMacroHandlers } from "./handlers/macros.js";
@@ -46,6 +48,7 @@ import { createSceneLightHandlers } from "./handlers/scene-lights.js";
 import { createSceneTemplateHandlers } from "./handlers/scene-templates.js";
 import { createSceneRegionHandlers } from "./handlers/scene-regions.js";
 import { createSceneFogHandlers } from "./handlers/scene-fog.js";
+import { createSceneSnapshotHandlers } from "./handlers/scene-snapshot.js";
 import { createSceneThumbnailHandlers } from "./handlers/scene-thumbnails.js";
 import { createSceneTokenItemEffectHandlers } from "./handlers/scene-token-item-effects.js";
 import { createSceneTokenItemHandlers } from "./handlers/scene-token-items.js";
@@ -53,6 +56,7 @@ import { createSceneTokenHandlers } from "./handlers/scene-tokens.js";
 import { createSceneHandlers } from "./handlers/scenes.js";
 import { createSearchHandlers } from "./handlers/search.js";
 import { createSettingHandlers } from "./handlers/settings.js";
+import { createStatusEffectHandlers } from "./handlers/status-effects.js";
 import { createPolicyHandlers } from "./handlers/policy.js";
 import { createSystemHandlers } from "./handlers/system.js";
 import { createTableHandlers, withQueuedTableOwnership } from "./handlers/tables.js";
@@ -144,13 +148,16 @@ export function createCommandRouter({ bridgeClient, approvalStoreOptions = {}, o
     ...createActorItemEffectHandlers(),
     ...createItemEffectHandlers(),
     ...createSceneTokenEffectHandlers(),
+    ...createStatusEffectHandlers(),
     ...createCardsHandlers(),
     ...createChatHandlers(),
     ...createCombatHandlers(),
     ...createCompendiumHandlers(),
+    ...createDocumentHandlers(),
     ...createFolderHandlers(),
     ...createGameHandlers(),
     ...createImageHandlers(),
+    ...createCanvasHandlers(),
     ...createFileHandlers(),
     ...createJournalHandlers(),
     ...createMacroHandlers(),
@@ -167,6 +174,7 @@ export function createCommandRouter({ bridgeClient, approvalStoreOptions = {}, o
     ...createPolicyHandlers(),
     ...createSceneHandlers(),
     ...createSceneThumbnailHandlers(),
+    ...createSceneSnapshotHandlers(),
     ...createSceneFogHandlers(),
     ...createSceneTokenHandlers(),
     ...createSceneTokenItemHandlers(),

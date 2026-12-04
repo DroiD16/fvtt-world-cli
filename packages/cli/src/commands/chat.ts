@@ -9,7 +9,8 @@ import {
   addIdempotencyKeyOption,
   addPaginationOptions,
   paginationParams,
-  bindProtocolCommand
+  bindProtocolCommand,
+  DELETE_RESULT_KEY_HELP
 } from "./shared.js";
 import { write } from "../deps.js";
 
@@ -32,7 +33,7 @@ interface CreateChatOptions {
 export function registerChat({ program, dependencies }: RegistrationContext) {
   const chat = program.command("chat").description("Foundry chat message commands");
   chat.addHelpText(
-    "after",
+    "afterAll",
     "\nResult key (--json): .result.message (single/write) / .result.messages[] (list)."
   );
 
@@ -78,15 +79,22 @@ export function registerChat({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  bindProtocolCommand(chat.command("flush"), "chat.flush").action(async function flushChat() {
-    await executeRemoteCommand({
-      commandName: "chat.flush",
-      params: {},
-      command: this,
-      dependencies
+  bindProtocolCommand(chat.command("flush"), "chat.flush")
+    .addHelpText(
+      "after",
+      "\nThe deletion is irreversible. --dry-run reports the message count without deleting anything." +
+        "\nResult key (--json): .result.deleted (the count), .result.count and .result.remaining."
+    )
+    .action(async function flushChat() {
+      await executeRemoteCommand({
+        commandName: "chat.flush",
+        params: {},
+        command: this,
+        dependencies
+      });
     });
-  });
   bindProtocolCommand(chat.command("delete"), "chat.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--message-id <messageId>", "Chat message id")
     .action(async function deleteChat(options: ChatMessageScopeOptions) {
       await executeRemoteCommand({

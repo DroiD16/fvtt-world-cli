@@ -212,8 +212,12 @@ describe("command router", () => {
     "scene.token.item.effect"
   ].sort();
 
+  const EMBEDDED_ITEM_BATCH_FAMILIES = ["actor.item"];
+
   const declaredPlaceableBatchFamilies = () =>
-    declaredBatchCreateFamilies().filter((family) => !EFFECT_BATCH_FAMILIES.includes(family));
+    declaredBatchCreateFamilies().filter(
+      (family) => !EFFECT_BATCH_FAMILIES.includes(family) && !EMBEDDED_ITEM_BATCH_FAMILIES.includes(family)
+    );
 
   const declaredWorldBatchFamilies = () =>
     COMMAND_NAMES.filter((name) => name.endsWith(".update-many"))
@@ -391,9 +395,9 @@ describe("command router", () => {
       "scene.token.effect",
       "scene.token.item.effect"
     ]);
-    expect([...declaredPlaceableBatchFamilies(), ...EFFECT_BATCH_FAMILIES].sort()).toEqual(
-      declaredBatchCreateFamilies()
-    );
+    expect(
+      [...declaredPlaceableBatchFamilies(), ...EFFECT_BATCH_FAMILIES, ...EMBEDDED_ITEM_BATCH_FAMILIES].sort()
+    ).toEqual(declaredBatchCreateFamilies());
 
     expect(Object.keys(BATCH_FAMILY_FIXTURES).sort()).toEqual(
       declaredPlaceableBatchFamilies().filter((family) => family !== "scene.wall")
@@ -430,6 +434,7 @@ describe("command router", () => {
     "actor.item.effect": { 13.351: true, 14.365: true },
     "scene.token.effect": { 13.351: true, 14.365: true },
     "scene.token.item.effect": { 13.351: true, 14.365: true },
+    "actor.item": { 13.351: true, 14.365: true },
 
     item: { 13.351: true, 14.365: true },
     actor: { 13.351: true, 14.365: true },
@@ -449,7 +454,11 @@ describe("command router", () => {
     expect(Object.keys(PLACEABLE_NAME_FIELD).sort()).toEqual(declared);
     expect(Object.keys(BATCH_NAME_PARITY_FIXTURES).sort()).toEqual(declaredPlaceableBatchFamilies());
 
-    for (const family of [...EFFECT_BATCH_FAMILIES, ...declaredWorldBatchFamilies()]) {
+    for (const family of [
+      ...EFFECT_BATCH_FAMILIES,
+      ...EMBEDDED_ITEM_BATCH_FAMILIES,
+      ...declaredWorldBatchFamilies()
+    ]) {
       expect(PLACEABLE_NAME_FIELD[family], `${family} name table row`).toEqual({
         13.351: true,
         14.365: true
@@ -495,7 +504,11 @@ describe("command router", () => {
           Object.values(PLACEABLE_NAME_FIELD[family]).includes(true)
       )
     );
-    for (const family of [...EFFECT_BATCH_FAMILIES, ...declaredWorldBatchFamilies()]) {
+    for (const family of [
+      ...EFFECT_BATCH_FAMILIES,
+      ...EMBEDDED_ITEM_BATCH_FAMILIES,
+      ...declaredWorldBatchFamilies()
+    ]) {
       expect(
         KNOWN_NAME_READ_GAPS,
         `${family} declares a name on both versions and reports it`
@@ -545,7 +558,7 @@ describe("command router", () => {
         globalThis.game.release = fixture.release;
       });
 
-      it(`${family}.create-many creates every element in ONE keepId call`, async () => {
+      it(`${family}.create-many creates its elements with keepId (tokens one call each, others in ONE call)`, async () => {
         const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
         const scene = globalThis.game.scenes.get("scene-1");
         const before = fixture.collection(scene).size;
@@ -562,9 +575,9 @@ describe("command router", () => {
           [1, "created"]
         ]);
         const calls = scene.createEmbeddedDocuments.mock.calls.filter((call) => call[0] === fixture.type);
-        expect(calls).toHaveLength(1);
-        expect(calls[0][1]).toHaveLength(2);
-        expect(calls[0][2]).toEqual({ keepId: true, render: true });
+        const perCall = family === "scene.token" ? [1, 1] : [2];
+        expect(calls.map((call) => call[1].length)).toEqual(perCall);
+        for (const call of calls) expect(call[2]).toEqual({ keepId: true, render: true });
 
         for (const outcome of response.result.outcomes) {
           expect(fixture.collection(scene).get(outcome.id)).toBeTruthy();
@@ -600,7 +613,7 @@ describe("command router", () => {
         expect(fixture.collection(scene).get("spoofedid00000001")).toBeFalsy();
       });
 
-      it(`${family}.create-many --dry-run mints NO id and writes nothing`, async () => {
+      it(`${family}.create-many --dry-run mints NO id, writes nothing and names each element as the write does`, async () => {
         const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
         const scene = globalThis.game.scenes.get("scene-1");
         const before = fixture.collection(scene).size;
@@ -613,10 +626,9 @@ describe("command router", () => {
         expect(response.result.dryRun).toBe(true);
         expect(response.result.complete).toBe(true);
 
-        const summary = fixture.summarized ? { name: null } : {};
-        expect(response.result.outcomes).toEqual([
-          { index: 0, id: null, status: "created", ...summary },
-          { index: 1, id: null, status: "created", ...summary }
+        expect(response.result.outcomes.map(({ index, id, status }) => ({ index, id, status }))).toEqual([
+          { index: 0, id: null, status: "created" },
+          { index: 1, id: null, status: "created" }
         ]);
         expect(scene.createEmbeddedDocuments).not.toHaveBeenCalledWith(
           fixture.type,
@@ -624,6 +636,15 @@ describe("command router", () => {
           expect.anything()
         );
         expect(fixture.collection(scene).size).toBe(before);
+
+        const written = await router.route(
+          createRequest(`${family}.create-many`, { sceneId: "scene-1", data: fixture.create })
+        );
+        const names = (outcomes) =>
+          outcomes.map((outcome) => ("name" in outcome ? outcome.name : "(absent)"));
+        expect(names(response.result.outcomes), "dry-run names match the written names").toEqual(
+          names(written.result.outcomes)
+        );
       });
 
       it(`${family}.update-many patches in ONE diff:true call and reports input order`, async () => {
@@ -702,7 +723,7 @@ describe("command router", () => {
     });
   }
 
-  it("scene.token.create-many resolves EACH element's actor, defaulting each to UNLINKED", async () => {
+  it("scene.token.create-many resolves EACH element's actor, passing actorLink only where the element sets it", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
     const scene = globalThis.game.scenes.get("scene-1");
     const actor = globalThis.game.actors.get("actor-1");
@@ -725,9 +746,10 @@ describe("command router", () => {
       "created"
     ]);
 
-    expect(actor.getTokenDocument).toHaveBeenCalledTimes(2);
-    expect(actor.getTokenDocument.mock.calls[0][0]).toMatchObject({ x: 10, y: 10, actorLink: false });
-    expect(actor.getTokenDocument.mock.calls[1][0]).toMatchObject({ x: 20, y: 20, actorLink: true });
+    expect(actor.getTokenDocument).toHaveBeenCalledTimes(4);
+    expect(actor.getTokenDocument.mock.calls[2][0]).toMatchObject({ x: 10, y: 10 });
+    expect(actor.getTokenDocument.mock.calls[2][0]).not.toHaveProperty("actorLink");
+    expect(actor.getTokenDocument.mock.calls[3][0]).toMatchObject({ x: 20, y: 20, actorLink: true });
     const [placed, linked, raw] = response.result.outcomes.map((outcome) => scene.tokens.get(outcome.id));
 
     expect(placed.texture).toEqual({ src: "prototype.webp" });
@@ -737,6 +759,269 @@ describe("command router", () => {
 
     expect(raw.actorId ?? null).toBe(null);
     expect(raw.texture).toEqual({ src: "markers/trap.webp" });
+  });
+
+  it("scene.token.create-many prepares each element against the scene the previous elements were added to", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const scene = globalThis.game.scenes.get("scene-1");
+    const actor = globalThis.game.actors.get("actor-1");
+    actor.getTokenDocument.mockImplementation(async (overrides, { parent }) => {
+      const placed = Array.from(parent.tokens).filter((token) => token.actorId === "actor-1").length;
+      const data = { name: `Goblin (${placed + 1})`, actorId: "actor-1", width: 1, height: 1, ...overrides };
+      return { toObject: () => data };
+    });
+
+    const response = await router.route(
+      createRequest("scene.token.create-many", {
+        sceneId: "scene-1",
+        data: [{ actorId: "actor-1" }, { actorId: "actor-1" }, { actorId: "actor-1" }]
+      })
+    );
+
+    expect(response.ok).toBe(true);
+    const tokens = response.result.outcomes.map((outcome) => scene.tokens.get(outcome.id));
+    const before = Array.from(scene.tokens).filter((token) => token.actorId === "actor-1").length - 3;
+    expect(tokens.map((token) => token.name)).toEqual([1, 2, 3].map((n) => `Goblin (${before + n})`));
+    expect(tokens[1].sort).toBe(tokens[0].sort + 1);
+    expect(tokens[2].sort).toBe(tokens[1].sort + 1);
+  });
+
+  it("scene.token.create-many stops at the first element Foundry does not confirm and marks the rest notAttempted", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const scene = globalThis.game.scenes.get("scene-1");
+    const original = scene.createEmbeddedDocuments.getMockImplementation();
+    let call = 0;
+    scene.createEmbeddedDocuments.mockImplementation(async (type, entries, options) => {
+      call += 1;
+      return call === 2 ? [] : original(type, entries, options);
+    });
+
+    const dropped = await router.route(
+      createRequest("scene.token.create-many", {
+        sceneId: "scene-1",
+        data: [{ name: "A" }, { name: "B" }, { name: "C" }]
+      })
+    );
+    expect(dropped.ok).toBe(true);
+    expect(dropped.result.complete).toBe(false);
+    expect(dropped.result.outcomes.map((outcome) => outcome.status)).toEqual([
+      "created",
+      "dropped",
+      "notAttempted"
+    ]);
+    expect(dropped.result.outcomes[2].id).toBe(null);
+
+    call = 0;
+    scene.createEmbeddedDocuments.mockImplementation(async (type, entries, options) => {
+      call += 1;
+      if (call === 2) throw new Error("socket closed");
+      return original(type, entries, options);
+    });
+    const thrown = await router.route(
+      createRequest("scene.token.create-many", {
+        sceneId: "scene-1",
+        data: [{ name: "D" }, { name: "E" }, { name: "F" }]
+      })
+    );
+    expect(thrown.ok).toBe(true);
+    expect(thrown.result.outcomes.map((outcome) => outcome.status)).toEqual([
+      "created",
+      "unknown",
+      "notAttempted"
+    ]);
+    expect(thrown.result.failure.message).toContain("socket closed");
+    expect(thrown.result.failure.message).toContain("scene.token.create-many element 1 (id ");
+    scene.createEmbeddedDocuments.mockImplementation(original);
+  });
+
+  it("scene.token.create-many reports a token that fails to prepare at write time as dropped, with its index", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const actor = globalThis.game.actors.get("actor-1");
+    const prepare = actor.getTokenDocument.getMockImplementation();
+    let calls = 0;
+    actor.getTokenDocument.mockImplementation(async (...args) => {
+      calls += 1;
+      if (calls === 5) throw new Error("actor sheet closed mid-batch");
+      return prepare(...args);
+    });
+
+    const response = await router.route(
+      createRequest("scene.token.create-many", {
+        sceneId: "scene-1",
+        data: [{ actorId: "actor-1" }, { actorId: "actor-1" }, { actorId: "actor-1" }]
+      })
+    );
+
+    expect(response.ok).toBe(true);
+    expect(response.result.complete).toBe(false);
+    expect(response.result.outcomes.map(({ id, status }) => [id === null, status])).toEqual([
+      [false, "created"],
+      [true, "dropped"],
+      [true, "notAttempted"]
+    ]);
+    expect(response.result.failure.message).toContain("scene.token.create-many element 1:");
+    expect(response.result.failure.message).toContain("actor sheet closed mid-batch");
+    expect(response.result.failure.message).not.toContain("Nothing was written");
+  });
+
+  it("scene.token.create-many keeps the confirmed outcomes when no unused id can be generated mid-batch", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const utils = globalThis.foundry.utils;
+    const originalRandomId = utils.randomID;
+    utils.randomID = () => "constantid000001";
+    try {
+      const response = await router.route(
+        createRequest("scene.token.create-many", {
+          sceneId: "scene-1",
+          data: [{ name: "A" }, { name: "B" }, { name: "C" }]
+        })
+      );
+
+      expect(response.ok).toBe(true);
+      expect(response.result.complete).toBe(false);
+      expect(response.result.outcomes.map(({ id, status }) => [id, status])).toEqual([
+        ["constantid000001", "created"],
+        [null, "dropped"],
+        [null, "notAttempted"]
+      ]);
+      expect(response.result.failure.code).toBe("INTERNAL_ERROR");
+      expect(response.result.failure.message).toContain("scene.token.create-many element 1:");
+      expect(response.result.failure.message).not.toContain("Nothing was written");
+    } finally {
+      utils.randomID = originalRandomId;
+    }
+  });
+
+  it("scene.token.create-many fails the request, naming element 0, when the first token fails at write time", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const scene = globalThis.game.scenes.get("scene-1");
+    const before = scene.tokens.size;
+    const actor = globalThis.game.actors.get("actor-1");
+    const prepare = actor.getTokenDocument.getMockImplementation();
+    let calls = 0;
+    actor.getTokenDocument.mockImplementation(async (...args) => {
+      calls += 1;
+      if (calls === 3) throw new Error("actor sheet closed mid-batch");
+      return prepare(...args);
+    });
+
+    const response = await router.route(
+      createRequest("scene.token.create-many", {
+        sceneId: "scene-1",
+        data: [{ actorId: "actor-1" }, { actorId: "actor-1" }]
+      })
+    );
+
+    expect(response.ok).toBe(false);
+    expect(response.error.message).toContain("scene.token.create-many element 0:");
+    expect(response.error.message).toContain("Nothing was written");
+    expect(response.error.details.index).toBe(0);
+    expect(response.error.details.outcomes.map((outcome) => outcome.status)).toEqual([
+      "dropped",
+      "notAttempted"
+    ]);
+    expect(scene.tokens.size).toBe(before);
+  });
+
+  it("scene.token.create-many does not call a create that threw without a message refused", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const scene = globalThis.game.scenes.get("scene-1");
+    const original = scene.createEmbeddedDocuments.getMockImplementation();
+    let call = 0;
+    scene.createEmbeddedDocuments.mockImplementation(async (type, entries, options) => {
+      call += 1;
+      if (call === 2) {
+        await original(type, entries, options);
+        throw new Error("");
+      }
+      return original(type, entries, options);
+    });
+
+    const response = await router.route(
+      createRequest("scene.token.create-many", {
+        sceneId: "scene-1",
+        data: [{ name: "A" }, { name: "B" }, { name: "C" }]
+      })
+    );
+
+    expect(response.ok).toBe(true);
+    expect(response.result.outcomes.map((outcome) => outcome.status)).toEqual([
+      "created",
+      "created",
+      "notAttempted"
+    ]);
+    expect(response.result.failure.code).toBe(ERROR_CODES.INTERNAL_ERROR);
+    expect(response.result.failure.message).toContain("failed without a message");
+    scene.createEmbeddedDocuments.mockImplementation(original);
+  });
+
+  it("scene.token.create-many names a write-time failure that carries no message", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const actor = globalThis.game.actors.get("actor-1");
+    const prepare = actor.getTokenDocument.getMockImplementation();
+    let calls = 0;
+    actor.getTokenDocument.mockImplementation(async (...args) => {
+      calls += 1;
+      if (calls === 2) throw new Error("");
+      return prepare(...args);
+    });
+
+    const response = await router.route(
+      createRequest("scene.token.create-many", { sceneId: "scene-1", data: [{ actorId: "actor-1" }] })
+    );
+
+    expect(response.ok).toBe(false);
+    expect(response.error.code).toBe(ERROR_CODES.INTERNAL_ERROR);
+    expect(response.error.message).toContain("was refused");
+    expect(response.error.details.index).toBe(0);
+  });
+
+  it("a token create-many dry run with actor elements warns that names are drawn again at write time", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const scene = globalThis.game.scenes.get("scene-1");
+    const before = scene.tokens.size;
+
+    const fromActor = await router.route(
+      createRequest("scene.token.create-many", {
+        sceneId: "scene-1",
+        data: [{ actorId: "actor-1" }],
+        dryRun: true
+      })
+    );
+    expect(fromActor.ok).toBe(true);
+    expect(fromActor.result.dryRun).toBe(true);
+    expect(fromActor.result.warning).toContain("appended numbers advance");
+
+    const raw = await router.route(
+      createRequest("scene.token.create-many", {
+        sceneId: "scene-1",
+        data: [{ name: "Marker" }],
+        dryRun: true
+      })
+    );
+    expect("warning" in raw.result).toBe(false);
+    expect(scene.tokens.size).toBe(before);
+  });
+
+  it("scene token creates default sort above the scene's highest token, never below 0, and keep a caller's sort", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const scene = globalThis.game.scenes.get("scene-1");
+    for (const token of Array.from(scene.tokens)) scene.tokens.delete(token.id);
+    const payloads = () =>
+      scene.createEmbeddedDocuments.mock.calls
+        .filter((call) => call[0] === "Token")
+        .flatMap((call) => call[1]);
+
+    scene.createEmbeddedDocuments.mockClear();
+    await router.route(
+      createRequest("scene.token.create", { sceneId: "scene-1", data: { name: "Low", sort: -5 } })
+    );
+    await router.route(createRequest("scene.token.create", { sceneId: "scene-1", data: { name: "First" } }));
+    await router.route(
+      createRequest("scene.token.create", { sceneId: "scene-1", data: { name: "Kept", sort: 40 } })
+    );
+    await router.route(createRequest("scene.token.create", { sceneId: "scene-1", data: { name: "Next" } }));
+    expect(payloads().map((payload) => payload.sort)).toEqual([-5, 0, 40, 41]);
   });
 
   it("both token create verbs build against the TARGET scene, never the viewed one", async () => {
@@ -769,7 +1054,7 @@ describe("command router", () => {
         })
       );
       expect(batch.ok).toBe(true);
-      expect(actor.getTokenDocument).toHaveBeenCalledTimes(2);
+      expect(actor.getTokenDocument).toHaveBeenCalledTimes(4);
       for (const call of actor.getTokenDocument.mock.calls) {
         expect(call[1].parent).toBe(target);
 
@@ -1205,6 +1490,54 @@ describe("command router", () => {
     expect(response.error.code).toBe("SCENE_NOT_FOUND");
   });
 
+  it("prepares an actor.item batch create element EXACTLY as actor.item.create does", async () => {
+    expect(EMBEDDED_ITEM_BATCH_FAMILIES).toEqual(
+      declaredBatchCreateFamilies().filter(
+        (family) =>
+          !EFFECT_BATCH_FAMILIES.includes(family) && !declaredPlaceableBatchFamilies().includes(family)
+      )
+    );
+    const data = {
+      name: "Longsword",
+      type: "weapon",
+      img: "worlds/world-1/art/long sword.png",
+      flags: { mod: { a: 1 } },
+      effects: [
+        {
+          name: "Bless",
+          img: "worlds/world-1/art/glow #1.png",
+          _id: "spoofed",
+          _stats: { hacked: true },
+          ownership: { default: 3 }
+        }
+      ]
+    };
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const actor = /** @type {any} */ (globalThis.game.actors.get("actor-1"));
+    const payloadsFor = () =>
+      actor.createEmbeddedDocuments.mock.calls
+        .filter((call) => call[0] === "Item")
+        .flatMap((call) => call[1]);
+
+    actor.createEmbeddedDocuments.mockClear();
+    const single = await router.route(createRequest("actor.item.create", { actorId: "actor-1", data }));
+    expect(single.ok, JSON.stringify(single.error)).toBe(true);
+    const singlePayloads = payloadsFor();
+    expect(singlePayloads).toHaveLength(1);
+
+    actor.createEmbeddedDocuments.mockClear();
+    const batch = await router.route(
+      createRequest("actor.item.create-many", { actorId: "actor-1", data: [data] })
+    );
+    expect(batch.ok, JSON.stringify(batch.error)).toBe(true);
+    const batchPayloads = payloadsFor();
+    expect(batchPayloads).toHaveLength(1);
+
+    const { _id, ...batchPayload } = batchPayloads[0];
+    expect(typeof _id).toBe("string");
+    expect(batchPayload).toEqual(singlePayloads[0]);
+  });
+
   it("prepares a batch create element EXACTLY as the single create verb does (every batched family)", async () => {
     const families = {
       "scene.token": { type: "Token", data: { actorId: "actor-1", x: 15, y: 25 } },
@@ -1272,8 +1605,12 @@ describe("command router", () => {
 
       const { _id, ...batchPayload } = batchPayloads[0];
       expect(typeof _id, `${family}.create-many must pre-generate an id`).toBe("string");
+      const expected =
+        family === "scene.token"
+          ? { ...singlePayloads[0], sort: singlePayloads[0].sort + 1 }
+          : singlePayloads[0];
       expect(batchPayload, `${family} batch element preparation diverged from the single verb`).toEqual(
-        singlePayloads[0]
+        expected
       );
 
       for (const spelling of ["author", "user"]) {
@@ -1463,8 +1800,8 @@ describe("command router", () => {
       expect(created.result.dryRun).toBe(true);
       expect(created.result.complete).toBe(true);
       expect(created.result.outcomes).toEqual([
-        { index: 0, id: null, status: "created", name: null },
-        { index: 1, id: null, status: "created", name: null }
+        { index: 0, id: null, status: "created", name: "Preview Bless" },
+        { index: 1, id: null, status: "created", name: "Preview Bane" }
       ]);
 
       expect(created.result).toMatchObject(fixture.scope);

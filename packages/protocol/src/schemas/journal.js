@@ -6,10 +6,10 @@ import {
   compendiumImportSchema,
   dryRunProperty,
   emptyScopeProperties,
+  folderFilteredListSchema,
   freeformObjectSchema,
   idempotencyKeyProperty,
   nameFilterProperty,
-  nameFilteredListSchema,
   nullableStringSchema,
   paginationProperties,
   patchFrom,
@@ -89,7 +89,7 @@ const journalPageCreateSchema = {
     title: journalPageTitleSchema,
     image: journalPageImageSchema,
     video: journalPageVideoSchema,
-    src: { type: "string", minLength: 1 },
+    src: { type: ["string", "null"], minLength: 1 },
 
     category: nullableStringSchema,
 
@@ -102,6 +102,18 @@ const journalPageCreateSchema = {
 const journalPagePatchSchema = patchFrom(journalPageCreateSchema, {
   prepend: { id: { type: "string", minLength: 1 } }
 });
+
+const journalPageOwnPatchSchema = patchFrom(journalPageCreateSchema);
+
+const journalPageIdSchema = {
+  type: "object",
+  required: ["journalId", "pageId"],
+  properties: {
+    journalId: { type: "string", minLength: 1 },
+    pageId: { type: "string", minLength: 1 }
+  },
+  additionalProperties: false
+};
 
 const journalDataSchema = {
   type: "object",
@@ -193,8 +205,8 @@ const journalClonePatchSchema = {
 };
 
 export const journalCommands = {
-  "journal.list": cmd(nameFilteredListSchema, {
-    description: "List the journal entries with optional name filter and pagination."
+  "journal.list": cmd(folderFilteredListSchema, {
+    description: "List the journal entries with optional name and folder filters and pagination."
   }),
   "journal.get": cmd(journalIdSchema, { description: "Read one journal entry with its pages." }),
   "journal.get-many": cmd(
@@ -291,6 +303,61 @@ export const journalCommands = {
     patchSchema: journalDocumentPatchSchema,
     verbs: ["update-many", "delete-many"]
   }),
+  "journal.page.list": cmd(
+    {
+      type: "object",
+      required: ["journalId"],
+      properties: {
+        journalId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
+    },
+    { description: "List the pages of a journal entry with optional name filter and pagination." }
+  ),
+  "journal.page.get": cmd(journalPageIdSchema, { description: "Read one page of a journal entry." }),
+  "journal.page.create": cmd(
+    {
+      type: "object",
+      required: ["journalId", "data"],
+      properties: {
+        journalId: { type: "string", minLength: 1 },
+        data: journalPageCreateSchema,
+        ...dryRunProperty,
+        ...idempotencyKeyProperty
+      },
+      additionalProperties: false
+    },
+    { description: "Create a page in a journal entry.", mutation: true }
+  ),
+  "journal.page.update": cmd(
+    {
+      type: "object",
+      required: ["journalId", "pageId", "patch"],
+      properties: {
+        journalId: { type: "string", minLength: 1 },
+        pageId: { type: "string", minLength: 1 },
+        patch: journalPageOwnPatchSchema,
+        ...dryRunProperty
+      },
+      additionalProperties: false
+    },
+    { description: "Patch one page of a journal entry.", mutation: true }
+  ),
+  "journal.page.delete": cmd(
+    {
+      type: "object",
+      required: ["journalId", "pageId"],
+      properties: {
+        journalId: { type: "string", minLength: 1 },
+        pageId: { type: "string", minLength: 1 },
+        ...dryRunProperty
+      },
+      additionalProperties: false
+    },
+    { description: "Delete one page of a journal entry.", mutation: true }
+  ),
   "journal.category.list": cmd(
     {
       type: "object",

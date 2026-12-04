@@ -9,14 +9,15 @@ import {
 } from "./write-confirmation.js";
 
 import { hasSceneLevels } from "./foundry-capabilities.js";
-import { getActorById, getGame, getSceneById } from "./game-collections.js";
-import { AUTHOR_BEARING_EMBEDDED_TYPES, payloadKeyField, sanitizeEmbeddedData } from "./sanitize.js";
+import { getActorById, getSceneById } from "./game-collections.js";
+import { payloadKeyField, sanitizeEmbeddedData } from "./sanitize.js";
 import {
   assertRegionBehaviorsAllowed,
   assertRegionBehaviorsSuppliedAsArray
 } from "./region-behavior-guards.js";
 import {
   cloneDocument,
+  createReturnedNothingError,
   previewDocumentCreate,
   previewDocumentUpdate,
   resolveEmbeddedDocumentClass
@@ -194,6 +195,26 @@ export function assertInitialLevelExists(patch, levelIds, details) {
   );
 }
 
+/**
+ * @param {any} scene
+ * @param {string | undefined} levelId
+ * @param {string} command
+ */
+export function resolveSceneLevel(scene, levelId, command) {
+  if (levelId === undefined) {
+    return hasSceneLevels() ? (scene.initialLevel ?? null) : null;
+  }
+  assertLevelsSupported({ family: command, fields: ["levelId"] });
+  const level = scene.levels?.get?.(levelId) ?? null;
+  if (level) return level;
+  const levelIds = Array.from(scene.levels ?? [], (/** @type {any} */ entry) => entry.id);
+  throw createBridgeError(
+    ERROR_CODES.LEVEL_NOT_FOUND,
+    `Level ${levelId} is not a level of scene ${scene.id}; its levels are ${levelIds.join(", ")} (scene.level.list reports them with names). Pass one of these ids, or omit levelId`,
+    { sceneId: scene.id, levelId, levelIds }
+  );
+}
+
 export function getSceneEmbeddedById(sceneId, type, embeddedId, notFoundCode, idField) {
   const scene = getSceneById(sceneId);
   const document = sceneEmbeddedCollection(scene, type)?.get?.(embeddedId) ?? null;
@@ -236,13 +257,20 @@ export function prepareSceneEmbeddedUpdateData(type, patch, existingDocument = n
   return sanitizeEmbeddedData(canonicalizeFilePathFields(patch, type), { preserveNestedBehaviorIds: true });
 }
 
-export async function createSceneEmbedded(scene, type, data, { dryRun = false } = {}) {
+export async function createSceneEmbedded(scene, type, data, options) {
+  return createPreparedSceneEmbedded(scene, type, prepareSceneEmbeddedCreateData(type, data), options);
+}
+
+/**
+ * @param {any} scene
+ * @param {string} type
+ * @param {Record<string, any>} prepared
+ * @param {{ dryRun?: boolean }} [options]
+ */
+export async function createPreparedSceneEmbedded(scene, type, prepared, { dryRun = false } = {}) {
   if (typeof scene.createEmbeddedDocuments !== "function") {
     throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Scene embedded document API is not available");
   }
-
-  const prepared = prepareSceneEmbeddedCreateData(type, data);
-
   if (dryRun) {
     return prepared;
   }
@@ -252,7 +280,7 @@ export async function createSceneEmbedded(scene, type, data, { dryRun = false } 
   });
   const document = Array.isArray(results) ? (results[0] ?? null) : results;
   if (!document) {
-    throw createBridgeError(ERROR_CODES.INTERNAL_ERROR, `${type} creation returned no document`);
+    throw createReturnedNothingError(`${type} creation`);
   }
 
   return document;
@@ -339,13 +367,6 @@ export async function cloneSceneEmbedded(
     assertRegionBehaviorsAllowed(patch?.behaviors, document);
   }
 
-  if (AUTHOR_BEARING_EMBEDDED_TYPES.has(type)) {
-    const userId = getGame().user?.id;
-    if (userId) {
-      overrides.author = userId;
-    }
-  }
-
   return cloneDocument(document, overrides, { dryRun });
 }
 
@@ -371,10 +392,33 @@ export async function buildTokenDataFromActor(actorId, overrides, scene) {
  */
 export async function resolveSceneTokenCreateData(data, scene) {
   assertPlaceableLevelFieldsSupported("Token", data);
-  const { actorId, ...overrides } = data ?? {};
-  if (!actorId) {
-    return overrides;
+  const { actorId, ...fields } = data ?? {};
+  let overrides = fields;
+  if (fields.sort === undefined) {
+    let max = -Infinity;
+    for (const token of scene?.tokens ?? []) max = Math.max(max, token.sort ?? 0);
+    overrides = { ...fields, sort: Math.max(max + 1, 0) };
   }
+  return actorId ? buildTokenDataFromActor(actorId, overrides, scene) : overrides;
+}
 
-  return buildTokenDataFromActor(actorId, { ...overrides, actorLink: overrides.actorLink ?? false }, scene);
+/**
+ * @param {any} scene
+ * @param {Record<string, any>} data
+ * @param {{ center?: boolean, snap?: boolean } | undefined} placement
+ */
+export function placeTokenData(scene, data, placement) {
+  if (!placement?.center && !placement?.snap) return data;
+  const token = previewPreparedSceneEmbeddedCreate(scene, "Token", data);
+  const { x, y, elevation, width, height, shape } = token._source;
+  let position = { x, y, elevation, width, height, shape };
+  if (placement.center) {
+    const pivot = token.getCenterPoint({ x: 0, y: 0, elevation: 0, width, height, shape });
+    position = { ...position, x: x - pivot.x, y: y - pivot.y };
+  }
+  if (placement.snap) {
+    const snapped = token.getSnappedPosition(position);
+    position = { ...position, x: snapped.x, y: snapped.y };
+  }
+  return { ...data, x: Math.round(position.x), y: Math.round(position.y) };
 }

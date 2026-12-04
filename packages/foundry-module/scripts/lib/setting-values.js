@@ -1,23 +1,11 @@
 import {
   ERROR_CODES,
+  SERIALIZE_OMISSIONS_MAX,
   SETTING_VALUE_MAX_BYTES,
   SETTING_VALUE_MAX_DEPTH,
   SETTING_VALUE_MAX_NODES
 } from "../generated/protocol.js";
 import { createBridgeError } from "./errors.js";
-
-const NOT_SERIALIZABLE_MESSAGES = Object.freeze({
-  bigint:
-    "cannot be serialized: the value contains a BigInt, which has no JSON representation (Foundry allows `type: BigInt` on a setting registration)",
-  function: "cannot be serialized: the value contains a function, which has no JSON representation",
-  symbol: "cannot be serialized: the value contains a symbol, which has no JSON representation",
-  "accessor-property":
-    "cannot be serialized: the value contains an own getter/setter property, and the bridge never invokes foreign getters",
-  "circular-reference": "cannot be serialized: the value contains a circular reference",
-
-  "data-model-read":
-    "cannot be serialized: reading the DataModel's source data threw, so the bridge has no value to report"
-});
 
 const DIAGNOSTIC_PATH_MAX_LENGTH = 1024;
 
@@ -46,19 +34,6 @@ function boundPath(path) {
   }
 
   return `${path.slice(0, headLength)}…${path.slice(tailStart)}`;
-}
-
-/**
- * @param {string} reason
- * @param {string} path
- */
-function notSerializable(reason, path) {
-  const shown = boundPath(path);
-  return createBridgeError(
-    ERROR_CODES.SETTING_VALUE_NOT_SERIALIZABLE,
-    `Setting value at ${shown} ${NOT_SERIALIZABLE_MESSAGES[reason]}`,
-    { reason, path: shown }
-  );
 }
 
 /**
@@ -111,11 +86,12 @@ export function utf8ByteLength(text) {
 
 /**
  * @param {string} text
+ * @param {number} [limit]
  * @returns {number}
  */
-export function jsonStringByteLength(text) {
+export function jsonStringByteLength(text, limit = Infinity) {
   let bytes = 2;
-  for (let index = 0; index < text.length; index += 1) {
+  for (let index = 0; index < text.length && bytes <= limit; index += 1) {
     const code = text.charCodeAt(index);
     if (code === 0x22 || code === 0x5c) {
       bytes += 2;
@@ -148,12 +124,12 @@ function getDataModelClass() {
   return typeof DataModel === "function" ? DataModel : null;
 }
 
-function isDataModelInstance(value) {
+export function isDataModelInstance(value) {
   const DataModel = getDataModelClass();
   return DataModel !== null && value instanceof DataModel;
 }
 
-function getColorClass() {
+export function getColorClass() {
   const scope = /** @type {any} */ (globalThis);
   const Color = scope.foundry?.utils?.Color ?? scope.Color;
 
@@ -179,7 +155,7 @@ function colorToCss(numeric) {
  * @param {object} node
  * @returns {{ ok: boolean, value: any }}
  */
-function unbox(intrinsic, node) {
+export function unbox(intrinsic, node) {
   try {
     return { ok: true, value: intrinsic.call(node) };
   } catch {
@@ -205,12 +181,53 @@ function dataModelToObject(value) {
   }
 }
 
+export const UNSERIALIZABLE_MARKER_KEY = "$unserializable";
+
+/**
+ * @param {object} node
+ * @param {Function | null} ColorClass
+ * @returns {{ ok: boolean, value?: unknown, boxed?: boolean }}
+ */
+export function readScalarObject(node, ColorClass) {
+  if (node instanceof Date) {
+    const time = unbox(Date.prototype.getTime, node);
+    if (time.ok) {
+      return { ok: true, value: Number.isFinite(time.value) ? Date.prototype.toISOString.call(node) : null };
+    }
+  }
+
+  if (ColorClass !== null && node instanceof ColorClass) {
+    const numeric = unbox(Number.prototype.valueOf, node);
+    if (numeric.ok) {
+      return { ok: true, value: colorToCss(numeric.value) };
+    }
+  }
+
+  if (node instanceof Number || node instanceof String || node instanceof Boolean) {
+    const intrinsic =
+      node instanceof Number
+        ? Number.prototype.valueOf
+        : node instanceof String
+          ? String.prototype.valueOf
+          : Boolean.prototype.valueOf;
+    const unboxed = unbox(intrinsic, node);
+    if (unboxed.ok) {
+      return { ok: true, value: unboxed.value, boxed: true };
+    }
+  }
+
+  return { ok: false };
+}
+
 /**
  * @param {unknown} value
  * @param {{ maxDepth?: number, maxNodes?: number, maxBytes?: number }} [limits]
- * @returns {unknown}
+ * @returns {{ value: unknown, omissions: Array<{ path: string, reason: string }>, omissionsTruncated: boolean }}
  */
-export function serializeSettingValue(value, limits = {}) {
+export function serializeValueWithOmissions(value, limits = {}) {
+  /** @type {Array<{ path: string, reason: string }>} */
+  const omissions = [];
+  let omissionsTruncated = false;
   const maxDepth = limits.maxDepth ?? SETTING_VALUE_MAX_DEPTH;
   const maxNodes = limits.maxNodes ?? SETTING_VALUE_MAX_NODES;
   const maxBytes = limits.maxBytes ?? SETTING_VALUE_MAX_BYTES;
@@ -221,6 +238,35 @@ export function serializeSettingValue(value, limits = {}) {
   const ancestors = new Set();
 
   const ColorClass = getColorClass();
+
+  /**
+   * @param {string} reason
+   * @param {string} path
+   */
+  const unserializable = (reason, path) => {
+    if (omissions.length < SERIALIZE_OMISSIONS_MAX) {
+      omissions.push({ path: boundPath(path), reason });
+    } else {
+      omissionsTruncated = true;
+    }
+    chargeBytes(jsonStringByteLength(UNSERIALIZABLE_MARKER_KEY) + jsonStringByteLength(reason) + 3, path);
+    return { [UNSERIALIZABLE_MARKER_KEY]: reason };
+  };
+
+  /**
+   * @param {string} path
+   * @param {number} depth
+   */
+  const omitAccessor = (path, depth) => {
+    nodes += 1;
+    if (nodes > maxNodes) {
+      throw tooLarge("value-nodes", path, maxNodes);
+    }
+    if (depth > maxDepth) {
+      throw tooLarge("value-depth", path, maxDepth);
+    }
+    return unserializable("accessor-property", path);
+  };
 
   /**
    * @param {number} amount
@@ -282,49 +328,26 @@ export function serializeSettingValue(value, limits = {}) {
     }
 
     if (kind === "bigint" || kind === "function" || kind === "symbol") {
-      throw notSerializable(kind, path);
+      return unserializable(kind, path);
     }
 
     if (ancestors.has(/** @type {object} */ (node))) {
-      throw notSerializable("circular-reference", path);
+      return unserializable("circular-reference", path);
     }
 
     ancestors.add(/** @type {object} */ (node));
     try {
-      if (node instanceof Date) {
-        const time = unbox(Date.prototype.getTime, /** @type {object} */ (node));
-        if (time.ok) {
-          if (!Number.isFinite(time.value)) {
-            chargeBytes(4, path);
-            return null;
-          }
-
-          const iso = Date.prototype.toISOString.call(node);
-          chargeBytes(jsonStringByteLength(iso), path);
-          return iso;
-        }
+      const scalar = readScalarObject(/** @type {object} */ (node), ColorClass);
+      if (scalar.ok && scalar.boxed) {
+        return walk(scalar.value, path, depth, wrapperHops + 1);
       }
-
-      if (ColorClass !== null && node instanceof ColorClass) {
-        const numeric = unbox(Number.prototype.valueOf, /** @type {object} */ (node));
-        if (numeric.ok) {
-          const css = colorToCss(numeric.value);
-          chargeBytes(jsonStringByteLength(css), path);
-          return css;
+      if (scalar.ok) {
+        if (scalar.value === null) {
+          chargeBytes(4, path);
+          return null;
         }
-      }
-
-      if (node instanceof Number || node instanceof String || node instanceof Boolean) {
-        const intrinsic =
-          node instanceof Number
-            ? Number.prototype.valueOf
-            : node instanceof String
-              ? String.prototype.valueOf
-              : Boolean.prototype.valueOf;
-        const unboxed = unbox(intrinsic, /** @type {object} */ (node));
-        if (unboxed.ok) {
-          return walk(unboxed.value, path, depth, wrapperHops + 1);
-        }
+        chargeBytes(jsonStringByteLength(/** @type {string} */ (scalar.value)), path);
+        return scalar.value;
       }
 
       if (node instanceof Map) {
@@ -380,7 +403,7 @@ export function serializeSettingValue(value, limits = {}) {
       if (isDataModelInstance(node)) {
         const source = dataModelToObject(node);
         if (!source.ok) {
-          throw notSerializable("data-model-read", path);
+          return unserializable("data-model-read", path);
         }
 
         return walk(source.value, path, depth, wrapperHops + 1);
@@ -388,32 +411,6 @@ export function serializeSettingValue(value, limits = {}) {
 
       if (Array.isArray(node)) {
         chargeBytes(2, path);
-
-        if (node.length <= maxNodes) {
-          for (let index = 0; index < node.length; index += 1) {
-            const descriptor = Object.getOwnPropertyDescriptor(node, index);
-            if (
-              descriptor &&
-              (typeof descriptor.get === "function" || typeof descriptor.set === "function")
-            ) {
-              throw notSerializable("accessor-property", `${path}[${index}]`);
-            }
-          }
-        } else {
-          for (const name of Object.getOwnPropertyNames(node)) {
-            if (!/^(?:0|[1-9][0-9]*)$/.test(name) || Number(name) >= node.length) {
-              continue;
-            }
-
-            const descriptor = Object.getOwnPropertyDescriptor(node, name);
-            if (
-              descriptor &&
-              (typeof descriptor.get === "function" || typeof descriptor.set === "function")
-            ) {
-              throw notSerializable("accessor-property", `${path}[${name}]`);
-            }
-          }
-        }
 
         const items = [];
         for (let index = 0; index < node.length; index += 1) {
@@ -424,7 +421,8 @@ export function serializeSettingValue(value, limits = {}) {
           const descriptor = Object.getOwnPropertyDescriptor(node, index);
           const elementPath = `${path}[${index}]`;
           if (descriptor && (typeof descriptor.get === "function" || typeof descriptor.set === "function")) {
-            throw notSerializable("accessor-property", elementPath);
+            items.push(omitAccessor(elementPath, depth + 1));
+            continue;
           }
 
           items.push(walk(descriptor ? descriptor.value : undefined, elementPath, depth + 1));
@@ -434,13 +432,6 @@ export function serializeSettingValue(value, limits = {}) {
       }
 
       chargeBytes(2, path);
-
-      for (const key of Object.getOwnPropertyNames(/** @type {object} */ (node))) {
-        const descriptor = Object.getOwnPropertyDescriptor(node, key);
-        if (descriptor && (typeof descriptor.get === "function" || typeof descriptor.set === "function")) {
-          throw notSerializable("accessor-property", `${path}.${key}`);
-        }
-      }
 
       /** @type {Record<string, unknown>} */
       const result = {};
@@ -456,8 +447,11 @@ export function serializeSettingValue(value, limits = {}) {
         chargeBytes(jsonStringByteLength(key) + 1 + (first ? 0 : 1), childPath);
         first = false;
 
+        const isAccessor = typeof descriptor.get === "function" || typeof descriptor.set === "function";
         Object.defineProperty(result, key, {
-          value: walk(descriptor.value, childPath, depth + 1),
+          value: isAccessor
+            ? omitAccessor(childPath, depth + 1)
+            : walk(descriptor.value, childPath, depth + 1),
           writable: true,
           enumerable: true,
           configurable: true
@@ -470,5 +464,17 @@ export function serializeSettingValue(value, limits = {}) {
     }
   };
 
-  return walk(value, "$", 0);
+  return { value: walk(value, "$", 0), omissions, omissionsTruncated };
+}
+
+/**
+ * @param {string} prefix
+ * @param {ReturnType<typeof serializeValueWithOmissions>} read
+ */
+export function omissionFields(prefix, read) {
+  if (read.omissions.length === 0) return {};
+  return {
+    [`${prefix}Omissions`]: read.omissions,
+    ...(read.omissionsTruncated ? { [`${prefix}OmissionsTruncated`]: true } : {})
+  };
 }

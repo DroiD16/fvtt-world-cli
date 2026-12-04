@@ -7,11 +7,8 @@ import {
 } from "../generated/protocol.js";
 import {
   assertBatchArrayWritesReflected,
-  assertNoAmbiguousBatchKeySpellings,
   batchEcfResidualEntries,
   batchEmbeddedCreateKeys,
-  batchMergedConfirmationKeys,
-  mergedPreviewReflected,
   readDocumentSource,
   structuredCloneish
 } from "./batch-guards.js";
@@ -23,6 +20,7 @@ import {
   toFoundryValidationError,
   toProtocolError
 } from "./errors.js";
+import { WORLD_VETO_REMEDY, evaluateRequestedDiff, unverifiableCauseSentence } from "./mismatch-report.js";
 
 export const BATCH_STATUS = Object.freeze({
   CREATED: "created",
@@ -31,7 +29,8 @@ export const BATCH_STATUS = Object.freeze({
   UNCHANGED: "unchanged",
   ALREADY_DELETED: "alreadyDeleted",
   DROPPED: "dropped",
-  UNKNOWN: "unknown"
+  UNKNOWN: "unknown",
+  NOT_ATTEMPTED: "notAttempted"
 });
 
 const SUCCESS_STATUSES = new Set(BATCH_WRITE_SUCCESS_STATUSES);
@@ -110,16 +109,21 @@ export function generateUnusedDocumentId(isTaken) {
 /**
  * @param {string} message
  * @param {{ command: string, index: number, id?: string }} coordinates
+ * @param {{ nothingWritten?: boolean, emptyText?: string }} [options]
  */
-function stampBatchRefusalMessage(message, { command, index, id }) {
+function stampBatchRefusalMessage(
+  message,
+  { command, index, id },
+  { nothingWritten = true, emptyText = "was refused." } = {}
+) {
   const text = typeof message === "string" ? message.trim() : "";
   const coordinate = `${command} element ${index}${typeof id === "string" ? ` (id ${id})` : ""}`;
   let stamped = text.startsWith(`${command} element ${index} `)
     ? text
     : text
       ? `${coordinate}: ${text}`
-      : `${coordinate} was refused.`;
-  if (!BATCH_NO_WRITE_ASSURANCE_PATTERN.test(stamped)) {
+      : `${coordinate} ${emptyText}`;
+  if (nothingWritten && !BATCH_NO_WRITE_ASSURANCE_PATTERN.test(stamped)) {
     stamped = `${/[.!?]$/.test(stamped) ? stamped : `${stamped}.`} ${BATCH_NO_WRITE_ASSURANCE}`;
   }
   return stamped;
@@ -168,8 +172,8 @@ function failedCount(outcomes) {
   return outcomes.filter((outcome) => !SUCCESS_STATUSES.has(outcome.status)).length;
 }
 
-/** @param {{ command: string, outcomes: Array<{index:number,id:string|null,status:string}> }} args */
-function assertBatchPersistedSomething({ command, outcomes }) {
+/** @param {{ command: string, outcomes: Array<{index:number,id:string|null,status:string}>, verb: "create" | "update" | "delete" }} args */
+function assertBatchPersistedSomething({ command, outcomes, verb }) {
   if (persistedCount(outcomes) > 0 || failedCount(outcomes) === 0) {
     return;
   }
@@ -177,31 +181,45 @@ function assertBatchPersistedSomething({ command, outcomes }) {
   const unestablished = outcomes.filter((outcome) => outcome.status === BATCH_STATUS.UNKNOWN).length;
   const refused = outcomes.filter((outcome) => outcome.status === BATCH_STATUS.DROPPED).length;
   const converged = outcomes.filter((outcome) => SUCCESS_STATUSES.has(outcome.status)).length;
+  const notAttempted = outcomes.filter((outcome) => outcome.status === BATCH_STATUS.NOT_ATTEMPTED).length;
   const tally =
-    `${refused} refused, ${unestablished} unestablished` +
-    (converged > 0 ? `, ${converged} already converged (never sent to Foundry)` : "");
+    `${refused} ${verb === "update" ? "dropped" : "refused"}, ${unestablished} unestablished` +
+    (converged > 0 ? `, ${converged} already converged (never sent to Foundry)` : "") +
+    (notAttempted > 0 ? `, ${notAttempted} not attempted after the first failure` : "");
+  if (unestablished > 0) {
+    throw createBridgeError(
+      ERROR_CODES.INTERNAL_ERROR,
+      `${command} reported no confirmed write: Foundry accepted the batch call, but the bridge could not ` +
+        `establish the post-state of every element it sent (a confirmation re-read failed). Outcomes: ${tally}. ` +
+        `Nothing is known to have landed — RE-READ the targets before retrying, and use a NEW idempotency key.`,
+      { command, outcomes }
+    );
+  }
   throw createBridgeError(
     ERROR_CODES.INTERNAL_ERROR,
-    unestablished > 0
-      ? `${command} reported no confirmed write: Foundry accepted the batch call, but the bridge could not ` +
-          `establish the post-state of every element it sent (a confirmation re-read failed). Outcomes: ${tally}. ` +
-          `Nothing is known to have landed — RE-READ the targets before retrying, and use a NEW idempotency key.`
+    verb === "update"
+      ? `${command} confirmed no requested write: Foundry accepted the batch call, and a re-read shows stored ` +
+          `values that differ from the request for every element it was sent, or cannot confirm an element's ` +
+          `embedded creation (details.outcomes[].paths lists the requested and the stored value per path where the ` +
+          `stored state was compared). ${unverifiableCauseSentence()} Part of an element's patch may still have ` +
+          `landed. Outcomes: ${tally}. Compare the requested and stored values and RE-READ the targets before ` +
+          `deciding what remains to apply; any retry needs a NEW idempotency key. ${WORLD_VETO_REMEDY}`
       : `${command} confirmed no requested write: Foundry accepted the batch call and then refused every element ` +
-          `it was sent (a preUpdate/preCreate/preDelete hook veto, or a validation failure the client backend reports ` +
-          `only through the Foundry notifications area) — or, on an update, a hook stripped or rewrote the requested ` +
-          `change while letting another one through, so a write for that id may still have landed. Stored state was ` +
-          `re-read to confirm that none of the requested writes is present. Outcomes: ${tally}. ` +
-          `Check the GM client's console/notifications for the cause, or disable the module that vetoes these writes, ` +
-          `then RE-READ the targets and retry with a NEW idempotency key.`,
+          `it was sent (a ${verb === "create" ? "preCreate" : "preDelete"} hook veto, or a validation failure the ` +
+          `client backend reports only through the Foundry notifications area). Stored state was re-read to confirm ` +
+          `that none of the requested writes is present. Outcomes: ${tally}. The GM client's console and ` +
+          `notifications show the cause. RE-READ the targets before retrying, and use a NEW idempotency key. ` +
+          WORLD_VETO_REMEDY,
     { command, outcomes }
   );
 }
 
-/** @param {{ command: string, items: any[], dryRun: boolean, prepare: (data: any, index: number) => any | Promise<any>, preview: (prepared: any, index: number) => any, isIdTaken: (id: string) => boolean, create: (payloads: any[]) => Promise<any[]>, readBack: (id: string) => any, summarize?: (document: any) => Record<string, unknown> }} args */
+/** @param {{ command: string, items: any[], dryRun: boolean, sequential?: boolean, prepare: (data: any, index: number) => any | Promise<any>, preview: (prepared: any, index: number) => any, isIdTaken: (id: string) => boolean, create: (payloads: any[]) => Promise<any[]>, readBack: (id: string) => any, summarize?: (document: any) => Record<string, unknown> }} args */
 export async function executeBatchCreate({
   command,
   items,
   dryRun,
+  sequential = false,
   prepare,
   preview,
   isIdTaken,
@@ -210,13 +228,20 @@ export async function executeBatchCreate({
   summarize
 }) {
   assertBatchWithinLimit(items, { command, field: "data" });
+  const outcome = (index, id, status, document = null) => ({
+    index,
+    id,
+    status,
+    ...(summarize ? summarize(document) : {})
+  });
 
   const prepared = [];
+  const previews = [];
   for (let index = 0; index < items.length; index += 1) {
     let payload;
     try {
       payload = await prepare(items[index], index);
-      preview(structuredCloneish(payload), index);
+      previews.push(preview(structuredCloneish(payload), index));
     } catch (error) {
       throw annotateBatchElementFailure(error, { command, index });
     }
@@ -225,14 +250,15 @@ export async function executeBatchCreate({
 
   if (dryRun) {
     return buildBatchResult({
-      outcomes: prepared.map((_payload, index) => ({
-        index,
-        id: null,
-        status: BATCH_STATUS.CREATED,
-        ...(summarize ? summarize(null) : {})
-      })),
+      outcomes: previews.map((previewDocument, index) =>
+        outcome(index, null, BATCH_STATUS.CREATED, previewDocument)
+      ),
       dryRun: true
     });
+  }
+
+  if (sequential) {
+    return createSequentially({ command, items, prepare, isIdTaken, create, readBack, outcome });
   }
 
   const minted = new Set();
@@ -260,23 +286,90 @@ export async function executeBatchCreate({
 
   const outcomes = ids.map((id, index) => {
     const stored = readBack(id);
-    if (stored || returned.has(id)) {
-      return { index, id, status: BATCH_STATUS.CREATED, ...(summarize ? summarize(stored ?? null) : {}) };
-    }
-
-    return {
-      index,
-      id,
-      status: failure ? BATCH_STATUS.UNKNOWN : BATCH_STATUS.DROPPED,
-      ...(summarize ? summarize(null) : {})
-    };
+    return stored || returned.has(id)
+      ? outcome(index, id, BATCH_STATUS.CREATED, stored ?? null)
+      : outcome(index, id, failure ? BATCH_STATUS.UNKNOWN : BATCH_STATUS.DROPPED);
   });
 
   if (failure) {
     return finishThrownBatch({ outcomes, failure, error: failure.error });
   }
-  assertBatchPersistedSomething({ command, outcomes });
+  assertBatchPersistedSomething({ command, outcomes, verb: "create" });
   return buildBatchResult({ outcomes });
+}
+
+/** @param {{ command: string, items: any[], prepare: (data: any, index: number) => any | Promise<any>, isIdTaken: (id: string) => boolean, create: (payloads: any[]) => Promise<any[]>, readBack: (id: string) => any, outcome: (index: number, id: string | null, status: string, document?: any) => any }} args */
+async function createSequentially({ command, items, prepare, isIdTaken, create, readBack, outcome }) {
+  /** @type {Array<{index:number,id:string|null,status:string}>} */
+  const outcomes = [];
+  let failure = null;
+  let stopped = false;
+  for (let index = 0; index < items.length; index += 1) {
+    if (stopped) {
+      outcomes.push(outcome(index, null, BATCH_STATUS.NOT_ATTEMPTED));
+      continue;
+    }
+
+    let payload;
+    let id;
+    try {
+      payload = await prepare(items[index], index);
+      id = generateUnusedDocumentId(isIdTaken);
+    } catch (error) {
+      failure = sequentialElementFailure(error, {
+        command,
+        index,
+        nothingWritten: persistedCount(outcomes) === 0
+      });
+      stopped = true;
+      outcomes.push(outcome(index, null, BATCH_STATUS.DROPPED));
+      continue;
+    }
+
+    let created = null;
+    try {
+      created = await create([{ ...payload, _id: id }]);
+    } catch (error) {
+      failure = sequentialElementFailure(error, {
+        command,
+        index,
+        id,
+        nothingWritten: false,
+        emptyText: "failed without a message."
+      });
+      stopped = true;
+    }
+
+    const stored = readBack(id);
+    if (stored || (Array.isArray(created) && created.some((document) => document?.id === id))) {
+      outcomes.push(outcome(index, id, BATCH_STATUS.CREATED, stored ?? null));
+    } else {
+      stopped = true;
+      outcomes.push(outcome(index, id, failure ? BATCH_STATUS.UNKNOWN : BATCH_STATUS.DROPPED));
+    }
+  }
+
+  if (failure) {
+    return finishThrownBatch({ outcomes, failure, error: failure.error });
+  }
+  assertBatchPersistedSomething({ command, outcomes, verb: "create" });
+  return buildBatchResult({ outcomes });
+}
+
+/**
+ * @param {unknown} error
+ * @param {{ command: string, index: number, id?: string, nothingWritten: boolean, emptyText?: string }} context
+ */
+function sequentialElementFailure(error, { command, index, id, nothingWritten, emptyText }) {
+  const mapped = isFoundryValidationError(error) ? toFoundryValidationError(error) : toProtocolError(error);
+  const message = stampBatchRefusalMessage(
+    mapped.message,
+    { command, index, id },
+    { nothingWritten, emptyText }
+  );
+  const coordinates = typeof id === "string" ? { index, id } : { index };
+  const annotated = createBridgeError(mapped.code, message, { ...coordinates, ...(mapped.details ?? {}) });
+  return { error: annotated, code: mapped.code, message };
 }
 
 /** @param {{ command: string, patches: Array<{ id: string, patch: any }>, dryRun: boolean, resolve: (id: string, index: number) => any, prepare: (patch: any, index: number, document: any) => any | Promise<any>, diff: (document: any, patch: any) => Promise<Record<string, any>>, mergePreview: (document: any, patch: any) => Promise<any>, documentClass?: any, update: (entries: Array<Record<string, any>>) => Promise<any[]>, summarize?: (document: any) => Record<string, unknown> }} args */
@@ -304,38 +397,22 @@ export async function executeBatchUpdate({
     const document = resolve(id, index);
     let preparedPatch;
     let elementDiff;
-    let mergedSource = null;
-    let mergedConfirmationKeys = [];
     let embeddedCreateKeys = [];
     try {
       preparedPatch = await prepare(patch, index, document);
-
-      assertNoAmbiguousBatchKeySpellings({
-        documentClass: documentClass ?? document?.constructor,
-        patch: preparedPatch,
-        index,
-        command,
-        id
-      });
-
+      const elementClass = documentClass ?? document?.constructor;
       const merged = await mergePreview(document, structuredCloneish(preparedPatch));
       assertBatchArrayWritesReflected({
-        documentClass: documentClass ?? document?.constructor,
+        documentClass: elementClass,
         patch: preparedPatch,
         merged,
-
         stored: document,
         index,
         command,
         id
       });
 
-      mergedConfirmationKeys = batchMergedConfirmationKeys(preparedPatch);
-      if (mergedConfirmationKeys.length > 0) {
-        mergedSource = readDocumentSource(merged);
-      }
-
-      embeddedCreateKeys = batchEmbeddedCreateKeys(documentClass ?? document?.constructor, preparedPatch);
+      embeddedCreateKeys = batchEmbeddedCreateKeys(elementClass, preparedPatch);
       elementDiff = await diff(document, structuredCloneish(preparedPatch));
     } catch (error) {
       throw annotateBatchElementFailure(error, { command, index, id });
@@ -345,10 +422,8 @@ export async function executeBatchUpdate({
       id,
       document,
       patch: preparedPatch,
-      mergedSource,
-      mergedConfirmationKeys,
       embeddedCreateKeys,
-      unchanged: Object.keys(elementDiff).length === 0
+      unchanged: evaluateRequestedDiff(elementDiff, () => readDocumentSource(document)).status === "confirmed"
     });
   }
 
@@ -394,20 +469,28 @@ export async function executeBatchUpdate({
     }
   }
 
-  for (const element of changed) {
-    let applied = false;
-    let probeAnswered = true;
+  /**
+   * @param {any} document
+   * @param {Record<string, any>} patch
+   * @returns {Promise<import("./mismatch-report.js").RequestedDiffEvaluation>}
+   */
+  const evaluate = async (document, patch) => {
     try {
-      const postDiff = await diff(element.document, structuredCloneish(element.patch));
-      applied = Object.keys(postDiff).length === 0;
-    } catch {
-      probeAnswered = false;
+      return evaluateRequestedDiff(await diff(document, structuredCloneish(patch)), () =>
+        readDocumentSource(document)
+      );
+    } catch (error) {
+      return {
+        status: /** @type {const} */ ("unprovable"),
+        probeError: /** @type {any} */ (error)?.message ?? String(error)
+      };
     }
-    if (!applied && element.mergedConfirmationKeys.length > 0) {
-      const reflected = mergedPreviewReflected(element);
-      applied = reflected === true;
-      probeAnswered = reflected !== null;
-    }
+  };
+
+  for (const element of changed) {
+    let evaluation = await evaluate(element.document, element.patch);
+    let applied = evaluation.status === "confirmed";
+    let probeAnswered = evaluation.status !== "unprovable";
     if (!applied && element.embeddedCreateKeys.length > 0) {
       const residual = { ...element.patch };
       for (const key of element.embeddedCreateKeys) {
@@ -415,17 +498,13 @@ export async function executeBatchUpdate({
         if (retained.length > 0) residual[key] = retained;
         else delete residual[key];
       }
-      let residualConfirmed = Object.keys(residual).length === 0;
-      if (!residualConfirmed) {
-        try {
-          const residualDiff = await diff(element.document, structuredCloneish(residual));
-          residualConfirmed = Object.keys(residualDiff).length === 0;
-        } catch {
-          probeAnswered = false;
-        }
+      if (Object.keys(residual).length > 0) {
+        evaluation = await evaluate(element.document, residual);
+        probeAnswered = probeAnswered && evaluation.status !== "unprovable";
+      } else {
+        evaluation = { status: "confirmed" };
       }
-
-      applied = residualConfirmed && returned.has(element.id);
+      applied = evaluation.status === "confirmed" && returned.has(element.id);
     }
     if (applied) {
       outcomes.push({
@@ -435,11 +514,20 @@ export async function executeBatchUpdate({
         ...(summarize ? summarize(element.document) : {})
       });
     } else {
+      const status = failure || !probeAnswered ? BATCH_STATUS.UNKNOWN : BATCH_STATUS.DROPPED;
       outcomes.push({
         index: element.index,
         id: element.id,
-        status: failure || !probeAnswered ? BATCH_STATUS.UNKNOWN : BATCH_STATUS.DROPPED,
-        ...(summarize ? summarize(element.document) : {})
+        status,
+        ...(summarize ? summarize(element.document) : {}),
+        ...(status === BATCH_STATUS.DROPPED && evaluation.status === "pending"
+          ? {
+              paths: evaluation.report.paths,
+              ...(evaluation.report.pathsTruncated
+                ? { pathsTruncated: evaluation.report.pathsTruncated }
+                : {})
+            }
+          : {})
       });
     }
   }
@@ -448,7 +536,7 @@ export async function executeBatchUpdate({
   if (failure) {
     return finishThrownBatch({ outcomes: ordered, failure, error: failure.error });
   }
-  assertBatchPersistedSomething({ command, outcomes: ordered });
+  assertBatchPersistedSomething({ command, outcomes: ordered, verb: "update" });
   return buildBatchResult({ outcomes: ordered });
 }
 
@@ -512,7 +600,7 @@ export async function executeBatchDelete({ command, ids, dryRun, resolve, assert
   if (failure) {
     return finishThrownBatch({ outcomes: ordered, failure, error: failure.error });
   }
-  assertBatchPersistedSomething({ command, outcomes: ordered });
+  assertBatchPersistedSomething({ command, outcomes: ordered, verb: "delete" });
   return buildBatchResult({ outcomes: ordered });
 }
 

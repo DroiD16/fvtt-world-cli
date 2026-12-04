@@ -23,7 +23,8 @@ afterEach(async () => {
 async function harness(
   inlineResultBytes = 1024 * 1024,
   revision: "2026-07-28" | "2025-11-25" = "2025-11-25",
-  overrides: Partial<McpConnection> = {}
+  overrides: Partial<McpConnection> = {},
+  approvalInlineWaitMs = 50
 ) {
   const send = vi.fn(async () => localSuccessEnvelope({ value: true }));
   const requestControl = vi.fn(async () => localSuccessEnvelope({ opened: true }));
@@ -43,7 +44,7 @@ async function harness(
   const server = await createMcpServer({
     connection,
     inlineResultBytes,
-    approvalInlineWaitMs: 50
+    approvalInlineWaitMs
   });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const handle = serveStdio(() => server, { transport: serverTransport });
@@ -123,6 +124,73 @@ describe("MCP tools", () => {
       expect(settled.structuredContent).toMatchObject({ operation: { status: "succeeded", requestId } });
     }
   );
+  it("waits a macro execution's own timeout plus margin instead of the inline call wait", async () => {
+    const { call, send } = await harness();
+    send.mockResolvedValue(localSuccessEnvelope({ returned: 1 }));
+    await call("command_write", { name: "macro.execute", params: { macroId: "m", timeoutMs: 120000 } });
+    await call("command_write", { name: "macro.execute", params: { macroId: "m" } });
+    await call("command_write", { name: "actor.delete", params: { actorId: "a" } });
+    await call("command_write", { name: "macro.execute", params: { macroId: "m", timeoutMs: 1e12 } });
+    const requests = send.mock.calls as unknown as [{ timeoutMs: number; warnTimeout?: boolean }][];
+    const timeouts = requests.map(([request]) => request.timeoutMs);
+    expect(timeouts[0]).toBeGreaterThan(120000);
+    expect(timeouts[0]).toBeLessThanOrEqual(125000);
+    expect(timeouts[1]).toBeGreaterThan(30000);
+    expect(timeouts[1]).toBeLessThanOrEqual(35000);
+    expect(timeouts[2]).toBeLessThanOrEqual(50);
+    expect(timeouts[3]).toBeGreaterThan(30000);
+    expect(timeouts[3]).toBeLessThanOrEqual(35000);
+    expect(requests.map(([request]) => request.warnTimeout)).toEqual([false, false, undefined, false]);
+  });
+  it("starts a macro execution's wait when it is sent, not when the connection is prepared", async () => {
+    let clockOffsetMs = 0;
+    const realNow = Date.now;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => realNow() + clockOffsetMs);
+    cleanups.push(async () => now.mockRestore());
+    const macroDurationMs = 59000;
+    const send = vi.fn(async ({ timeoutMs }: { timeoutMs: number }) =>
+      timeoutMs >= macroDurationMs
+        ? localSuccessEnvelope({ returned: 1 })
+        : localErrorEnvelope("BRIDGE_TIMEOUT", "The bridge did not answer in time")
+    );
+    const { call } = await harness(
+      undefined,
+      undefined,
+      {
+        client: async () => {
+          clockOffsetMs += 8000;
+          return { send } as never;
+        }
+      },
+      20000
+    );
+    const result = await call("command_write", {
+      name: "macro.execute",
+      params: { macroId: "m", timeoutMs: 60000 }
+    });
+    expect(result.operation).toMatchObject({ status: "succeeded" });
+    expect(send.mock.calls[0][0].timeoutMs).toBeGreaterThan(64000);
+  });
+  it("returns a held macro execution as pending within the inline wait", async () => {
+    const { call, send } = await harness();
+    const approvalId = "B".repeat(22);
+    send.mockResolvedValueOnce(
+      localErrorEnvelope("APPROVAL_PENDING", "Waiting for GM", {
+        approvalId,
+        expiresAt: Date.now() + 600000,
+        command: "macro.execute",
+        createdForRequest: true
+      })
+    );
+    send.mockResolvedValue(localSuccessEnvelope({ status: "pending" }));
+    const started = Date.now();
+    const result = await call("command_write", {
+      name: "macro.execute",
+      params: { macroId: "m", timeoutMs: 120000 }
+    });
+    expect(result.operation).toMatchObject({ status: "approval_pending", approvalId });
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
   it("exposes the compact tool set and lossless offline discovery", async () => {
     const { client, call } = await harness();
     const list = await client.listTools();

@@ -20,7 +20,8 @@ import {
   COMBAT_GROUP_A,
   clearStoredCommandPolicy,
   createRequest,
-  installFakeFoundry
+  installFakeFoundry,
+  installMacroApproval
 } from "./helpers/fake-foundry.js";
 
 const MODULE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -83,6 +84,7 @@ const PREVIEW_FIXTURES = {
   behaviorId: "behavior-darkness",
   soundId: "sound-a",
   categoryId: "cat-lore",
+  pageId: "page-1",
   resultId: "result-1",
   combatantId: "combatant-1",
   groupId: COMBAT_GROUP_A,
@@ -104,7 +106,8 @@ const PREVIEW_PARAM_OVERRIDES = {
   "actor.item.effect.delete-many": { itemId: "actor-item-1" },
   // The bridge refuses to delete the user account it runs through, so the preview names another user.
   "user.delete": { userId: "player-2" },
-  "user.create": { data: { name: "Scratch Player" } }
+  "user.create": { data: { name: "Scratch Player" } },
+  "macro.approve-many": { ids: ["macro-1"] }
 };
 const V14_RELEASE = { version: "14.369", generation: 14 };
 const PREVIEW_RELEASES = { "scene.level.delete": V14_RELEASE, "scene.level.delete-many": V14_RELEASE };
@@ -375,6 +378,7 @@ describe("command policy gate", () => {
     });
 
     it("is marked in the preview of every approve-listed command", async () => {
+      installMacroApproval();
       const seeded = await seedPreviewEffects();
       const unmarked = [];
       const refused = [];

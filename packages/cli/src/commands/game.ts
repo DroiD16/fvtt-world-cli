@@ -10,7 +10,7 @@ interface PauseGameOptions {
 export function registerGame({ program, dependencies }: RegistrationContext) {
   const game = program.command("game").description("Foundry game-state commands");
   game.addHelpText(
-    "after",
+    "afterAll",
     "\nResult key (--json): .result.paused, .result.previousPaused and .result.changed (pause)."
   );
   bindProtocolCommand(game.command("pause"), "game.pause")

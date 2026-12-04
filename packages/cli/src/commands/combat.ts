@@ -27,7 +27,8 @@ import {
   addIdempotencyKeyOption,
   addPaginationOptions,
   paginationParams,
-  bindProtocolCommand
+  bindProtocolCommand,
+  DELETE_RESULT_KEY_HELP
 } from "./shared.js";
 import { write } from "../deps.js";
 
@@ -97,16 +98,13 @@ interface UpdateCombatantGroupOptions extends CombatantGroupFieldOptions, Combat
 export function registerCombat({ program, dependencies }: RegistrationContext) {
   const combat = program.command("combat").description("Foundry combat (encounter) commands");
   combat.addHelpText(
+    "afterAll",
+    "\nResult key (--json): .result.combat / .result.combats[] (list); `combat combatant` returns" +
+      " .result.combatant / .result.combatants[] and `combat group` .result.group / .result.groups[]."
+  );
+  combat.addHelpText(
     "after",
-    "\nResult key (--json): .result.combat / .result.combats[] (list); `combat delete` returns" +
-      " .result.id/.result.deleted plus .result.otherActiveCombatIdsBefore/" +
-      '.otherActiveCombatIdsAfter (both EXCLUDE the combat being deleted — they answer "what ELSE' +
-      ' was/is active") and .activatedCombatIds.' +
-      "\nThat activation report is a LOWER BOUND, not a settled answer (.result.activationObservation" +
-      ' = "not-observable-at-return-time"): Foundry dispatches its post-delete activation without' +
-      " awaiting it, so an empty .activatedCombatIds does NOT mean nothing was activated — re-read" +
-      " `combat list` for the settled state." +
-      "\n`combat update --scene` refuses a WELL-FORMED scene id that some combatant does not sit on" +
+    "\n`combat update --scene` refuses a WELL-FORMED scene id that some combatant does not sit on" +
       " (COMBAT_SCENE_MISMATCH); an id still MALFORMED after Foundry's own field cleaning (which" +
       " trims surrounding whitespace) is Foundry's validation error instead (INVALID_PARAMS)." +
       "\nThe turn ORDER is Foundry's own (.result.combat.turns[], sorted by the game system —" +
@@ -173,6 +171,16 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
     });
   bindProtocolCommand(combat.command("delete"), "combat.delete")
     .requiredOption("--combat-id <combatId>", "Combat id")
+    .addHelpText(
+      "after",
+      "\nResult key (--json): .result.id/.result.deleted plus .result.otherActiveCombatIdsBefore/" +
+        '.otherActiveCombatIdsAfter (both EXCLUDE the combat being deleted — they answer "what ELSE' +
+        ' was/is active") and .activatedCombatIds.' +
+        "\nThat activation report is a LOWER BOUND, not a settled answer (.result.activationObservation" +
+        ' = "not-observable-at-return-time"): Foundry dispatches its post-delete activation without' +
+        " awaiting it, so an empty .activatedCombatIds does NOT mean nothing was activated — re-read" +
+        " `combat list` for the settled state."
+    )
     .action(async function deleteCombat(options: CombatScopeOptions) {
       await executeRemoteCommand({
         commandName: "combat.delete",
@@ -209,7 +217,12 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(bindProtocolCommand(combat.command("activate"), "combat.activate"))
+  addIdempotencyKeyOption(
+    bindProtocolCommand(combat.command("activate"), "combat.activate").addHelpText(
+      "after",
+      "\nActivation is world-wide, with no scene filter. A --dry-run predicts which encounters it deactivates (`deactivatedCombatIds`) rather than reporting none."
+    )
+  )
     .requiredOption("--combat-id <combatId>", "Combat id")
     .action(async function activateCombatCommand(options: CombatScopeOptions) {
       await executeRemoteCommand({
@@ -511,6 +524,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(combatant.command("delete"), "combat.combatant.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--combat-id <combatId>", "Combat id")
     .requiredOption("--combatant-id <combatantId>", "Combatant id")
     .action(async function deleteCombatant(options: CombatantScopeOptions) {
@@ -619,6 +633,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       });
     });
   bindProtocolCommand(combatGroup.command("delete"), "combat.group.delete")
+    .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--combat-id <combatId>", "Combat id")
     .requiredOption("--group-id <groupId>", "Combatant group id")
     .action(async function deleteCombatantGroup(options: CombatantGroupScopeOptions) {

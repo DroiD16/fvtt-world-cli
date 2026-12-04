@@ -17,8 +17,9 @@ becomes `scene token get`. Nested commands require the parent IDs as well as the
 
 With a bridge connected, discovery omits denied commands and marks approval requirements with
 `approval: true`. If the daemon or bridge is unavailable, it returns the static registry with
-`policy.applied: false`. Authentication and protocol errors do not trigger that fallback.
-`schema` and `--help` always describe the static registry, including denied commands.
+`policy.applied: false`; `policy` sits at the top level of the response, beside `result`.
+Authentication and protocol errors do not trigger that fallback. `schema` and `--help` always
+describe the static registry, including denied commands.
 
 ## Capability map
 
@@ -27,17 +28,19 @@ Use these families to narrow your search, then check their help for supported op
 | Task | Command families |
 |---|---|
 | Edit world content | `actor`, `item`, `journal`, `scene`, `macro`, `playlist`, `table`, `cards` |
-| Edit embedded content | Nested families such as `actor.item`, `playlist.sound`, `table.result`, and `*.effect` |
+| Edit embedded content | Nested families such as `actor.item`, `journal.page`, `playlist.sound`, `table.result`, and `*.effect` |
 | Edit scene placeables | `scene.token`, `scene.wall`, `scene.region`, and related families |
 | Edit scene levels (v14) | `scene.level` |
 | Manage encounters | `combat`, `combat.combatant`, `combat.group` |
 | Organize content and access | `folder`, `*.ownership.set`, `user` |
 | Manage chat and settings | `chat`, `setting` |
-| Find content or missing assets | `world.search`, `world.audit-files` |
+| Find content, references, or missing assets | `world.search`, `world.references`, `world.audit-files` |
+| Read a document from its UUID | `document get --uuid` |
 | Read packs or import world documents | `compendium`, supported `*.import-from-compendium` commands |
 | Manage assets | `file` |
 | Control playback and gameplay | Actions within `playlist`, `table`, `cards`, `combat`, `scene`, and `game` |
 | Show content to players | `scene pull-users`, `journal show`, `image show` |
+| Look at a scene or the GM's screen | `scene snapshot`, `canvas capture`, `canvas pan`, `canvas view-scene` |
 | Inspect the connection | `system info`, `system ping` |
 
 ## Common workflows
@@ -86,6 +89,22 @@ Deleting a level also deletes its tokens and every placeable that exists only on
 run does not list them, so read the scene's placeables before deleting a level.
 
 [Compatibility](compatibility.md) lists the scene map fields each Foundry version accepts.
+
+### Look at a scene
+
+```bash
+fvtt-world-cli scene snapshot --scene-id <sceneId> --out scene.png --json
+fvtt-world-cli canvas view-scene --scene-id <sceneId> --json
+fvtt-world-cli canvas pan --fit --json
+fvtt-world-cli canvas capture --out view.png --json
+```
+
+`scene snapshot` draws the scene's walls, lights, sounds, tokens, regions, drawings, notes and grid
+over the background and tiles Foundry renders. It works from document data and changes nothing.
+Foundry computes light, darkness and vision only for what the GM client shows, so `canvas capture`
+saves that screen instead, and `canvas view-scene` and `canvas pan` move it first. A scene switch
+has the side effects listed under [Trust boundary](security.md#trust-boundary). Both image commands
+save the image to a local file and report its path.
 
 ### Send a batch of commands
 
@@ -143,8 +162,8 @@ Use `--json` for automation. World commands return `ok: true` with `result`, or 
 an `error` containing a code, message, and optional details. Failures exit non-zero. Branch on
 `error.code`, not the message text. See the [response examples](protocol.md#request-and-response-example).
 
-Results use command-specific keys such as `actor`, `items`, or `outcomes`. Use returned document
-`id` fields to address later commands.
+Results use command-specific keys such as `actor`, `items`, or `outcomes`; each command's help names
+its key. Use returned document `id` fields to address later commands.
 
 ### Reading collections and documents
 
@@ -164,13 +183,15 @@ Use JSON flags such as `--data-json` and `--patch-json` for structured values. U
 
 - Nested objects merge recursively.
 - Ordinary arrays replace as a whole.
-- Dotted paths target object properties where permitted; dotted writes inside arrays are refused.
-- Foundry deletion syntax can remove permitted nested keys.
+- Dotted paths target object properties where permitted; a top-level dotted write into an array
+  field, such as `c.0`, is refused.
+- Foundry's operator keys work at any permitted nested level: `{"-=key": null}` deletes the key,
+  and `{"==key": value}` replaces the key's whole value instead of merging into it.
 - Embedded collections follow their family's Foundry semantics.
 
 Read arrays before editing and preserve unchanged values. For a wall's `c` field, send the complete
-`[x1, y1, x2, y2]`, not `c.0`. Invalid or ambiguous patch shapes return `INVALID_PARAMS` before
-mutation, including in bulk writes and dry runs. Correct the fields identified by the error.
+`[x1, y1, x2, y2]`, not `c.0`. Array writes that Foundry would discard return `INVALID_PARAMS`
+before mutation, including in bulk writes and dry runs. Correct the fields identified by the error.
 
 Prefer dedicated commands for creating embedded documents. A parent update that adds entries
 without `_id`, such as new `behaviors` in `scene.region.update`, can create them but return an
@@ -189,6 +210,12 @@ Denied commands remain denied in previews.
 A timeout or disconnect can happen after a write commits. An update error with `details.partial`
 or `details.indeterminate` can also mean that some changes persisted. Read affected state before
 retrying and send only what remains to be done.
+
+An update whose stored state differs from the request fails with `INTERNAL_ERROR`, and
+`details.paths` lists the differing paths with the requested and the stored value. Foundry core, the
+game system or a module may have changed the value; Foundry stores a raw `&` in rich text as
+`&amp;`, for example. The bridge cannot tell which, so the caller judges from the values. Sending
+the same patch again stores the same result.
 
 An idempotency key identifies one logical request and can prevent duplicate effects while its
 cached state survives. Reuse it only for the same request; a corrected or remaining patch is a
@@ -342,7 +369,7 @@ Ctrl+C forces an exit that leaves no record and sends no stop notice.
 ## Local configuration
 
 `config get` shows the config path and non-secret settings. `config set-upload-limit <size>`
-changes the raw upload-byte limit; restart the daemon for it to take effect. `daemonIdleGraceMs`,
+changes the raw byte limit for uploads and file reads; it takes effect after a daemon restart. `daemonIdleGraceMs`,
 `fileSourceDirectories`, and `pairingAutoOpen` have no dedicated commands and are edited in the
 config file. `pairingAutoOpen: false` stops the daemon from opening the pairing page on its own.
 The daemon reads `pairingAutoOpen` only when it starts, so a running daemon, including one that

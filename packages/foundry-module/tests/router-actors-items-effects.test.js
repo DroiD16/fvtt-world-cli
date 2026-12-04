@@ -58,7 +58,7 @@ describe("command router", () => {
     expect(updateResponse.result.item.system.armor).toBe(3);
   });
 
-  it("creates an actor embedded item carrying flags and nested effects (nested meta stripped, origin kept)", async () => {
+  it("creates an actor embedded item with nested effects that keep their _id and provenance but no other metadata", async () => {
     const router = createCommandRouter({
       bridgeClient: { getStatus: () => ({ status: "connected" }) }
     });
@@ -77,8 +77,8 @@ describe("command router", () => {
               transfer: true,
               origin: "Item.abc",
 
-              _id: "spoofed",
-              _stats: { hacked: true },
+              _id: "blessEffect00001",
+              _stats: { compendiumSource: "Compendium.x.y.Item.z", createdTime: 1, lastModifiedBy: "u1" },
               ownership: { default: 3 }
             }
           ]
@@ -96,8 +96,8 @@ describe("command router", () => {
     expect(created.flags).toEqual({ ddbimporter: { id: 1 } });
 
     const nestedEffect = created.effects[0];
-    expect(nestedEffect).not.toHaveProperty("_id");
-    expect(nestedEffect).not.toHaveProperty("_stats");
+    expect(nestedEffect._id).toBe("blessEffect00001");
+    expect(nestedEffect._stats).toEqual({ compendiumSource: "Compendium.x.y.Item.z" });
     expect(nestedEffect).not.toHaveProperty("ownership");
     expect(nestedEffect.origin).toBe("Item.abc");
     expect(nestedEffect.transfer).toBe(true);
@@ -195,6 +195,54 @@ describe("command router", () => {
 
     const worldItemNames = Array.from(worldActor.items).map((it) => it.name);
     expect(worldItemNames).not.toContain("Poisoned Dagger");
+  });
+
+  it("refuses two nested effects with the same _id on actor item create, create-many and import and token item create, dry runs included", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const actor = globalThis.game.actors.get("actor-1");
+    const deltaActor = globalThis.game.scenes.get("scene-1").tokens.get("token-a").actor;
+    const data = {
+      name: "Twin",
+      type: "weapon",
+      effects: [
+        { _id: "twinEffect000001", name: "A" },
+        { _id: "otherEffect00001", name: "B" },
+        { _id: "twinEffect000001", name: "C" }
+      ]
+    };
+    /** @type {[string, Record<string, unknown>][]} */
+    const requests = [
+      ["actor.item.create", { actorId: "actor-1", data }],
+      ["actor.item.create", { actorId: "actor-1", data, dryRun: true }],
+      ["actor.item.create-many", { actorId: "actor-1", data: [data] }],
+      ["actor.item.create-many", { actorId: "actor-1", data: [data], dryRun: true }],
+      ["scene.token.item.create", { sceneId: "scene-1", tokenId: "token-a", data }],
+      ["scene.token.item.create", { sceneId: "scene-1", tokenId: "token-a", data, dryRun: true }],
+      [
+        "actor.item.import-from-compendium",
+        { actorId: "actor-1", pack: "world.test-items", entryId: "it-twin" }
+      ],
+      [
+        "actor.item.import-from-compendium",
+        { actorId: "actor-1", pack: "world.test-items", entryId: "it-twin", dryRun: true }
+      ]
+    ];
+    actor.createEmbeddedDocuments.mockClear();
+    deltaActor.createEmbeddedDocuments.mockClear();
+
+    for (const [command, params] of requests) {
+      const response = await router.route(createRequest(command, params));
+      const label = `${command}${params.dryRun ? " dry run" : ""}`;
+      expect(response.ok, label).toBe(false);
+      expect(response.error.code, label).toBe("INVALID_PARAMS");
+      expect(response.error.details, label).toMatchObject({
+        field: "effects",
+        duplicateEntryId: "twinEffect000001",
+        indexes: [0, 2]
+      });
+    }
+    expect(actor.createEmbeddedDocuments).not.toHaveBeenCalled();
+    expect(deltaActor.createEmbeddedDocuments).not.toHaveBeenCalled();
   });
 
   it("returns actor-not-found for actor embedded item commands", async () => {
@@ -890,7 +938,7 @@ describe("command router", () => {
       }
     );
 
-    it("strips _id/_stats/ownership from a create/update payload while preserving origin", async () => {
+    it("keeps only provenance from _stats on create and strips _id/_stats/ownership otherwise, preserving origin", async () => {
       const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
 
       const actor = globalThis.game.actors.get("actor-1");
@@ -900,7 +948,13 @@ describe("command router", () => {
           data: {
             name: "Sanitized",
             _id: "bogus",
-            _stats: { hacked: true },
+            _stats: {
+              hacked: true,
+              createdTime: 1,
+              compendiumSource: "Compendium.a.b.ActiveEffect.c",
+              duplicateSource: null,
+              exportSource: { worldId: "w", uuid: "Actor.x.ActiveEffect.y", coreVersion: "13", systemId: "s" }
+            },
             ownership: { default: 3 },
             origin: "Item.keepme"
           }
@@ -910,7 +964,11 @@ describe("command router", () => {
 
       const [, createdEntries] = actor.createEmbeddedDocuments.mock.calls.at(-1);
       expect(createdEntries[0]).not.toHaveProperty("_id");
-      expect(createdEntries[0]).not.toHaveProperty("_stats");
+      expect(createdEntries[0]._stats).toEqual({
+        compendiumSource: "Compendium.a.b.ActiveEffect.c",
+        duplicateSource: null,
+        exportSource: { worldId: "w", uuid: "Actor.x.ActiveEffect.y", coreVersion: "13", systemId: "s" }
+      });
       expect(createdEntries[0]).not.toHaveProperty("ownership");
       expect(createdEntries[0].origin).toBe("Item.keepme");
       const effectId = createResponse.result.effect.id;
@@ -921,7 +979,7 @@ describe("command router", () => {
           effectId,
           patch: {
             _id: "spoofed",
-            _stats: { hacked: true },
+            _stats: { hacked: true, compendiumSource: "Compendium.a.b.ActiveEffect.c" },
             ownership: { default: 3 },
             origin: "Item.updated"
           }
@@ -1457,5 +1515,112 @@ describe("command router", () => {
       expect(cloneResponse.result.nonDurable).toBe(false);
       expect(cloneResponse.result.warning).toBeUndefined();
     });
+  });
+});
+
+describe("actor.item batch writes", () => {
+  beforeEach(() => {
+    installFakeFoundry();
+  });
+
+  const route = (command, params) =>
+    createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } }).route(
+      createRequest(command, params)
+    );
+
+  it("creates several items in one call with the single create's sanitizing and path canonicalization", async () => {
+    const actor = globalThis.game.actors.get("actor-1");
+    const response = await route("actor.item.create-many", {
+      actorId: "actor-1",
+      data: [
+        { name: "Torch", type: "loot", img: "worlds/world-1/art/torch light.png" },
+        {
+          name: "Longsword",
+          type: "weapon",
+          effects: [
+            { name: "Bless", _id: "blessEffect00001", _stats: { hacked: true }, ownership: { default: 3 } }
+          ]
+        }
+      ]
+    });
+
+    expect(response.ok, JSON.stringify(response.error)).toBe(true);
+    expect(response.result.actorId).toBe("actor-1");
+    expect(response.result.complete).toBe(true);
+    expect(response.result.outcomes.map((outcome) => [outcome.status, outcome.name])).toEqual([
+      ["created", "Torch"],
+      ["created", "Longsword"]
+    ]);
+    const [, payloads, options] = actor.createEmbeddedDocuments.mock.calls.find(([type]) => type === "Item");
+    expect(options).toMatchObject({ keepId: true });
+    expect(payloads[0].img).toBe("worlds/world-1/art/torch%20light.png");
+    expect(payloads[1].effects[0]._id).toBe("blessEffect00001");
+    expect(payloads[1].effects[0]).not.toHaveProperty("_stats");
+    expect(payloads[1].effects[0]).not.toHaveProperty("ownership");
+    for (const outcome of response.result.outcomes) {
+      expect(actor.items.get(outcome.id)).toBeTruthy();
+    }
+  });
+
+  it("previews a batch create without writing", async () => {
+    const actor = globalThis.game.actors.get("actor-1");
+    const before = actor.items.size;
+    const response = await route("actor.item.create-many", {
+      actorId: "actor-1",
+      data: [{ name: "Torch", type: "loot" }],
+      dryRun: true
+    });
+
+    expect(response.ok).toBe(true);
+    expect(response.result.dryRun).toBe(true);
+    expect(response.result.outcomes[0]).toMatchObject({ status: "created", id: null });
+    expect(actor.items.size).toBe(before);
+  });
+
+  it("updates items, reports a no-op element as unchanged, and refuses an unknown id before writing", async () => {
+    const actor = globalThis.game.actors.get("actor-1");
+    const response = await route("actor.item.update-many", {
+      actorId: "actor-1",
+      patches: [{ id: "actor-item-1", patch: { name: "Tower Shield", system: { armor: 4 } } }]
+    });
+    expect(response.ok, JSON.stringify(response.error)).toBe(true);
+    expect(response.result.outcomes).toEqual([
+      { index: 0, id: "actor-item-1", status: "updated", name: "Tower Shield" }
+    ]);
+    expect(actor.items.get("actor-item-1").name).toBe("Tower Shield");
+
+    const unchanged = await route("actor.item.update-many", {
+      actorId: "actor-1",
+      patches: [{ id: "actor-item-1", patch: { name: "Tower Shield" } }]
+    });
+    expect(unchanged.result.outcomes[0].status).toBe("unchanged");
+
+    actor.updateEmbeddedDocuments.mockClear();
+    const missing = await route("actor.item.update-many", {
+      actorId: "actor-1",
+      patches: [
+        { id: "actor-item-1", patch: { name: "Buckler" } },
+        { id: "nope", patch: { name: "Ghost" } }
+      ]
+    });
+    expect(missing.error.code).toBe("ITEM_NOT_FOUND");
+    expect(missing.error.details).toMatchObject({ actorId: "actor-1", itemId: "nope", index: 1 });
+    expect(actor.updateEmbeddedDocuments).not.toHaveBeenCalled();
+    expect(actor.items.get("actor-item-1").name).toBe("Tower Shield");
+  });
+
+  it("deletes items and reports an already-gone id as alreadyDeleted", async () => {
+    const actor = globalThis.game.actors.get("actor-1");
+    const response = await route("actor.item.delete-many", {
+      actorId: "actor-1",
+      ids: ["actor-item-1", "gone"]
+    });
+
+    expect(response.ok, JSON.stringify(response.error)).toBe(true);
+    expect(response.result.outcomes).toEqual([
+      { index: 0, id: "actor-item-1", status: "deleted" },
+      { index: 1, id: "gone", status: "alreadyDeleted" }
+    ]);
+    expect(actor.items.get("actor-item-1")).toBeFalsy();
   });
 });

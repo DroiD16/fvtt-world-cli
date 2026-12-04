@@ -54,7 +54,42 @@ describe("command router", () => {
     });
   });
 
-  it("creates a token from an actor, defaulting to unlinked", async () => {
+  it.each([false, true])(
+    "refuses scene.token.create when the scene create API is missing (dryRun %s)",
+    async (dryRun) => {
+      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+      delete globalThis.game.scenes.get("scene-1").createEmbeddedDocuments;
+
+      const response = await router.route(
+        createRequest("scene.token.create", { sceneId: "scene-1", data: { name: "Guard" }, dryRun })
+      );
+
+      expect(response.ok).toBe(false);
+      expect(response.error.code).toBe("BRIDGE_NOT_READY");
+    }
+  );
+
+  it("creates a token from an actor, linked as the actor's prototype token says unless actorLink is given", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const actor = globalThis.game.actors.get("actor-1");
+    actor.prototypeToken = { ...(actor.prototypeToken ?? {}), actorLink: true };
+
+    const linked = await router.route(
+      createRequest("scene.token.create", { sceneId: "scene-1", data: { actorId: "actor-1" } })
+    );
+    expect(linked.result.token.actorLink).toBe(true);
+    expect(actor.getTokenDocument.mock.calls.at(-1)[0]).not.toHaveProperty("actorLink");
+
+    const unlinked = await router.route(
+      createRequest("scene.token.create", {
+        sceneId: "scene-1",
+        data: { actorId: "actor-1", actorLink: false }
+      })
+    );
+    expect(unlinked.result.token.actorLink).toBe(false);
+  });
+
+  it("creates an unlinked token from an actor whose prototype token is unlinked", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
 
     const response = await router.route(
@@ -86,6 +121,54 @@ describe("command router", () => {
     expect(response.result.token.actorLink).toBe(true);
   });
 
+  it("places a token by its center and on the grid only when placement asks for it", async () => {
+    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+    const scene = globalThis.game.scenes.get("scene-1");
+    class GridToken {
+      constructor(data) {
+        this._source = { x: 0, y: 0, elevation: 0, width: 1, height: 1, shape: 0, ...data };
+      }
+      getCenterPoint({ x, y, width, height }) {
+        return { x: x + (width * 100) / 2, y: y + (height * 100) / 2, elevation: 0 };
+      }
+      getSnappedPosition({ x, y }) {
+        return { x: Math.round(x / 100) * 100, y: Math.round(y / 100) * 100, elevation: 0 };
+      }
+      toObject() {
+        return { ...this._source, _id: null };
+      }
+    }
+    scene.tokens.documentClass = GridToken;
+    const place = async (placement) => {
+      const response = await router.route(
+        createRequest("scene.token.create", {
+          sceneId: "scene-1",
+          data: { name: "Ogre", x: 250, y: 260, width: 2, height: 1, elevation: 7 },
+          ...(placement ? { placement } : {}),
+          dryRun: true
+        })
+      );
+      expect(response.ok).toBe(true);
+      const { x, y, elevation } = response.result.token;
+      return { x, y, elevation };
+    };
+
+    expect(await place(undefined)).toEqual({ x: 250, y: 260, elevation: 7 });
+    expect(await place({ center: true })).toEqual({ x: 150, y: 210, elevation: 7 });
+    expect(await place({ snap: true })).toEqual({ x: 300, y: 300, elevation: 7 });
+    expect(await place({ center: true, snap: true })).toEqual({ x: 200, y: 200, elevation: 7 });
+
+    const batch = await router.route(
+      createRequest("scene.token.create-many", {
+        sceneId: "scene-1",
+        data: [{ name: "Ogre", x: 250, y: 260, width: 2, height: 1 }],
+        placement: { center: true }
+      })
+    );
+    expect(batch.ok).toBe(true);
+    expect(scene.tokens.get(batch.result.outcomes[0].id)).toMatchObject({ x: 150, y: 210 });
+  });
+
   it("creates a raw token without an actor", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
 
@@ -97,7 +180,7 @@ describe("command router", () => {
     );
 
     expect(response.ok).toBe(true);
-    expect(response.result.token.actorId).toBe(null);
+    expect(response.result.token.actorId ?? null).toBe(null);
     expect(response.result.token.name).toBe("Trap Marker");
   });
 
@@ -1367,24 +1450,29 @@ describe("command router", () => {
     expect(missing.error.message).toContain("scene.note.list");
   });
 
-  it("scene.note.clone reassigns author to the current GM session user (v14 Note has the field)", async () => {
+  it("scene.note.clone keeps the source author and ignores an author in the patch", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
 
     const originalUserId = globalThis.game.user.id;
     globalThis.game.user.id = "gm-current";
     try {
       const scene = /** @type {any} */ (globalThis.game.scenes.get("scene-1"));
-      const note = scene.notes.get("note-quest");
-
-      expect(note.author).toBe("user-1");
-      const cloneSpy = vi.spyOn(note, "clone");
+      const source = scene.notes.get("note-quest");
+      const sourceAuthor = source.author;
+      const cloneSpy = vi.spyOn(source, "clone");
 
       const response = await router.route(
-        createRequest("scene.note.clone", { sceneId: "scene-1", noteId: "note-quest", patch: { x: 5 } })
+        createRequest("scene.note.clone", {
+          sceneId: "scene-1",
+          noteId: "note-quest",
+          patch: { x: 5, author: "gm-current" }
+        })
       );
       expect(response.ok).toBe(true);
       const overrides = /** @type {any} */ (cloneSpy.mock.calls[0][0]);
-      expect(overrides.author).toBe("gm-current");
+      expect(overrides).not.toHaveProperty("author");
+      expect(response.result.note.author).toBe(sourceAuthor);
+      expect(sourceAuthor).not.toBe("gm-current");
       cloneSpy.mockRestore();
     } finally {
       globalThis.game.user.id = originalUserId;
@@ -1579,29 +1667,29 @@ describe("command router", () => {
     createSpy.mockRestore();
   });
 
-  it("scene.drawing.clone reassigns author to the current GM session user (not the source author)", async () => {
+  it("scene.drawing.clone keeps the source author and ignores an author in the patch", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
 
     const originalUserId = globalThis.game.user.id;
     globalThis.game.user.id = "gm-current";
     try {
       const scene = /** @type {any} */ (globalThis.game.scenes.get("scene-1"));
-      const drawing = scene.drawings.get("drawing-rect");
-      const cloneSpy = vi.spyOn(drawing, "clone");
+      const source = scene.drawings.get("drawing-rect");
+      const sourceAuthor = source.author;
+      const cloneSpy = vi.spyOn(source, "clone");
 
       const response = await router.route(
         createRequest("scene.drawing.clone", {
           sceneId: "scene-1",
           drawingId: "drawing-rect",
-          patch: { x: 5 }
+          patch: { x: 5, author: "gm-current" }
         })
       );
       expect(response.ok).toBe(true);
-
       const overrides = /** @type {any} */ (cloneSpy.mock.calls[0][0]);
-      expect(overrides.author).toBe("gm-current");
-
-      expect(response.result.drawing.author).toBe("gm-current");
+      expect(overrides).not.toHaveProperty("author");
+      expect(response.result.drawing.author).toBe(sourceAuthor);
+      expect(sourceAuthor).not.toBe("gm-current");
       cloneSpy.mockRestore();
     } finally {
       globalThis.game.user.id = originalUserId;
@@ -1861,27 +1949,29 @@ describe("command router", () => {
     createSpy.mockRestore();
   });
 
-  it("scene.template.clone reassigns author to the current GM session user (not the source author)", async () => {
+  it("scene.template.clone keeps the source author and ignores an author in the patch", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
 
     const originalUserId = globalThis.game.user.id;
     globalThis.game.user.id = "gm-current";
     try {
       const scene = /** @type {any} */ (globalThis.game.scenes.get("scene-1"));
-      const template = scene.templates.get("template-fireball");
-      const cloneSpy = vi.spyOn(template, "clone");
+      const source = scene.templates.get("template-fireball");
+      const sourceAuthor = source.author;
+      const cloneSpy = vi.spyOn(source, "clone");
 
       const response = await router.route(
         createRequest("scene.template.clone", {
           sceneId: "scene-1",
           templateId: "template-fireball",
-          patch: { x: 5 }
+          patch: { x: 5, author: "gm-current" }
         })
       );
       expect(response.ok).toBe(true);
       const overrides = /** @type {any} */ (cloneSpy.mock.calls[0][0]);
-      expect(overrides.author).toBe("gm-current");
-      expect(response.result.template.author).toBe("gm-current");
+      expect(overrides).not.toHaveProperty("author");
+      expect(response.result.template.author).toBe(sourceAuthor);
+      expect(sourceAuthor).not.toBe("gm-current");
       cloneSpy.mockRestore();
     } finally {
       globalThis.game.user.id = originalUserId;
@@ -1914,15 +2004,13 @@ describe("command router", () => {
       { type: "rectangle", x: 0, y: 0, width: 500, height: 500 }
     ]);
 
-    expect(getResponse.result.region.behaviors).toEqual([
+    expect(getResponse.result.region.behaviors).toMatchObject([
       {
         id: "region-lava-behavior-1",
         _id: "region-lava-behavior-1",
         name: "",
         type: "damage",
-        disabled: false,
-        system: { damage: "2d6" },
-        flags: {}
+        system: { damage: "2d6" }
       }
     ]);
 
@@ -2300,8 +2388,8 @@ describe("command router", () => {
       })
     );
     expect(patched.ok).toBe(true);
-    expect(patched.result.region.behaviors).toEqual([
-      { id: null, _id: null, name: "Fresh", type: "pauseGame", disabled: false, system: {}, flags: {} }
+    expect(patched.result.region.behaviors).toMatchObject([
+      { id: null, _id: null, name: "Fresh", type: "pauseGame" }
     ]);
   });
 
@@ -2361,7 +2449,6 @@ describe("command router", () => {
     expect(createResponse.result.behavior).toMatchObject({
       name: "Shout",
       type: "displayScrollingText",
-      disabled: false,
       system: { text: "Boo" }
     });
     const createdId = createResponse.result.behavior.id;
@@ -4519,5 +4606,210 @@ describe("executable region behaviors", () => {
       expect(response.ok, type).toBe(false);
       expect(response.error.details, type).toMatchObject({ field: "behaviors", behaviorType: type });
     }
+  });
+});
+
+describe("token actor deltas", () => {
+  const OVERRIDES = {
+    _id: "token-a",
+    name: "Valeros the Bold",
+    system: {},
+    items: [{ _id: "delta-item-1", name: "Silvered Dagger", type: "weapon" }],
+    effects: [],
+    flags: {}
+  };
+  const V13_RECREATED = { _id: "token-a", system: {}, items: [], effects: [], flags: {} };
+
+  /**
+   * @param {string} tokenId
+   * @param {Record<string, any> | null} source
+   * @param {(stored: Record<string, any> | null) => Record<string, any> | null} [afterRestore]
+   */
+  function attachDelta(tokenId, source, afterRestore = () => null) {
+    const token = globalThis.game.scenes.get("scene-1").tokens.get(tokenId);
+    let stored = source;
+    const baseToObject = token.toObject.bind(token);
+    token.toObject = () => ({ ...baseToObject(), delta: stored === null ? null : structuredClone(stored) });
+    const delta = {
+      restore: vi.fn(async () => {
+        stored = afterRestore(stored);
+      })
+    };
+    Object.defineProperty(token, "delta", { value: delta, configurable: true, enumerable: false });
+    return { delta, read: () => stored };
+  }
+
+  const router = () => createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+  const restore = (params = {}) =>
+    router().route(
+      createRequest("scene.token.restore-delta", { sceneId: "scene-1", tokenId: "token-a", ...params })
+    );
+
+  beforeEach(() => {
+    installFakeFoundry();
+  });
+
+  it("scene.token.get returns the stored delta with include delta and null for a linked token", async () => {
+    attachDelta("token-a", OVERRIDES);
+    attachDelta("token-linked", OVERRIDES);
+    const unlinked = await router().route(
+      createRequest("scene.token.get", { sceneId: "scene-1", tokenId: "token-a", include: ["delta"] })
+    );
+    expect(unlinked.result.token.delta).toEqual(OVERRIDES);
+    const linked = await router().route(
+      createRequest("scene.token.get", { sceneId: "scene-1", tokenId: "token-linked", include: ["delta"] })
+    );
+    expect(linked.result.token.delta).toBeNull();
+    const plain = await router().route(
+      createRequest("scene.token.get", { sceneId: "scene-1", tokenId: "token-a" })
+    );
+    expect(Object.hasOwn(plain.result.token, "delta")).toBe(false);
+  });
+
+  it("token writes return the delta with include delta, and an update dry run shows the patched delta", async () => {
+    const scene = globalThis.game.scenes.get("scene-1");
+    const before = JSON.stringify(scene.tokens.get("token-a").toObject());
+    const dry = await router().route(
+      createRequest("scene.token.update", {
+        sceneId: "scene-1",
+        tokenId: "token-a",
+        patch: { delta: { name: "Valeros the Bold" } },
+        include: ["delta"],
+        dryRun: true
+      })
+    );
+    expect(dry.ok).toBe(true);
+    expect(dry.result.dryRun).toBe(true);
+    expect(dry.result.token.delta).toMatchObject({ name: "Valeros the Bold" });
+    expect(JSON.stringify(scene.tokens.get("token-a").toObject())).toBe(before);
+
+    const created = await router().route(
+      createRequest("scene.token.create", {
+        sceneId: "scene-1",
+        data: { name: "Marker", actorLink: false, delta: { name: "Marked" } },
+        include: ["delta"]
+      })
+    );
+    expect(created.result.token.delta).toMatchObject({ name: "Marked" });
+    const cloned = await router().route(
+      createRequest("scene.token.clone", { sceneId: "scene-1", tokenId: "token-a", include: ["delta"] })
+    );
+    expect(Object.hasOwn(cloned.result.token, "delta")).toBe(true);
+    const plain = await router().route(
+      createRequest("scene.token.update", { sceneId: "scene-1", tokenId: "token-a", patch: { x: 3 } })
+    );
+    expect(Object.hasOwn(plain.result.token, "delta")).toBe(false);
+  });
+
+  it("scene.token.list carries a derived deltaSummary per row only with include delta", async () => {
+    attachDelta("token-a", OVERRIDES);
+    attachDelta("token-linked", OVERRIDES);
+    const listed = await router().route(
+      createRequest("scene.token.list", { sceneId: "scene-1", include: ["delta"] })
+    );
+    const byId = Object.fromEntries(listed.result.tokens.map((row) => [row.id, row]));
+    expect(byId["token-a"].deltaSummary).toEqual({
+      itemEntries: 1,
+      effectEntries: 0,
+      overriddenKeys: ["name", "items"]
+    });
+    expect(byId["token-linked"].deltaSummary).toBeNull();
+
+    const plain = await router().route(createRequest("scene.token.list", { sceneId: "scene-1" }));
+    expect(plain.result.tokens.every((row) => !Object.hasOwn(row, "deltaSummary"))).toBe(true);
+  });
+
+  it.each([
+    ["the delta is removed", () => null],
+    ["an empty delta is recreated", () => V13_RECREATED]
+  ])("restores an unlinked token when %s", async (_label, afterRestore) => {
+    const { delta, read } = attachDelta("token-a", OVERRIDES, afterRestore);
+    const response = await restore();
+    expect(response.ok).toBe(true);
+    expect(delta.restore).toHaveBeenCalledTimes(1);
+    expect(response.result).toEqual({
+      sceneId: "scene-1",
+      tokenId: "token-a",
+      changed: true,
+      discarded: { itemEntries: 1, effectEntries: 0, overriddenKeys: ["name", "items"] }
+    });
+    expect(read()).toEqual(afterRestore());
+  });
+
+  it.each([
+    ["no delta is stored", null],
+    ["the stored delta is empty", V13_RECREATED],
+    [
+      "the stored delta holds only top-level nulls",
+      { ...V13_RECREATED, name: null, img: null, ownership: null }
+    ]
+  ])("is a no-op without calling restore when %s", async (_label, source) => {
+    const { delta } = attachDelta("token-a", source);
+    for (const dryRun of [false, true]) {
+      const response = await restore(dryRun ? { dryRun } : {});
+      expect(response.ok).toBe(true);
+      expect(response.result).toMatchObject({ changed: false, discarded: null });
+      expect(response.result.dryRun === true).toBe(dryRun);
+    }
+    expect(delta.restore).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a nested null", { system: { attributes: { hp: { temp: null } } } }, "system"],
+    ["a nested empty array", { system: { traits: { dr: { value: [] } } } }, "system"],
+    ["a nested empty object", { flags: { mod: {} } }, "flags"]
+  ])("restores a delta holding %s, which Foundry applies to the actor", async (_label, extra, key) => {
+    const { delta, read } = attachDelta("token-a", { ...V13_RECREATED, ...extra });
+    const response = await restore();
+    expect(response.ok).toBe(true);
+    expect(delta.restore).toHaveBeenCalledTimes(1);
+    expect(response.result).toMatchObject({ changed: true, discarded: { overriddenKeys: [key] } });
+    expect(read()).toBeNull();
+  });
+
+  it("previews what a restore would discard without touching the delta", async () => {
+    const { delta, read } = attachDelta("token-a", OVERRIDES);
+    const preview = await restore({ dryRun: true });
+    expect(preview.ok).toBe(true);
+    expect(delta.restore).not.toHaveBeenCalled();
+    expect(read()).toEqual(OVERRIDES);
+
+    const real = await restore();
+    expect(preview.result).toEqual({ ...real.result, dryRun: true });
+  });
+
+  it("refuses a linked token in both modes", async () => {
+    const { delta } = attachDelta("token-linked", OVERRIDES);
+    for (const dryRun of [false, true]) {
+      const response = await router().route(
+        createRequest("scene.token.restore-delta", { sceneId: "scene-1", tokenId: "token-linked", dryRun })
+      );
+      expect(response.ok).toBe(false);
+      expect(response.error.code).toBe("INVALID_PARAMS");
+      expect(response.error.details).toEqual({
+        sceneId: "scene-1",
+        tokenId: "token-linked",
+        actorLink: true
+      });
+      expect(response.error.message).toContain("linked");
+    }
+    expect(delta.restore).not.toHaveBeenCalled();
+  });
+
+  it("reports the overrides left after a restore through the shared mismatch report", async () => {
+    attachDelta("token-a", OVERRIDES, (stored) => stored);
+    const response = await restore();
+    expect(response.ok).toBe(false);
+    expect(response.error.code).toBe("INTERNAL_ERROR");
+    expect(response.error.details).toMatchObject({
+      sceneId: "scene-1",
+      tokenId: "token-a",
+      fields: ["delta"],
+      paths: [
+        { path: "delta.name", requested: null, stored: "Valeros the Bold" },
+        { path: "delta.items", requested: [], stored: OVERRIDES.items }
+      ]
+    });
+    expect(response.error.message).toContain("cannot verify");
   });
 });

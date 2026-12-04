@@ -78,6 +78,10 @@ describe("CLI --include options", () => {
       const option = command.options.find((entry) => entry.long === "--include");
       if (!option) return;
       const protocolName = protocolCommandOf(command);
+      if (path.join(" ") === "document get") {
+        expect(protocolName).toBeNull();
+        return;
+      }
       expect(protocolName, path.join(" ")).not.toBeNull();
       const allowed = COMMAND_DEFINITIONS[protocolName as string].paramsSchema.properties.include.items.enum;
       const parse = option.parseArg as (value: string, previous: unknown) => unknown;
