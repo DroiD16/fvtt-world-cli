@@ -1,8 +1,10 @@
 import {
   DISCOVERABLE_COMMAND_NAMES,
+  ERROR_CODES,
   getCommandDefinition,
   getCommandMetadata,
-  isReadOnlyCommand
+  isReadOnlyCommand,
+  searchCommands
 } from "@fvtt-world-cli/protocol";
 import { commandRunWaitMs } from "fvtt-world-cli/lib";
 import { z } from "zod";
@@ -63,15 +65,21 @@ function requireCommand(name: string) {
 export function registerCommandTools(registry: ToolRegistry) {
   registry.register(
     "command_list",
-    'List available command names, descriptions and current world policy. Example: {"family":"actor"}. Without a connected world policy is unknown; presence never grants permission.',
-    z.object({ family: z.string().optional() }).strict(),
+    'List available command names, descriptions and current world policy. Example: {"family":"actor"}. Search with words matched in names, descriptions and parameter names, best match first: {"query":"move file"}. Without a connected world policy is unknown; presence never grants permission.',
+    z.object({ family: z.string().optional(), query: z.string().optional() }).strict(),
     { readOnly: true },
     async (args, scope) => {
+      const inFamily = DISCOVERABLE_COMMAND_NAMES.filter(
+        (name) => !args.family || name.startsWith(`${args.family}.`)
+      );
+      const names = args.query === undefined ? inFamily : searchCommands(args.query, inFamily);
+      if (names === null)
+        throw new McpAdapterError(ERROR_CODES.INVALID_PARAMS, "Pass at least one search word in query.", {
+          field: "query"
+        });
       const policy = await readWorldPolicy(registry.connection, scope);
       return registry.value("command_list", {
-        commands: DISCOVERABLE_COMMAND_NAMES.filter(
-          (name) => !args.family || name.startsWith(`${args.family}.`)
-        ).map((name) => ({
+        commands: names.map((name) => ({
           ...getCommandMetadata(name),
           ...(policy.applied
             ? {

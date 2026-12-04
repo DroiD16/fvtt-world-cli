@@ -6,6 +6,7 @@ import {
   PROTOCOL_VERSION,
   getCommandDefinition,
   isReadOnlyCommand,
+  searchCommands,
   validateDaemonInfo
 } from "@fvtt-world-cli/protocol";
 import { DaemonTransportError, localErrorEnvelope, localSuccessEnvelope } from "fvtt-world-cli/lib";
@@ -221,6 +222,30 @@ describe("MCP tools", () => {
     const unknown = await call("command_describe", { name: "actor.updat" });
     expect(unknown.data.error.code).toBe("MCP_UNKNOWN_COMMAND");
     expect(unknown.data.error.details.nearest.length).toBeGreaterThan(0);
+  });
+  it("searches the catalog within a family and ranks the rows", async () => {
+    const { call } = await harness();
+    const listed = async (args: Record<string, unknown>) =>
+      (await call("command_list", args)).data.commands.map((command: any) => command.command);
+    expect(await listed({ query: "journal page" })).toEqual(searchCommands("journal page"));
+    const actorNames = DISCOVERABLE_COMMAND_NAMES.filter((name) => name.startsWith("actor."));
+    const combined = await listed({ family: "actor", query: "item" });
+    expect(combined).toEqual(searchCommands("item", actorNames));
+    expect(combined.length).toBeLessThan(searchCommands("item")!.length);
+    expect(await listed({ family: "actor", query: ".*" })).toEqual([]);
+  });
+  it("rejects a query without words before reading the world policy", async () => {
+    const info = vi.fn(async () => ({ bridge: { connected: false } }));
+    const { call, send } = await harness(1024 * 1024, "2025-11-25", {
+      info
+    } as unknown as Partial<McpConnection>);
+    for (const query of ["", "  "]) {
+      const result = await call("command_list", { query });
+      expect(result.operation).toMatchObject({ status: "failed", error: { code: "INVALID_PARAMS" } });
+      expect(result.data.error).toMatchObject({ code: "INVALID_PARAMS", details: { field: "query" } });
+    }
+    expect(info).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
   it("partitions every discoverable command by actual effects before dispatch", async () => {
     const { call, send } = await harness();

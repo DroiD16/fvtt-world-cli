@@ -6146,6 +6146,25 @@ function getCommandMetadata(name) {
     discoverable: definition.discovery !== false
   };
 }
+function searchCommands(query, names = DISCOVERABLE_COMMAND_NAMES) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return null;
+  return names.flatMap((name, index) => {
+    const definition = getCommandDefinition(name);
+    const fields = [
+      name.toLowerCase(),
+      (definition?.description ?? "").toLowerCase(),
+      Object.keys(definition?.paramsSchema?.properties ?? {}).map((key) => key.toLowerCase()).join(" ")
+    ];
+    const tiers = [0, 0, 0];
+    for (const word of words) {
+      const tier = fields.findIndex((field) => field.includes(word));
+      if (tier === -1) return [];
+      tiers[tier] += 1;
+    }
+    return [{ name, index, tiers }];
+  }).sort((a, b) => b.tiers[0] - a.tiers[0] || b.tiers[1] - a.tiers[1] || a.index - b.index).map((match) => match.name);
+}
 
 // packages/protocol/src/validation.js
 function isPlainObject(value) {
@@ -7379,6 +7398,7 @@ export {
   parseBridgeMessage,
   parseDaemonStopCloseReason,
   resolveEffectiveLimits,
+  searchCommands,
   supportsDryRun,
   validateClientHello,
   validateCommandRequest,

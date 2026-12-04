@@ -8,7 +8,8 @@ import {
   POLICY_DISCOVERY_TIMEOUT_MS,
   POLICY_SNAPSHOT_COMMAND,
   getCommandDefinition,
-  isKnownCommand
+  isKnownCommand,
+  searchCommands
 } from "@fvtt-world-cli/protocol";
 import { Command, CommanderError, InvalidArgumentError } from "commander";
 
@@ -71,16 +72,33 @@ async function discoverPolicy(command: Command, dependencies: CliDependencies): 
   return { status: "fallback", reason: code, detail: response.error?.message ?? "no reason reported" };
 }
 
+interface CommandsOptions {
+  family?: string;
+  query?: string;
+}
+
 export function registerDiscovery({ program, dependencies }: RegistrationContext) {
   program
     .command("commands")
     .description("List discoverable protocol commands and whether each mutates world state")
+    .option("--family <name>", "Only commands of this family, e.g. actor")
+    .option(
+      "--query <words>",
+      "Only commands whose name, description, or parameter names contain every word; best match first"
+    )
     .addHelpText(
       "after",
-      "\nResult key (--json): .result[] holds {command, mutation, approval?} entries and .policy sits beside .result. With .policy.applied true the list follows the command policy of the GM client holding the bridge: a denied command is left out, so an absent command is denied or unknown, and approval: true marks one that waits for the GM. With .policy.applied false it is the full static registry."
+      "\nResult key (--json): .result[] holds {command, mutation, approval?} entries and .policy sits beside .result. With .policy.applied true the list follows the command policy of the GM client holding the bridge: a denied command is left out, so an absent command is denied or unknown, and approval: true marks one that waits for the GM. With .policy.applied false it is the full static registry. With --query the entries are ordered by match."
     )
-    .action(async function listCommands(this: Command) {
+    .action(async function listCommands(this: Command, options: CommandsOptions) {
       const json = Boolean(this.optsWithGlobals().json);
+      const inFamily = DISCOVERABLE_COMMAND_NAMES.filter(
+        (name) => !options.family || name.startsWith(`${options.family}.`)
+      );
+      const names = options.query === undefined ? inFamily : searchCommands(options.query, inFamily);
+      if (names === null) {
+        throw new InvalidArgumentError("--query needs at least one search word");
+      }
       const discovery = await discoverPolicy(this, dependencies);
 
       if (discovery.status === "failed") {
@@ -98,13 +116,13 @@ export function registerDiscovery({ program, dependencies }: RegistrationContext
       }
 
       const applied = discovery.status === "applied";
-      const payload = DISCOVERABLE_COMMAND_NAMES.filter((name) => !applied || !discovery.deny.has(name)).map(
-        (name) => ({
+      const payload = names
+        .filter((name) => !applied || !discovery.deny.has(name))
+        .map((name) => ({
           command: name,
           mutation: COMMAND_DEFINITIONS[name].mutation,
           ...(applied && discovery.approve.has(name) ? { approval: true } : {})
-        })
-      );
+        }));
 
       const policy = applied
         ? { applied: true, source: "bridge" }
@@ -127,12 +145,12 @@ export function registerDiscovery({ program, dependencies }: RegistrationContext
 
       write(
         dependencies.stdout,
-        `${payload
+        payload
           .map(
             (entry) =>
-              `${entry.command}\t${entry.mutation ? "write" : "read"}${entry.approval ? "\tapproval" : ""}`
+              `${entry.command}\t${entry.mutation ? "write" : "read"}${entry.approval ? "\tapproval" : ""}\n`
           )
-          .join("\n")}\n`
+          .join("")
       );
     });
   program

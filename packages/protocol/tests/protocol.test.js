@@ -36,6 +36,7 @@ import {
   isMutationCommand,
   isReadOnlyCommand,
   parseDaemonStopCloseReason,
+  searchCommands,
   supportsDryRun,
   validateDaemonInfo,
   validateDaemonShutdownAccepted,
@@ -8571,6 +8572,83 @@ describe("command descriptions and metadata", () => {
       );
       expect(moduleProtocol.getCommandMetadata(name)).toEqual(getCommandMetadata(name));
     }
+  });
+});
+
+describe("command catalog search", () => {
+  const lower = (value) => value.toLowerCase();
+  const paramNames = (name) =>
+    Object.keys(COMMAND_DEFINITIONS[name].paramsSchema.properties ?? {}).map(lower);
+  const tierOf = (name, word) => {
+    if (lower(name).includes(word)) return 0;
+    if (lower(COMMAND_DEFINITIONS[name].description).includes(word)) return 1;
+    return paramNames(name).some((key) => key.includes(word)) ? 2 : -1;
+  };
+  /** @param {string} query @param {readonly string[]} [names] */
+  const search = (query, names) => searchCommands(query, names) ?? [];
+  const singleWordOrder = (word) =>
+    [0, 1, 2].flatMap((tier) => DISCOVERABLE_COMMAND_NAMES.filter((name) => tierOf(name, word) === tier));
+
+  it("keeps exactly the commands that contain every word in some field", () => {
+    const words = ["actor", "item"];
+    const expected = DISCOVERABLE_COMMAND_NAMES.filter((name) =>
+      words.every((word) => tierOf(name, word) !== -1)
+    );
+    const result = search("actor item");
+    expect([...result].sort()).toEqual([...expected].sort());
+    expect(result.length).toBeLessThan(search("actor").length);
+  });
+
+  it("ignores case in the query and in the indexed fields", () => {
+    expect(search("ACTOR Item")).toEqual(search("actor item"));
+    expect(search("  journal\tPAGE  ")).toEqual(search("journal page"));
+  });
+
+  it("matches top-level parameter names that appear nowhere else", () => {
+    const [name, key] = DISCOVERABLE_COMMAND_NAMES.flatMap((candidate) =>
+      Object.keys(COMMAND_DEFINITIONS[candidate].paramsSchema.properties ?? {})
+        .filter((property) => tierOf(candidate, lower(property)) === 2)
+        .map((property) => [candidate, property])
+    )[0];
+    expect(search(key)).toContain(name);
+    expect(search(key.toUpperCase())).toContain(name);
+  });
+
+  it("ranks name matches above description matches above parameter matches, ties in registry order", () => {
+    expect(
+      new Set(["folder", "limit", "token"].flatMap((word) => search(word).map((name) => tierOf(name, word))))
+    ).toEqual(new Set([0, 1, 2]));
+    for (const word of ["folder", "limit", "token"]) {
+      expect(search(word), word).toEqual(singleWordOrder(word));
+    }
+    const ranked = search("journal page");
+    const bothInName = DISCOVERABLE_COMMAND_NAMES.filter(
+      (name) => name.includes("journal") && name.includes("page")
+    );
+    expect(ranked.slice(0, bothInName.length)).toEqual(bothInName);
+    expect(ranked.length).toBeGreaterThan(bothInName.length);
+  });
+
+  it("searches only the given names and keeps their order on ties", () => {
+    const actorNames = DISCOVERABLE_COMMAND_NAMES.filter((name) => familyOf(name) === "actor");
+    const result = search("item", actorNames);
+    expect(result.length).toBeGreaterThan(0);
+    expect(result).toEqual(search("item").filter((name) => actorNames.includes(name)));
+    expect(search("item", [])).toEqual([]);
+  });
+
+  it("matches special characters literally", () => {
+    expect(search(".")).toEqual([...DISCOVERABLE_COMMAND_NAMES]);
+    for (const query of [".*", "actor.*", "^actor", "actor(", "[item", "a|b", "\\d"]) {
+      expect(search(query), query).toEqual([]);
+    }
+    expect(search("scene.token")).toEqual(
+      DISCOVERABLE_COMMAND_NAMES.filter((name) => name.includes("scene.token"))
+    );
+  });
+
+  it("returns null for a query without words", () => {
+    for (const query of ["", "   ", "\t\n"]) expect(searchCommands(query)).toBeNull();
   });
 });
 

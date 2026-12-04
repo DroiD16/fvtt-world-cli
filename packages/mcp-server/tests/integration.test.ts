@@ -340,6 +340,19 @@ describe("MCP through the authenticated daemon", () => {
     expect(data.commands).toContainEqual(expect.objectContaining({ command: "actor.get", policy: "allow" }));
   });
 
+  it("keeps current policy on ranked search rows", async () => {
+    const { client } = await fixture({
+      handler: (request) => response(request.id, { approve: [], deny: ["actor.item.delete"] })
+    });
+    const { envelope } = await call(client, "command_list", { family: "actor", query: "item delete" });
+    const data = await fullData(client, envelope);
+    expect(data.policy.applied).toBe(true);
+    expect(data.commands[0]).toMatchObject({ command: "actor.item.delete", policy: "deny", mutation: true });
+    expect(data.commands.every((command: { command: string }) => command.command.startsWith("actor."))).toBe(
+      true
+    );
+  });
+
   it("continues a pending write through approval_await without resending the mutation", async () => {
     let approved = false;
     let originalId = "";

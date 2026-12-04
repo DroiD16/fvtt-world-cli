@@ -118,6 +118,8 @@ command mcp serve
 command commands
   aliases=[]
   summary=List discoverable protocol commands and whether each mutates world state
+  opt --family <name> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Only commands of this family, e.g. actor
+  opt --query <words> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Only commands whose name, description, or parameter names contain every word; best match first
 
 command schema
   aliases=[]
