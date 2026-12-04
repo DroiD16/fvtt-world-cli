@@ -26,6 +26,7 @@ describe("agent workflow", () => {
       expect(instructions.slice(0, 512)).toContain("unknown outcome");
       expect(instructions.slice(0, 512)).toContain("approval");
       expect(instructions.slice(0, 512)).toContain("workflow_guide");
+      expect(instructions.slice(0, 512)).toContain('{"query":');
     }
   });
 });
