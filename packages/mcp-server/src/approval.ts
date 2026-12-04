@@ -15,11 +15,6 @@ import type { Operation, ResultStore } from "./results.js";
 export const DEFAULT_APPROVAL_INLINE_WAIT_MS = 45_000;
 const RETENTION_MS = 15 * 60_000;
 const ADAPTER_PREFIX = "mcp-download-";
-const OUTCOME_CODES: Record<string, ApprovalOutcome> = {
-  APPROVAL_DENIED: "denied",
-  APPROVAL_TIMEOUT: "timeout",
-  APPROVAL_CANCELLED: "cancelled"
-};
 
 export interface CallScope {
   deadlineAt: number;
@@ -36,6 +31,7 @@ interface Context {
   pending?: ReturnType<typeof readPendingApproval>;
   wait?: ApprovalWait;
   approvalOutcome?: ApprovalOutcome;
+  recovered?: true;
   adapterId?: string;
   finalize?: (response: CommandResponseEnvelope) => Promise<unknown>;
   writing?: Promise<void>;
@@ -114,11 +110,11 @@ export function createApprovalManager(
       ["APPROVAL_UNKNOWN", "BRIDGE_DISCONNECTED", "BRIDGE_TIMEOUT", "FOG_RESET_UNCONFIRMED"].includes(
         response.error?.code ?? ""
       );
-    const approvalOutcome = context.approvalOutcome ?? OUTCOME_CODES[response.error?.code ?? ""];
+    const approvalOutcome = context.approvalOutcome;
     context.final = {
       operation: {
         ...context.identity,
-        ...(context.pending
+        ...(context.pending && (approvalOutcome || !context.recovered)
           ? {
               approval: {
                 approvalId: context.adapterId ?? context.pending.approvalId,
@@ -211,6 +207,7 @@ export function createApprovalManager(
     const context: Context = {
       identity: { command: "unknown" },
       owned: false,
+      recovered: true,
       expiresAt: Date.now() + RETENTION_MS
     };
     attachPending(
@@ -343,7 +340,8 @@ export function createApprovalManager(
       } catch (error) {
         if (serializeMcpError(error).details?.starting === true || scope.signal?.aborted) throw error;
       }
-      const response = await context.wait!.cancel();
+      const { envelope: response, outcome } = await context.wait!.cancel();
+      if (outcome) context.approvalOutcome = outcome;
       if (response.error?.details?.cancellation === "unconfirmed") return settle({ ...context }, response);
       return withCall(scope, (call) => finish(context, response, call));
     },

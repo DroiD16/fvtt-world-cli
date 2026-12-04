@@ -65,7 +65,7 @@ export type ApprovalPollResult = SettledStep | { kind: "pending"; pending: Pendi
 export interface ApprovalWait {
   pending: PendingApproval;
   poll(options?: ApprovalPollOptions): Promise<ApprovalPollResult>;
-  cancel(): Promise<CommandResponseEnvelope>;
+  cancel(): Promise<SettledStep>;
 }
 
 export interface ApprovalWaitOptions extends ApprovalWaitCoreOptions {
@@ -249,7 +249,7 @@ export function createApprovalWait({
     return { kind: "settled", envelope: response };
   }
 
-  async function cancel(): Promise<CommandResponseEnvelope> {
+  async function cancel(): Promise<SettledStep> {
     let response: CommandResponseEnvelope;
     try {
       response = await send({
@@ -258,38 +258,47 @@ export function createApprovalWait({
         timeoutMs: cancelTimeoutMs
       });
     } catch (error) {
-      return indeterminate(
-        `Cancellation of command ${command} could not be confirmed: the GM client could not be reached ` +
-          `(${describeTransportFailure(toTransportErrorEnvelope(error))}).`,
-        { cancellation: "unconfirmed" }
-      );
+      return {
+        kind: "settled",
+        envelope: indeterminate(
+          `Cancellation of command ${command} could not be confirmed: the GM client could not be reached ` +
+            `(${describeTransportFailure(toTransportErrorEnvelope(error))}).`,
+          { cancellation: "unconfirmed" }
+        )
+      };
     }
 
     if (!response.ok) {
-      return indeterminate(
-        `Cancellation of command ${command} could not be confirmed: the cancellation request itself failed ` +
-          `(${describeTransportFailure(response)}).`,
-        { cancellation: "unconfirmed" }
-      );
+      return {
+        kind: "settled",
+        envelope: indeterminate(
+          `Cancellation of command ${command} could not be confirmed: the cancellation request itself failed ` +
+            `(${describeTransportFailure(response)}).`,
+          { cancellation: "unconfirmed" }
+        )
+      };
     }
 
     const status = (response.result as { status?: unknown } | undefined)?.status;
     if (status === "cancelled") {
-      return outcomeEnvelope("cancelled");
+      return { kind: "settled", envelope: outcomeEnvelope("cancelled"), outcome: "cancelled" };
     }
 
     if (status === "resolved") {
       const settled = await pollOnce(undefined, 0);
       if (settled.kind === "settled") {
-        return settled.envelope;
+        return settled;
       }
     }
 
-    return indeterminate(
-      `Cancellation of command ${command} could not be confirmed: the GM client answered ` +
-        `"${String(status)}", so the decision had already left the cancellable state.`,
-      { cancellation: "unconfirmed", status: typeof status === "string" ? status : null }
-    );
+    return {
+      kind: "settled",
+      envelope: indeterminate(
+        `Cancellation of command ${command} could not be confirmed: the GM client answered ` +
+          `"${String(status)}", so the decision had already left the cancellable state.`,
+        { cancellation: "unconfirmed", status: typeof status === "string" ? status : null }
+      )
+    };
   }
 
   async function poll({
@@ -466,7 +475,7 @@ export async function awaitApprovalOutcome({
     }
     cancelling = true;
     onCancelRequested?.();
-    void wait.cancel().then((envelope) => settleCancellation({ kind: "settled", envelope }));
+    void wait.cancel().then(settleCancellation);
     pollAbort.abort();
   }
 

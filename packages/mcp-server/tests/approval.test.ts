@@ -179,6 +179,115 @@ describe("MCP approval continuation", () => {
     expect(download.operation).toMatchObject({ status: "succeeded" });
     expect(download.operation).not.toHaveProperty("approval");
   });
+  it.each([
+    ["timeout", "APPROVAL_TIMEOUT"],
+    ["cancelled", "APPROVAL_CANCELLED"]
+  ])("marks an approval that ended as %s with its outcome", async (outcome, code) => {
+    const send = vi.fn(async ({ command }) =>
+      command === "actor.update" ? pending() : localSuccessEnvelope({ status: "resolved", outcome })
+    );
+    const manager = createApprovalManager(harness(send));
+
+    const settled = await manager.execute("actor.update", {}, scope(1000));
+
+    expect(settled.operation).toMatchObject({
+      status: "failed",
+      error: { code },
+      approval: { approvalId, outcome }
+    });
+  });
+  it("marks a download that waited for approval with its continuation id", async () => {
+    const terminal = { ...localSuccessEnvelope({ content: "YWJj" }), id: "read-request" };
+    const send = vi.fn(async ({ command }) =>
+      command === "file.read"
+        ? { ...pending(), id: "read-request" }
+        : localSuccessEnvelope({ status: "resolved", outcome: "approved", response: terminal })
+    );
+    const manager = createApprovalManager(harness(send));
+
+    const download = await manager.execute("file.read", {}, scope(1000), {
+      tool: "file_download",
+      finalize: async () => ({ destinationPath: "destination", size: 3 })
+    });
+
+    expect(download.operation).toMatchObject({
+      status: "succeeded",
+      approval: { approvalId: expect.stringMatching(/^mcp-download-/), outcome: "approved" }
+    });
+  });
+  it.each([
+    ["succeeded", localSuccessEnvelope({ actor: { id: "actor" } })],
+    ["failed", localErrorEnvelope("DOCUMENT_NOT_FOUND", "Actor is gone", { actorId: "a" })]
+  ])(
+    "keeps the GM approval when a cancel arrives after the approved command %s",
+    async (status, response) => {
+      vi.useFakeTimers();
+      const send = vi.fn(async ({ command }) => {
+        if (command === "actor.update") return pending();
+        if (command === "approval.cancel") return localSuccessEnvelope({ status: "resolved" });
+        return localSuccessEnvelope({ status: "pending" });
+      });
+      const manager = createApprovalManager(harness(send));
+      const first = manager.execute("actor.update", {}, scope(1));
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await first).operation.status).toBe("approval_pending");
+      send.mockImplementation(async ({ command }) =>
+        command === "approval.cancel"
+          ? localSuccessEnvelope({ status: "resolved" })
+          : localSuccessEnvelope({
+              status: "resolved",
+              outcome: "approved",
+              response: { ...response, id: "initial-request" }
+            })
+      );
+
+      const cancelled = await manager.cancel(approvalId, scope());
+
+      expect(cancelled.operation).toMatchObject({ status, approval: { approvalId, outcome: "approved" } });
+      expect((await manager.await(approvalId, scope())).operation).toEqual(cancelled.operation);
+    }
+  );
+  it("marks a cancel that won the decision as cancelled", async () => {
+    vi.useFakeTimers();
+    const send = vi.fn(async ({ command }) => {
+      if (command === "actor.update") return pending();
+      if (command === "approval.cancel") return localSuccessEnvelope({ status: "cancelled" });
+      return localSuccessEnvelope({ status: "pending" });
+    });
+    const manager = createApprovalManager(harness(send));
+    const first = manager.execute("actor.update", {}, scope(1));
+    await vi.advanceTimersByTimeAsync(1);
+    await first;
+
+    const cancelled = await manager.cancel(approvalId, scope());
+
+    expect(cancelled.operation).toMatchObject({
+      status: "failed",
+      error: { code: "APPROVAL_CANCELLED" },
+      approval: { approvalId, outcome: "cancelled" }
+    });
+  });
+  it("marks an awaited id this adapter never saw only when the GM decision is known", async () => {
+    const send = vi.fn(async () =>
+      localErrorEnvelope("APPROVAL_UNKNOWN", "No such approval", { approvalId })
+    );
+    const unknown = await createApprovalManager(harness(send)).await(approvalId, scope());
+    expect(unknown.operation).toMatchObject({ status: "failed", error: { code: "APPROVAL_UNKNOWN" } });
+    expect(unknown.operation).not.toHaveProperty("approval");
+
+    send.mockResolvedValue(
+      localSuccessEnvelope({
+        status: "resolved",
+        outcome: "approved",
+        response: { ...localSuccessEnvelope({ actor: { id: "actor" } }), id: "initial-request" }
+      })
+    );
+    const recovered = await createApprovalManager(harness(send)).await(approvalId, scope());
+    expect(recovered.operation).toMatchObject({
+      status: "succeeded",
+      approval: { approvalId, outcome: "approved" }
+    });
+  });
   it("uses one download write across concurrent awaits and rejects lost adapter contexts", async () => {
     vi.useFakeTimers();
     let finishWrite: (value: unknown) => void = () => {};

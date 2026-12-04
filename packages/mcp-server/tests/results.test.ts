@@ -55,6 +55,17 @@ describe("MCP result delivery", () => {
     expect(JSON.parse(json)).toEqual({ text: '💫\n"\\é'.repeat(250) });
   });
 
+  it("keeps the approval marker of an operation in every cached slice", () => {
+    const store = new ResultStore({ inlineResultBytes: 1024 });
+    const approved = {
+      requestId: "request-one",
+      command: "actor.get",
+      approval: { approvalId: "abcdefghijklmNOPQRST12", outcome: "approved" }
+    };
+    const resultId = envelope(store.deliver(approved, "x".repeat(2000))).delivery.resultId!;
+    expect(envelope(store.fetch({ resultId, offset: 0 })).operation).toEqual(approved);
+  });
+
   it("selects escaped JSON Pointer keys and bounds a large selected object", () => {
     const store = new ResultStore({ inlineResultBytes: 1024 });
     const resultId = store.deliver(operation, {
