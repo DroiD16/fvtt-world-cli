@@ -22,10 +22,14 @@ Use typed commands through the bridge. Leave live world files and browser UI unt
 payloads reject raw ownership; use dedicated ownership commands. Executable region behaviors,
 protected module settings, and compendium editing remain outside the supported write paths.
 
-CLI example: `commands --json`, then `schema <command>` and `<command path> --help`.
-MCP example: `command_list`, then `command_describe`. Use `command_read` only for read-only
-commands, and `command_write` for mutations and other effects, including shows, reloads, and GM view
-changes.
+When the command name is unknown, search the catalog with words. A command matches when every word
+occurs in its name, description, or a parameter name; name matches come first.
+
+CLI example: `commands --query "move file" --json`, then `schema <command>` and
+`<command path> --help`.
+MCP example: `command_list` with `{"query":"move file"}`, then `command_describe`. Use
+`command_read` only for read-only commands, and `command_write` for mutations and other effects,
+including shows, reloads, and GM view changes.
 
 ## targets
 

@@ -84,7 +84,8 @@ daemon for `cli-daemon`. Compare the reported versions for `unknown`.
 
 Run `fvtt-world-cli commands --json` and continue only when `policy.applied` (top level, beside
 `result`) is true and the required command is present. If false, the output is the static registry
-and does not establish permission. `schema <command>` gives request fields; `<command path> --help`
+and does not establish permission. When the command name is unknown, search with
+`commands --query "<words>" --json`. `schema <command>` gives request fields; `<command path> --help`
 maps them to flags and names the result key. Dotted names map to spaced subcommands, such as
 `actor.item.update` to `actor item update`. `document get --uuid <uuid>` reads a document by UUID.
 

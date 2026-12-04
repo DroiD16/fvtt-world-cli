@@ -7,6 +7,7 @@ a running daemon and an open, paired GM session; see [Getting started](getting-s
 
 ```bash
 fvtt-world-cli commands --json
+fvtt-world-cli commands --query "move file" --json
 fvtt-world-cli schema actor.update
 fvtt-world-cli actor update --help
 ```
@@ -14,6 +15,10 @@ fvtt-world-cli actor update --help
 `commands` lists available operations, `schema` shows accepted protocol parameters, and `--help`
 shows CLI flags. Protocol names use dots; CLI commands use spaces. For example, `scene.token.get`
 becomes `scene token get`. Nested commands require the parent IDs as well as the target's ID.
+
+`commands --query` keeps the commands whose name, description, or parameter names contain every
+word, with name matches first. `--family` limits the list to one family, such as `actor`. MCP
+`command_list` takes the same `family` and `query` filters.
 
 With a bridge connected, discovery omits denied commands and marks approval requirements with
 `approval: true`. If the daemon or bridge is unavailable, it returns the static registry with
@@ -414,7 +419,7 @@ The tools are:
 | Tool | Use |
 |---|---|
 | `bridge_status` | Inspect daemon, world readiness, policy availability, and allowed local directories |
-| `command_list({family?})` | Discover commands and their current policy when a bridge is connected |
+| `command_list({family?, query?})` | Discover or search commands and their current policy when a bridge is connected |
 | `command_describe({name})` | Read the exact registry request schema and command metadata |
 | `command_read({name, params})` | Run a discoverable read-only command |
 | `command_write({name, params})` | Run a discoverable mutation or other effect |
