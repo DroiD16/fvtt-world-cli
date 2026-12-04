@@ -614,7 +614,6 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
 
   addImageOutputOptions(
     bindProtocolCommand(scene.command("snapshot"), "scene.snapshot")
-      .addHelpText("after", "\nThe render changes nothing in the world.")
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .option("--level-id <levelId>", "Level to render (Foundry v14; default: the scene's initial level)"),
     String(SCENE_SNAPSHOT_DEFAULT_SIZE)
