@@ -51,10 +51,7 @@ Any app that starts a local stdio MCP server uses one entry:
 ```
 
 Apps store this entry in different formats; the agent can translate it for its own app or tell you
-where it goes. The entry runs the installed binary, so updating the npm package updates the MCP
-server too. Desktop apps and Node.js installed through nvm often lack `fvtt-world-cli` on the app's
-`PATH`. In that case `command` takes the absolute path that `which fvtt-world-cli` prints
-(`where fvtt-world-cli` on Windows).
+where it goes.
 
 The server starts or reuses the local daemon. A Foundry world that opens while the daemon runs
 connects by itself. When the world was open first, the bridge has already given up on the missing
@@ -147,13 +144,15 @@ different releases refuse to connect, even when their command lists look the sam
 - Foundry module: *World CLI for Foundry VTT* updates from Foundry's module management screen,
   followed by a reload of the GM client.
 - npm package: `npm install -g fvtt-world-cli@latest` installs the new release of the CLI, the MCP
-  server, and the skill while the daemon is stopped. Ctrl+C stops the daemon in its terminal, and
-  `fvtt-world-cli bridge serve` then starts the new version. At startup the daemon refreshes
-  unmodified skill copies; [Agent skill](skill.md#staying-up-to-date) covers the rest.
+  server, and the skill. At startup a daemon refreshes unmodified skill copies;
+  [Agent skill](skill.md#staying-up-to-date) covers the rest.
+- Daemon started with `bridge serve`: the new release is installed while that daemon is stopped.
+  Ctrl+C stops it in its terminal, and `fvtt-world-cli bridge serve` then starts the new version.
 - MCP app: restarting the MCP connection starts the new server. It first asks an idle managed
   daemon of the old release to stop and then starts its own. A daemon still serving another client
   stays up, and the agent reports the version mismatch until that client has closed and the
-  connection restarts again.
+  connection restarts again. `fvtt-world-cli bridge stop`, or the `bridge_stop` tool, stops a
+  managed daemon on request.
 
 After both sides match, *Connect* or a reload of the GM client brings the bridge back, and the
 *World CLI* icon turns green. Existing browser pairings remain valid.
@@ -175,17 +174,17 @@ Removing the npm package or the MCP entry leaves this file alone. A managed daem
 at that moment exits by itself after its idle grace, 10 minutes by default, once no client,
 request, or protected result holds it; an open GM browser does not keep it alive.
 
-The daemon, not the CLI, changes pairings in the file, so the `auth` commands need a running
-daemon and otherwise fail with `DAEMON_UNAVAILABLE`. `mcp serve` starts one when its server
-starts and starts it again after an unexpected exit, but not after a daemon was stopped
-on purpose. `fvtt-world-cli bridge serve` in a second terminal starts one when none runs.
-`fvtt-world-cli auth list` shows the pairings and their ids,
-`fvtt-world-cli auth revoke <pairingId>` deletes one, and `fvtt-world-cli auth prune` deletes
-pairings idle for 30 days or a chosen number of days. The daemon refuses `auth` commands from
-another release with `UNSUPPORTED_PROTOCOL_VERSION`; `bridge status` shows the running daemon's
-version, also for a daemon of another release. Deleting the `fvtt-world-cli` configuration directory needs no daemon. It removes everything, and every
-browser then pairs again. The browser side keeps its credential until *Forget local* in the
-Authorization window removes it.
+The daemon, not the CLI, changes pairings in the file, so the `auth` commands need a running daemon
+and otherwise fail with `DAEMON_UNAVAILABLE`. `mcp serve` starts one when its server starts and
+starts it again after an unexpected exit, but not after a daemon was stopped on purpose.
+`fvtt-world-cli bridge serve` in a second terminal starts one when none runs. `fvtt-world-cli auth
+list` shows the pairings and their ids, `fvtt-world-cli auth revoke <pairingId>` deletes one, and
+`fvtt-world-cli auth prune` deletes pairings idle for 30 days or a chosen number of days. The daemon
+refuses `auth` commands from another release with `UNSUPPORTED_PROTOCOL_VERSION`; `bridge status`
+shows the running daemon's version, also for a daemon of another release. Deleting the
+`fvtt-world-cli` configuration directory needs no daemon. It removes everything, and every browser
+then pairs again. The browser side keeps its credential until *Forget local* in the Authorization
+window removes it.
 
 ## Troubleshooting
 

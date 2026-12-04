@@ -396,12 +396,11 @@ reclaimed). None of them contains a credential.
 
 `fvtt-world-cli mcp serve` serves MCP over stdio and starts or reuses the local managed daemon.
 The MCP process holds its daemon connection until the host disconnects. Logs use stderr; stdout
-contains only MCP messages. A stdio client runs the installed binary with the entry
-`{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }`, or with the absolute path of
-`fvtt-world-cli` as `command` when the client does not find it on its `PATH`. Restart the
-connection after upgrading so the process loads the new package. The Foundry module and daemon
-must match the client release. [Getting started](getting-started.md#how-the-agent-reaches-foundry)
-describes when an agent works through MCP and when through the CLI.
+contains only MCP messages. A stdio client starts it with an entry such as
+`{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }`. Restart the connection after
+upgrading so the process loads the new package. The Foundry module and daemon must match the
+client release. [Getting started](getting-started.md#how-the-agent-reaches-foundry) describes when
+an agent works through MCP and when through the CLI.
 
 `--allow-dir <path>` is repeatable and grants local file access beneath each selected directory.
 Explicit flags replace the optional `fileSourceDirectories` array in the version 3 local config.

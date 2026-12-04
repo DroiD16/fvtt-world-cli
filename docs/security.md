@@ -322,8 +322,7 @@ Fixes land in the latest release; earlier releases are not patched separately.
 ## MCP and local files
 
 The MCP server uses local stdio and the authenticated daemon client. stdout belongs exclusively to
-MCP; diagnostics go to stderr. The host's tool permission prompts do not replace command policy
-or Foundry's GM approval decisions. Public command dispatch excludes internal approval and policy
+MCP; diagnostics go to stderr. Public command dispatch excludes internal approval and policy
 operations. Pairing approval remains a human decision. The agent can ask the daemon to open the
 pairing page with `pairing_open`, but no tool accepts a pairing code or approves a request, and
 neither the page address nor its token reaches the agent.
@@ -345,10 +344,10 @@ attempt cleanup of an arbitrary external path. Existing destination files are no
 
 ### Host permissions and local state
 
-Tool permissions that an MCP host remembers, such as an *always allow* choice, cover calling a
-tool and never replace the command policy or a GM decision in Foundry. An *always allow* on
-`command_write` also covers commands such as `macro.execute`; only the world's command policy
-limits them.
+Tool permissions that an MCP host remembers, such as an *always allow* choice, cover calling a tool
+and never replace the command policy or a GM decision in Foundry. An *always allow* on
+`command_write` therefore also covers commands such as `macro.execute`; only the world's command
+policy limits them.
 
 The MCP server keeps no files of its own. The configuration, the device credential, the pairing
 page token, the pairings, and `logs/daemon.log` live in the per-user configuration directory,

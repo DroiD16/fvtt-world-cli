@@ -169,7 +169,6 @@ as `bridge serve --managed` from the same executable. Managed and hand-started d
 per-user configuration, lock, and lifecycle rules, so a daemon started either way serves both MCP
 and CLI clients when their releases match. The release pipeline builds no separate MCP artifact.
 
-Agents choose between the two interfaces by one rule that does not depend on the app: connected
-MCP tools first, the CLI with its skill otherwise, and a suggestion to connect MCP when the CLI is
-blocked. Whether an app offers a shell, network access, or a sandbox changes between app versions,
-so the project keeps no per-app list or recommendation.
+Whether an app offers a shell, network access, or a sandbox changes between app versions, so the
+project keeps no per-app list or recommendation; agents follow one
+[interface rule](getting-started.md#how-the-agent-reaches-foundry).

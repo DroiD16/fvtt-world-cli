@@ -75,11 +75,8 @@ Any app that starts a local stdio MCP server connects with one entry:
 ```
 
 The entry starts the installed binary, so the CLI, the skill, the MCP server, and the daemon have
-one version and update together. Desktop apps and Node.js installed through nvm often lack
-`fvtt-world-cli` on the app's `PATH`. In that case `command` takes the absolute path that
-`which fvtt-world-cli` prints (`where fvtt-world-cli` on Windows). The MCP server reaches local
-files only beneath folders named by repeated `--allow-dir <folder>` arguments or by the
-`fileSourceDirectories` configuration key.
+one version and update together. The MCP server reaches local files only beneath folders named by
+repeated `--allow-dir <folder>` arguments or by the `fileSourceDirectories` configuration key.
 
 The MCP server starts a local helper, the daemon, when the app starts the server. A Foundry world
 that opens while the daemon runs connects on its own. When the world was already open, the agent

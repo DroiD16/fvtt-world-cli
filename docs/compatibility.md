@@ -21,11 +21,10 @@ before preparing a patch; valid data from one version is not automatically valid
 
 ## Operating systems
 
-`mcp serve` runs in any app that starts a local stdio MCP server, and the CLI path has no
-app-specific parts. The repository's live smoke runs the CLI and the MCP server against both
-supported Foundry versions on Linux; that exercises the commands, not an agent app. No agent app
-has been checked with this release yet. On Windows and macOS, the managed daemon that `mcp serve`
-starts in the background and the `PATH` that desktop apps see have not been verified.
+The repository's live smoke runs the CLI and the MCP server against both supported Foundry versions
+on Linux; that exercises the commands, not an agent app. No agent app has been checked with this
+release yet. On Windows and macOS, the managed daemon that `mcp serve` starts in the background has
+not been verified.
 
 ## When an operation is unavailable
 
