@@ -4400,7 +4400,7 @@ describe("protocol contract", () => {
       expect(validate("cards.create", { data: { name: "D", type: "deck", folder: 0 } }).ok).toBe(false);
     });
 
-    it("pins the numeric bounds that make the two cores agree", () => {
+    it("checks numeric bounds for decks and their cards", () => {
       const data = COMMAND_DEFINITIONS["cards.create"].paramsSchema.properties.data;
       const cardSchema = data.properties.cards.items;
       for (const schema of [

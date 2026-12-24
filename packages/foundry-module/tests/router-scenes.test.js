@@ -173,15 +173,16 @@ describe("command router", () => {
       );
 
       expect(response.ok).toBe(true);
-      expect(response.result.sceneId).toBe("scene-1");
-      expect(response.result.thumbnail).toEqual({
-        thumb: null,
-        storedPath: scene.toObject().thumb,
-        sizeBytes: 1200,
-
-        outputWidth: 450,
-        outputHeight: 150,
-        persisted: true
+      expect(response.result).toStrictEqual({
+        sceneId: "scene-1",
+        thumbnail: {
+          thumb: null,
+          storedPath: scene.toObject().thumb,
+          sizeBytes: 1200,
+          outputWidth: 450,
+          outputHeight: 150,
+          persisted: true
+        }
       });
       expect(scene.createThumbnail).toHaveBeenCalledWith({ width: 300, height: 100 });
 
@@ -499,38 +500,20 @@ describe("command router", () => {
       );
 
       expect(response.ok).toBe(true);
-      expect(response.result.dryRun).toBe(true);
-      expect(response.result.thumbnail).toEqual({
-        thumb: null,
-        storedPath: null,
-        sizeBytes: null,
-        outputWidth: null,
-        outputHeight: null,
-        persisted: false
+      expect(response.result).toStrictEqual({
+        dryRun: true,
+        sceneId: "scene-1",
+        thumbnail: {
+          thumb: null,
+          storedPath: null,
+          sizeBytes: null,
+          outputWidth: null,
+          outputHeight: null,
+          persisted: false
+        }
       });
-
       expect(scene.createThumbnail).not.toHaveBeenCalled();
       expect(scene.update).not.toHaveBeenCalled();
-    });
-
-    it("pins the real success body and the dry-run body to the SAME key set", async () => {
-      const scene = globalThis.game.scenes.get("scene-1");
-      scene.createThumbnail = vi.fn(async () =>
-        thumbnailResult(makeThumbDataUrl(200), { width: 40, height: 40 })
-      );
-      installServerFilePathModel(scene);
-
-      const real = await routerFor().route(createRequest("scene.thumbnail.generate", { sceneId: "scene-1" }));
-      const dry = await routerFor().route(
-        createRequest("scene.thumbnail.generate", { sceneId: "scene-1", dryRun: true })
-      );
-
-      expect(real.ok).toBe(true);
-      expect(dry.ok).toBe(true);
-      expect(Object.keys(real.result).sort()).toEqual(["sceneId", "thumbnail"]);
-
-      expect(Object.keys(dry.result).sort()).toEqual(["dryRun", "sceneId", "thumbnail"]);
-      expect(Object.keys(dry.result.thumbnail).sort()).toEqual(Object.keys(real.result.thumbnail).sort());
     });
 
     it("rejects an over-cap thumbnail BEFORE persisting (thumbnail-bytes cap, always enforced)", async () => {
