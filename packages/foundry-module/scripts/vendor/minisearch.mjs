@@ -2,8 +2,8 @@
 /*
  * VENDORED THIRD-PARTY CODE — DO NOT EDIT.
  *
- * MiniSearch 7.2.0 — the search engine behind `world.search` (Stage 8).
- * Upstream: https://github.com/lucaong/minisearch  ·  npm package `minisearch@7.2.0`
+ * MiniSearch 7.3.0 — the search engine behind `world.search` (Stage 8).
+ * Upstream: https://github.com/lucaong/minisearch  ·  npm package `minisearch@7.3.0`
  *
  * This file is a BYTE-FAITHFUL copy of that package's `dist/es/index.js` with THIS HEADER
  * PREPENDED and nothing else changed. The claim is mechanical, not a promise: the test
@@ -11,12 +11,12 @@
  * packages/foundry-module/tests/search-index.test.js strips everything up to and including the
  * BEGIN sentinel below and asserts the remainder's sha256 equals the recorded upstream digest.
  *
- *   sha256(minisearch-7.2.0.tgz)      = cb3b8126a3ea65d6b387787294f0792b0ea4a40b70f8f37688066a5638e0218a
- *   sha256(package/dist/es/index.js)  = 0393b3ba253b809d5e55707c7b0875ef9b518a296a006c6739b28876e154edb3
- *   bytes                             = 78014 (76.2 KiB)
+ *   sha256(minisearch-7.3.0.tgz)      = 0a6204557f38083dd1c91d31add517e155d46e3ce27ae0a10bc52ec5442d4275
+ *   sha256(package/dist/es/index.js)  = 6238fbdab1bf25125c170e3430d7a2ff422d9ec2b6059c0075d562349991878a
+ *   bytes                             = 81880 (80.0 KiB)
  *
  * REGENERATE, never hand-edit:
- *   npm pack minisearch@7.2.0 && tar xzf minisearch-7.2.0.tgz
+ *   npm pack minisearch@7.3.0 && tar xzf minisearch-7.3.0.tgz
  *   cat <this header> package/dist/es/index.js > packages/foundry-module/scripts/vendor/minisearch.mjs
  * then update both digests above, the CHANGELOG entry and the test's expected digest.
  *
@@ -50,7 +50,7 @@
  *   DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
  *   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
-// --- BEGIN VENDORED minisearch@7.2.0 dist/es/index.js ---
+// --- BEGIN VENDORED minisearch@7.3.0 dist/es/index.js ---
 /** @ignore */
 const ENTRIES = 'ENTRIES';
 /** @ignore */
@@ -76,16 +76,27 @@ class TreeIterator {
         return value;
     }
     dive() {
-        if (this._path.length === 0) {
-            return { done: true, value: undefined };
+        while (this._path.length > 0) {
+            const { node, keys } = last$1(this._path);
+            const key = last$1(keys);
+            if (key === LEAF) {
+                if (node.has(LEAF)) {
+                    return { done: false, value: this.result() };
+                }
+            }
+            else {
+                // The tree might have been modified since the keys were collected, in
+                // which case the edge for this key might have been split or merged
+                const child = node.get(key) || findSubtree(node, key);
+                if (child !== undefined && child.size > 0) {
+                    this._path.push({ node: child, keys: Array.from(child.keys()) });
+                    continue;
+                }
+            }
+            // The entry was removed since the keys were collected: skip it
+            this.backtrack();
         }
-        const { node, keys } = last$1(this._path);
-        if (last$1(keys) === LEAF) {
-            return { done: false, value: this.result() };
-        }
-        const child = node.get(last$1(keys));
-        this._path.push({ node: child, keys: Array.from(child.keys()) });
-        return this.dive();
+        return { done: true, value: undefined };
     }
     backtrack() {
         if (this._path.length === 0) {
@@ -121,6 +132,25 @@ class TreeIterator {
 }
 const last$1 = (array) => {
     return array[array.length - 1];
+};
+// Finds the subtree at the given key of a node that has no edge for that key
+// anymore, because the edge was split (e.g. by setting another key sharing a
+// prefix with it) or merged with the one below (e.g. by deleting a key).
+const findSubtree = (node, key) => {
+    for (const k of node.keys()) {
+        if (k === LEAF) {
+            continue;
+        }
+        if (key.startsWith(k)) {
+            const child = node.get(k);
+            return key.length === k.length ? child : findSubtree(child, key.slice(k.length));
+        }
+        if (k.startsWith(key)) {
+            const subtree = new Map();
+            subtree.set(k.slice(key.length), node.get(k));
+            return subtree;
+        }
+    }
 };
 
 /* eslint-disable no-labels */
@@ -351,6 +381,12 @@ class SearchableMap {
      * found.
      */
     get(key) {
+        if (this._prefix) {
+            if (!key.startsWith(this._prefix)) {
+                return undefined;
+            }
+            key = key.slice(this._prefix.length);
+        }
         const node = lookup(this._tree, key);
         return node !== undefined ? node.get(LEAF) : undefined;
     }
@@ -360,6 +396,12 @@ class SearchableMap {
      * @return True if the key is in the map, false otherwise
      */
     has(key) {
+        if (this._prefix) {
+            if (!key.startsWith(this._prefix)) {
+                return false;
+            }
+            key = key.slice(this._prefix.length);
+        }
         const node = lookup(this._tree, key);
         return node !== undefined && node.has(LEAF);
     }
@@ -900,6 +942,10 @@ class MiniSearch {
             this._avgFieldLength = [];
             this._storedFields = new Map();
             this._nextId = 0;
+            this._currentVacuum = null;
+            this._enqueuedVacuum = null;
+            this._enqueuedVacuumConditions = defaultVacuumConditions;
+            this._dirtCount = 0;
         }
     }
     /**
@@ -1082,11 +1128,18 @@ class MiniSearch {
     }
     async performVacuuming(options, conditions) {
         const initialDirtCount = this._dirtCount;
+        const indexWhenVacuumStarted = this._index;
         if (this.vacuumConditionsMet(conditions)) {
             const batchSize = options.batchSize || defaultVacuumOptions.batchSize;
             const batchWait = options.batchWait || defaultVacuumOptions.batchWait;
             let i = 1;
             for (const [term, fieldsData] of this._index) {
+                // If the index changed between batches, removeAll() might have been
+                // called, and we are vacuuming a stale index, so the vacuum is
+                // cancelled
+                if (this._index !== indexWhenVacuumStarted) {
+                    return;
+                }
                 for (const [fieldId, fieldIndex] of fieldsData) {
                     for (const [shortId] of fieldIndex) {
                         if (this._documentIds.has(shortId)) {
@@ -1254,6 +1307,9 @@ class MiniSearch {
      *
      * ### Filtering results:
      *
+     * Filtering of the final results can be done by passing a filter function
+     * in the search options:
+     *
      * ```javascript
      * // Filter only results in the 'fiction' category (assuming that 'category'
      * // is a stored field)
@@ -1261,6 +1317,22 @@ class MiniSearch {
      *   filter: (result) => result.category === 'fiction'
      * })
      * ```
+     *
+     * When working with advanced combination of queries, then the given filter
+     * function will be run on the intermediate results.
+     *
+     * ```javascript
+     * miniSearch.search({
+     *   combineWith: 'OR',
+     *   queries: [{
+     *     queries: ['motorcycle art'],
+     *     filter: (result) => result.category === 'fiction'
+     *   }, {
+     *     queries: ['abstract art'],
+     *     filter: (result) => result.category === 'history'
+     *   }]
+     * })
+     * ````
      *
      * ### Wildcard query
      *
@@ -1334,20 +1406,8 @@ class MiniSearch {
         const searchOptionsWithDefaults = { ...globalSearchOptions, ...searchOptions };
         const rawResults = this.executeQuery(query, searchOptions);
         const results = [];
-        for (const [docId, { score, terms, match }] of rawResults) {
-            // terms are the matched query terms, which will be returned to the user
-            // as queryTerms. The quality is calculated based on them, as opposed to
-            // the matched terms in the document (which can be different due to
-            // prefix and fuzzy match)
-            const quality = terms.length || 1;
-            const result = {
-                id: this._documentIds.get(docId),
-                score: score * quality,
-                terms: Object.keys(match),
-                queryTerms: terms,
-                match
-            };
-            Object.assign(result, this._storedFields.get(docId));
+        for (const [docId, rawValue] of rawResults) {
+            const result = this.makeResult(docId, rawValue);
             if (searchOptionsWithDefaults.filter == null || searchOptionsWithDefaults.filter(result)) {
                 results.push(result);
             }
@@ -1610,9 +1670,18 @@ class MiniSearch {
             return this.executeWildcardQuery(searchOptions);
         }
         if (typeof query !== 'string') {
-            const options = { ...searchOptions, ...query, queries: undefined };
+            const options = { ...searchOptions, filter: undefined, ...query, queries: undefined };
             const results = query.queries.map((subquery) => this.executeQuery(subquery, options));
-            return this.combineResults(results, options.combineWith);
+            const combined = this.combineResults(results, options.combineWith);
+            // apply QueryCombination-level filter
+            if (options.filter) {
+                for (const [docId, rawValue] of combined) {
+                    const result = this.makeResult(docId, rawValue);
+                    if (!options.filter(result))
+                        combined.delete(docId);
+                }
+            }
+            return combined;
         }
         const { tokenize, processTerm, searchOptions: globalSearchOptions } = this._options;
         const options = { tokenize, processTerm, ...globalSearchOptions, ...searchOptions };
@@ -1765,14 +1834,28 @@ class MiniSearch {
             const fieldTermFreqs = fieldTermData.get(fieldId);
             if (fieldTermFreqs == null)
                 continue;
-            let matchingFields = fieldTermFreqs.size;
+            // If no document was discarded (dirt count is 0) we can simply use the
+            // size of fieldTermFreq to know how many documents contain the term.
+            // Otherwise we need to check which documents were discarded, and clean up
+            // as needed.
+            let matchingFields;
+            if (this._dirtCount === 0) {
+                matchingFields = fieldTermFreqs.size;
+            }
+            else {
+                matchingFields = 0;
+                for (const docId of fieldTermFreqs.keys()) {
+                    if (this._documentIds.has(docId)) {
+                        matchingFields += 1;
+                    }
+                    else {
+                        this.removeTerm(fieldId, docId, derivedTerm);
+                        fieldTermFreqs.delete(docId);
+                    }
+                }
+            }
             const avgFieldLength = this._avgFieldLength[fieldId];
             for (const docId of fieldTermFreqs.keys()) {
-                if (!this._documentIds.has(docId)) {
-                    this.removeTerm(fieldId, docId, derivedTerm);
-                    matchingFields -= 1;
-                    continue;
-                }
                 const docBoost = boostDocumentFn ? boostDocumentFn(this._documentIds.get(docId), derivedTerm, this._storedFields.get(docId)) : 1;
                 if (!docBoost)
                     continue;
@@ -1808,6 +1891,25 @@ class MiniSearch {
             }
         }
         return results;
+    }
+    /**
+     * @ignore
+     */
+    makeResult(docId, { score, terms, match }) {
+        // terms are the matched query terms, which will be returned to the user
+        // as queryTerms. The quality is calculated based on them, as opposed to
+        // the matched terms in the document (which can be different due to
+        // prefix and fuzzy match)
+        const quality = terms.length || 1;
+        const result = {
+            id: this._documentIds.get(docId),
+            score: score * quality,
+            terms: Object.keys(match),
+            queryTerms: terms,
+            match
+        };
+        Object.assign(result, this._storedFields.get(docId));
+        return result;
     }
     /**
      * @ignore

@@ -358,16 +358,16 @@ describe("world.search index core", () => {
     vi.restoreAllMocks();
   });
 
-  it("vendors MiniSearch 7.2.0 BYTE-FAITHFULLY apart from the header", () => {
-    const SENTINEL = "// --- BEGIN VENDORED minisearch@7.2.0 dist/es/index.js ---\n";
+  it("vendors MiniSearch 7.3.0 BYTE-FAITHFULLY apart from the header", () => {
+    const SENTINEL = "// --- BEGIN VENDORED minisearch@7.3.0 dist/es/index.js ---\n";
     const file = readFileSync(new URL("../scripts/vendor/minisearch.mjs", import.meta.url), "utf8");
     const start = file.indexOf(SENTINEL);
     expect(start, "the vendor sentinel line must be present").toBeGreaterThan(-1);
     const body = file.slice(start + SENTINEL.length);
     expect(createHash("sha256").update(body, "utf8").digest("hex")).toBe(
-      "0393b3ba253b809d5e55707c7b0875ef9b518a296a006c6739b28876e154edb3"
+      "6238fbdab1bf25125c170e3430d7a2ff422d9ec2b6059c0075d562349991878a"
     );
-    expect(Buffer.byteLength(body, "utf8")).toBe(78014);
+    expect(Buffer.byteLength(body, "utf8")).toBe(81880);
 
     expect(body.match(/^import[\s{]/gm)).toBeNull();
     expect(body.includes("require(")).toBe(false);
