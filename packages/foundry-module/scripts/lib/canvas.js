@@ -236,17 +236,12 @@ export function assertSceneViewed(sceneId) {
   }
 }
 
-/** @returns {any} */
-function resolveFogExplorationClass() {
-  return globalThis.CONFIG?.FogExploration?.documentClass ?? globalThis.FogExploration ?? null;
-}
-
 /**
  * @param {string} sceneId
  * @returns {Promise<string[]>}
  */
 export async function queryFogExplorationIds(sceneId) {
-  const documentClass = resolveFogExplorationClass();
+  const documentClass = globalThis.CONFIG?.FogExploration?.documentClass;
   const database = documentClass?.database;
   if (!documentClass || typeof database?.get !== "function") {
     throw createBridgeError(

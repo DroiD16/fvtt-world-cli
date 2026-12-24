@@ -683,7 +683,6 @@ describe("folder management", () => {
 
   it("folder.create accepts the extended field set and returns the full projection", async () => {
     folders.documentClass = makeFolderDocumentClass(vi.fn(async (data) => createDocument("f-new", data)));
-    globalThis.Folder = makeFolderDocumentClass(vi.fn(async (data) => createDocument("f-new", data)));
     const response = await router.route(
       createRequest("folder.create", {
         data: { name: "New", type: "Actor", description: "<p>x</p>", sorting: "m", sort: 5, color: "#123456" }
@@ -697,7 +696,6 @@ describe("folder management", () => {
       sort: 5,
       color: "#123456"
     });
-    delete globalThis.Folder;
   });
 
   it("folder.create rejects a create under a parent already at FOLDER_MAX_DEPTH", async () => {
@@ -868,20 +866,6 @@ describe("folder management", () => {
     expect(badSort.ok).toBe(false);
     expect(badSort.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
     expect(folders.documentClass.create).not.toHaveBeenCalled();
-  });
-
-  it("folder.create dry-run resolves the Folder class the same way the real create does (collection documentClass, then the deprecated global)", async () => {
-    folders.documentClass = undefined;
-    globalThis.Folder = makeFolderDocumentClass(vi.fn(async (data) => createDocument("f-global", data)));
-    try {
-      const response = await router.route(
-        createRequest("folder.create", { data: { name: "Fallback", type: "Actor" }, dryRun: true })
-      );
-      expect(response.ok).toBe(true);
-      expect(response.result.folder).toMatchObject({ id: null, name: "Fallback", description: "" });
-    } finally {
-      delete globalThis.Folder;
-    }
   });
 
   it("folder.update edits fields and clears color via null", async () => {

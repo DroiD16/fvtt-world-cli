@@ -1431,7 +1431,6 @@ describe("broadcast and maintenance commands", () => {
     }
 
     globalThis.game.messages.documentClass = undefined;
-    globalThis.ChatMessage.deleteDocuments = undefined;
     for (const dryRun of [false, true]) {
       const response = await router.route(createRequest("chat.flush", { dryRun }));
       expect(response.ok, `flush dryRun=${dryRun}`).toBe(false);

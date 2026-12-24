@@ -312,38 +312,18 @@ describe("command router", () => {
     expect(response.result.item._id).toBe("item-created");
   });
 
-  it("prefers collection.documentClass over the deprecated global on create", async () => {
-    const preferredCreate = vi.fn(async (data) => createDocument("item-preferred", data));
-    globalThis.game.items.documentClass = { create: preferredCreate };
-    const deprecatedGlobalCreate = vi.fn(async (data) => createDocument("item-from-global", data));
-    globalThis.Item = { create: deprecatedGlobalCreate };
-
+  it.each([
+    ["item", "items", { name: "Rope", type: "loot" }],
+    ["folder", "folders", { name: "Equipment", type: "Item" }],
+    ["user", "users", { name: "Test Player" }],
+    ["chat", "messages", { content: "Test" }]
+  ])("reports a missing %s class before previewing or creating", async (family, collection, data) => {
+    globalThis.game[collection].documentClass = undefined;
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-
-    const response = await router.route(
-      createRequest("item.create", { data: { name: "Rope", type: "loot" } })
-    );
-
-    expect(response.ok).toBe(true);
-    expect(response.result.item.id).toBe("item-preferred");
-    expect(preferredCreate).toHaveBeenCalledTimes(1);
-    expect(deprecatedGlobalCreate).not.toHaveBeenCalled();
-  });
-
-  it("falls back to the deprecated global when collection.documentClass is absent", async () => {
-    globalThis.game.items.documentClass = undefined;
-    const fallbackCreate = vi.fn(async (data) => createDocument("item-fallback", data));
-    globalThis.Item = { create: fallbackCreate };
-
-    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-
-    const response = await router.route(
-      createRequest("item.create", { data: { name: "Torch", type: "loot" } })
-    );
-
-    expect(response.ok).toBe(true);
-    expect(response.result.item.id).toBe("item-fallback");
-    expect(fallbackCreate).toHaveBeenCalledTimes(1);
+    for (const dryRun of [false, true]) {
+      const response = await router.route(createRequest(`${family}.create`, { data, dryRun }));
+      expect(response.error?.code).toBe("BRIDGE_NOT_READY");
+    }
   });
 
   it("clones and deletes world items", async () => {

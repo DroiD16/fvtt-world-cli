@@ -541,15 +541,6 @@ describe("value serializer — boxed primitives and Foundry Color", () => {
     expect(serialize(new ColorStub(0x1000000))).toBe("");
   });
 
-  it("resolves the Color class from the global alias", () => {
-    globalThis.Color = ColorStub;
-    try {
-      expect(serialize(new ColorStub(0x102030))).toBe("#102030");
-    } finally {
-      delete globalThis.Color;
-    }
-  });
-
   it("falls back to the NUMERIC value for a Number subclass when no Color class is resolvable", () => {
     class Boxed extends Number {}
     expect(serialize(new Boxed(42))).toBe(42);

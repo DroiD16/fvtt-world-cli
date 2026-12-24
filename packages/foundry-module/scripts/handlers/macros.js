@@ -8,7 +8,7 @@ import {
   cloneDocument,
   computeDocumentUpdateDiff,
   createMacro,
-  getWorldDocumentClass,
+  resolveWorldDocumentClass,
   previewDocumentUpdate,
   previewMacroCreate,
   updateWorldDocumentMany
@@ -166,12 +166,12 @@ function resolveMacroScope(scope) {
  * @param {any} token
  */
 function resolveMacroSpeaker(actor, token) {
-  const getSpeaker = /** @type {any} */ (globalThis).ChatMessage?.getSpeaker;
-  if (typeof getSpeaker !== "function") {
+  const ChatMessage = resolveWorldDocumentClass("ChatMessage");
+  if (typeof ChatMessage?.getSpeaker !== "function") {
     return null;
   }
 
-  return getSpeaker.call(globalThis.ChatMessage, {
+  return ChatMessage.getSpeaker({
     ...(actor ? { actor } : null),
     ...(token ? { token } : null)
   });
@@ -482,7 +482,7 @@ export function createMacroHandlers() {
         dryRun: isDryRun(params),
         resolve: (_id, index) => elements[index].macro,
         prepare: (patch) => patch,
-        documentClass: getWorldDocumentClass("Macro"),
+        documentClass: resolveWorldDocumentClass("Macro"),
         diff: (document, patch) => computeDocumentUpdateDiff(document, patch),
         mergePreview: (document, patch) => previewDocumentUpdate(document, patch),
         update: (entries) => updateWorldDocumentMany("Macro", entries, { diff: false }),

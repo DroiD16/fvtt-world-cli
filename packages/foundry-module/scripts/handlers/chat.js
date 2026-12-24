@@ -20,7 +20,7 @@ async function buildChatMessageData(params) {
   }
 
   if (data.speaker === undefined || data.speaker === null) {
-    const ChatMessageClass = globalThis.ChatMessage;
+    const ChatMessageClass = getMessagesCollection().documentClass;
     if (typeof ChatMessageClass?.getSpeaker === "function") {
       data.speaker = ChatMessageClass.getSpeaker({ user: globalThis.game?.user });
     }
@@ -73,7 +73,7 @@ export function createChatHandlers() {
       const messages = getMessagesCollection();
       const count = messages.size ?? Array.from(messages).length;
 
-      const DocumentClass = messages.documentClass ?? globalThis.ChatMessage;
+      const DocumentClass = messages.documentClass;
       if (typeof DocumentClass?.deleteDocuments !== "function") {
         throw createBridgeError(
           ERROR_CODES.BRIDGE_NOT_READY,

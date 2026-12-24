@@ -4,15 +4,13 @@ import {
   assertFolderCreateParentValid,
   assertFolderDeleteCascadeSafe,
   assertFolderReparentValid,
-  createFolder,
   getFolderById,
   getFolderChildren,
   getFolderDescendants,
-  getFolderDirectContents,
-  resolveFolderDocumentClass
+  getFolderDirectContents
 } from "../lib/folders.js";
 import { getFoldersCollection } from "../lib/game-collections.js";
-import { previewDocumentCreate } from "../lib/world-docs.js";
+import { createWorldDocument, previewDocumentCreate, resolveWorldDocumentClass } from "../lib/world-docs.js";
 import { updateDocument } from "../lib/write-confirmation.js";
 import { createBridgeError } from "../lib/errors.js";
 import { createMutationQueue } from "../lib/mutation-queue.js";
@@ -265,11 +263,11 @@ export function createFolderHandlers() {
         assertFolderCreateParentValid(params.data?.folder ?? null, params.data?.type ?? null);
 
         if (isDryRun(params)) {
-          const preview = previewDocumentCreate(resolveFolderDocumentClass(), params.data);
+          const preview = previewDocumentCreate(resolveWorldDocumentClass("Folder"), params.data);
           return dryRunResponse({ folder: serializeFolder(preview) });
         }
 
-        const folder = await createFolder(params.data);
+        const folder = await createWorldDocument("Folder", params.data);
         return {
           folder: serializeFolder(folder, folderCounts(folder))
         };

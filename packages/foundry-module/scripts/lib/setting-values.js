@@ -130,8 +130,7 @@ export function isDataModelInstance(value) {
 }
 
 export function getColorClass() {
-  const scope = /** @type {any} */ (globalThis);
-  const Color = scope.foundry?.utils?.Color ?? scope.Color;
+  const Color = /** @type {any} */ (globalThis).foundry?.utils?.Color;
 
   return typeof Color === "function" && typeof Color.prototype === "object" && Color.prototype !== null
     ? Color
