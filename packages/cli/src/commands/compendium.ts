@@ -1,22 +1,32 @@
-import { executeRemoteCommand } from "../exec.js";
 import type { Command } from "commander";
 
-import { parseCompendiumFieldsList, parseCompendiumIncludeFields, parseIdList } from "../parse.js";
+import { executeRemoteCommand } from "../exec.js";
+import { parseCompendiumFieldsList, parseIdList, parseIncludeFor } from "../parse.js";
 import {
+  type NameFilterOptions,
+  type PaginationOptions,
   type RegistrationContext,
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand,
+  protocolCommandOf
 } from "./shared.js";
 
-interface CompendiumGetOptions {
+interface IndexCompendiumOptions extends NameFilterOptions, PaginationOptions {
+  pack: string;
+  exact?: boolean;
+  fields?: string[];
+}
+
+interface GetCompendiumEntryOptions {
   pack: string;
   entryId: string;
   include?: string[];
 }
 
-interface CompendiumGetManyOptions {
+interface GetManyCompendiumEntriesOptions {
   pack: string;
   ids: string[];
   include?: string[];
@@ -26,7 +36,7 @@ function addCompendiumIncludeOption(command: Command): Command {
   return command.option(
     "--include <fields>",
     "Comma-separated extra fields to include (allowed: effects)",
-    parseCompendiumIncludeFields
+    parseIncludeFor(protocolCommandOf(command))
   );
 }
 
@@ -36,19 +46,23 @@ export function registerCompendium({ program, dependencies }: RegistrationContex
     "afterAll",
     "\nResult key (--json): .result.packs[] (list), .result.entries[] (index), .result.document (get — Foundry's raw source object plus id, compendiumSource and duplicateSource), .result.entries[] (get-many — one get result per requested id, in request order)."
   );
-  addPaginationOptions(compendium.command("list")).action(async function listCompendiums(options: {
-    limit?: number;
-    offset?: number;
-  }) {
-    await executeRemoteCommand({
-      commandName: "compendium.list",
-      params: paginationParams(options),
-      command: this,
-      dependencies
-    });
-  });
+  addPaginationOptions(bindProtocolCommand(compendium.command("list"), "compendium.list")).action(
+    async function listCompendiums(options: PaginationOptions) {
+      await executeRemoteCommand({
+        commandName: "compendium.list",
+        params: paginationParams(options),
+        command: this,
+        dependencies
+      });
+    }
+  );
   addNameFilterOption(
-    addPaginationOptions(compendium.command("index").requiredOption("--pack <pack>", "Compendium pack id"))
+    addPaginationOptions(
+      bindProtocolCommand(compendium.command("index"), "compendium.index").requiredOption(
+        "--pack <pack>",
+        "Compendium pack id"
+      )
+    )
   )
     .option("--exact", "Match the --name filter as a case-insensitive full-string equality (not substring)")
     .option(
@@ -56,14 +70,7 @@ export function registerCompendium({ program, dependencies }: RegistrationContex
       "Comma-separated extra index dot-paths to include (via pack.getIndex({fields})), returned at their paths",
       parseCompendiumFieldsList
     )
-    .action(async function indexCompendium(options: {
-      pack: string;
-      name?: string;
-      exact?: boolean;
-      fields?: string[];
-      limit?: number;
-      offset?: number;
-    }) {
+    .action(async function indexCompendium(options: IndexCompendiumOptions) {
       await executeRemoteCommand({
         commandName: "compendium.index",
         params: {
@@ -78,15 +85,14 @@ export function registerCompendium({ program, dependencies }: RegistrationContex
       });
     });
   addCompendiumIncludeOption(
-    compendium
-      .command("get")
+    bindProtocolCommand(compendium.command("get"), "compendium.get")
       .requiredOption("--pack <pack>", "Compendium pack id")
       .requiredOption("--entry-id <entryId>", "Compendium entry id")
       .addHelpText(
         "after",
         "\nA UUID Compendium.<scope>.<pack>.<Type>.<entryId> splits into --pack <scope>.<pack> and --entry-id <entryId>."
       )
-  ).action(async function getCompendiumEntry(options: CompendiumGetOptions) {
+  ).action(async function getCompendiumEntry(options: GetCompendiumEntryOptions) {
     await executeRemoteCommand({
       commandName: "compendium.get",
       params: {
@@ -99,12 +105,10 @@ export function registerCompendium({ program, dependencies }: RegistrationContex
     });
   });
   addCompendiumIncludeOption(
-    compendium
-      .command("get-many")
-      .description("Read several entries of one compendium pack in a single call")
+    bindProtocolCommand(compendium.command("get-many"), "compendium.get-many")
       .requiredOption("--pack <pack>", "Compendium pack id")
       .requiredOption("--ids <list>", "Comma-separated entry ids (atomic: all must exist)", parseIdList)
-  ).action(async function getManyCompendiumEntries(options: CompendiumGetManyOptions) {
+  ).action(async function getManyCompendiumEntries(options: GetManyCompendiumEntriesOptions) {
     await executeRemoteCommand({
       commandName: "compendium.get-many",
       params: {

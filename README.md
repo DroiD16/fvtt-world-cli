@@ -38,30 +38,47 @@ See [Commands](docs/commands.md) for command families and usage examples.
 
 ## Setting up
 
-The simplest setup is one step: point your AI agent at this repository and ask it to set up
-World CLI for Foundry VTT. Then follow its lead. It will most likely ask you to install the module in
-Foundry and click *Pair* there, and it handles the rest itself.
+One step always happens in Foundry itself: install the *World CLI for Foundry VTT* module
+(Foundry VTT v13–v14) by pasting this manifest URL into the *Install Module* dialog, then enable
+the module in the target world.
 
-### Manual setup
+```
+https://github.com/DroiD16/fvtt-world-cli/releases/latest/download/module.json
+```
 
-Two pieces install separately and pair on first run: the CLI on your machine and a bridge module in
-Foundry. The CLI connects to the module in your open GM session, and through that connection the
-agent works with the world.
+Everything else starts with the npm package (Node.js 20 or newer) and its packaged skill:
 
-1. Install the CLI (Node.js 20+):
+```bash
+npm install -g fvtt-world-cli
+fvtt-world-cli skill install
+```
 
-   ```bash
-   npm install -g fvtt-world-cli
-   ```
+The simplest setup is to point your AI agent at this repository and ask it to set up World CLI
+for Foundry VTT. Depending on the app, the agent runs these commands itself, runs them after you
+confirm, or asks you to run them.
 
-2. Install the module (Foundry VTT v13–v14): paste the manifest URL into Foundry's
-   *Install Module* dialog, then enable the module in the target world:
+An installed skill stays current on its own: after a package update, the bridge daemon refreshes
+it at startup. A copy you have edited locally is never replaced automatically.
+[Getting started](docs/getting-started.md) explains when the agent works through MCP tools and when
+through the CLI.
 
-   ```
-   https://github.com/DroiD16/fvtt-world-cli/releases/latest/download/module.json
-   ```
+### MCP
 
-3. Start the daemon and leave it running:
+Any app that starts a local stdio MCP server connects with one entry:
+
+```json
+{ "command": "fvtt-world-cli", "args": ["mcp", "serve"] }
+```
+
+[Getting started](docs/getting-started.md#connect-an-mcp-app) covers local file access, the first
+connection, and pairing.
+
+### CLI
+
+The CLI runs on your machine and connects to the module in your open GM session. By hand, after
+installing the package and the skill:
+
+1. Start the daemon and leave it running:
 
    ```bash
    fvtt-world-cli bridge serve
@@ -70,47 +87,30 @@ agent works with the world.
    Keep this terminal open and use a second terminal for the remaining commands. Keep the target
    world open in Foundry, logged in as a GM.
 
-4. Pair the browser: choose *Pair* in the module's Authorization window, reachable from the
-   *World CLI* group in the scene controls or from the module's settings. Then approve the request
-   from the terminal. It shows the requesting origin, world, GM, and browser, and asks for a yes
-   or no:
+2. Pair the browser: choose *Pair* in the module's Authorization window, reachable from the
+   *World CLI* group in the scene controls or from the module's settings. The daemon opens a
+   pairing approval page in your default browser; check that its code matches the one Foundry
+   shows and that its Foundry address is yours, then approve it there. The terminal works too.
+   This command shows the requesting origin, world, GM, and browser, and asks for a yes or no:
 
    ```bash
    fvtt-world-cli auth
    ```
 
-5. Check the connection in Foundry. The *World CLI* icon in the scene controls turns green when
+3. Check the connection in Foundry. The *World CLI* icon in the scene controls turns green when
    connected. Open *Bridge status* from the same group to see the connection details.
 
-6. Optionally, install the packaged skill into your AI agent; the next section explains what it
-   does:
-
-   ```bash
-   fvtt-world-cli skill install
-   ```
-
 Pairing happens once per browser; afterwards the bridge reconnects on its own whenever the daemon
-and a paired GM client are both up. [Getting started](docs/getting-started.md) walks through the
-first run in detail. The canonical executable is `fvtt-world-cli`; `worldctl` is an equivalent
-short alias.
-
-## Handing it to your agent
-
-The package ships `foundry-world-editor`, an installable [Agent Skill](docs/skill.md) that teaches
-an agent to drive the CLI safely. It follows the open Agent Skills standard, so the same skill
-works in Claude Code, Codex, and other agents that read `SKILL.md` files.
-
-An installed skill stays current on its own: after a package update, the bridge daemon refreshes
-it at startup. A copy you have edited locally is never replaced automatically, so your own
-instructions survive updates.
+and a paired GM client are both up. The canonical executable is `fvtt-world-cli`; `worldctl` is an
+equivalent short alias.
 
 ## Built to be trusted with a live world
 
 You control which browser connects and which commands the agent may run. The main safeguards are:
 
 - The daemon accepts connections only from your machine, with no internet-facing mode.
-- Nothing connects without your approval: every browser pairs once through an explicit yes at your
-  terminal, and no secrets are printed along the way.
+- Nothing connects without your approval: every browser pairs once through an explicit yes on the
+  local approval page or at your terminal, and no secrets are printed along the way.
 - Foundry remains the authority: every change runs through the same Document APIs and validation
   the UI uses, under the GM's permissions.
 - Any change can be previewed before it happens: a global `--dry-run` flag runs the same

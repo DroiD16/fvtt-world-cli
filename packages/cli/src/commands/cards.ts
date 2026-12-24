@@ -15,6 +15,8 @@ import {
 } from "../params.js";
 import { addCardFieldOptions, addCardsFieldOptions } from "./field-options.js";
 import {
+  type NameFilterOptions,
+  type PaginationOptions,
   type RegistrationContext,
   type WorldListOptions,
   addWorldListOptions,
@@ -24,10 +26,78 @@ import {
   addPaginationOptions,
   nameFilterParams,
   paginationParams,
+  bindProtocolCommand,
   worldListParams,
   DELETE_RESULT_KEY_HELP
 } from "./shared.js";
 import { write } from "../deps.js";
+
+interface CardsScopeOptions {
+  cardsId: string;
+}
+
+interface CardScopeOptions extends CardsScopeOptions {
+  cardId: string;
+}
+
+interface CardsActionOptions extends CardsScopeOptions {
+  chat?: boolean;
+  idempotencyKey?: string;
+}
+
+interface GetManyCardsOptions {
+  ids: string[];
+}
+
+interface CreateCardsOptions extends CardsFieldOptions {
+  name: string;
+  type: string;
+  cardsJson?: string;
+  dataJson?: string;
+}
+
+interface UpdateCardsOptions extends CardsFieldOptions, CardsScopeOptions {
+  patchJson?: string;
+}
+
+interface CloneCardsOptions extends CardsFieldOptions, CardsScopeOptions {
+  patchJson?: string;
+}
+
+interface DealCardsOptions extends CardsActionOptions {
+  to: string[];
+  count?: number;
+  how?: string;
+}
+
+interface DrawCardsOptions extends CardsActionOptions {
+  from: string;
+  count?: number;
+  how?: string;
+}
+
+interface PassCardsOptions extends CardsActionOptions {
+  to: string;
+  cardIds: string[];
+}
+
+interface ListDeckCardsOptions extends NameFilterOptions, PaginationOptions {
+  cardsId?: string;
+}
+
+interface CreateCardOptions extends CardFieldOptions, CardsScopeOptions {
+  name: string;
+  type?: string;
+  dataJson?: string;
+}
+
+interface UpdateCardOptions extends CardFieldOptions, CardScopeOptions {
+  patchJson?: string;
+}
+
+interface CloneCardOptions extends CardFieldOptions, CardScopeOptions {
+  patchJson?: string;
+}
 
 export function registerCards({ program, dependencies }: RegistrationContext) {
   const { registerOwnershipSet, registerCompendiumImport } = createSharedRegistrars(dependencies);
@@ -71,18 +141,19 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
     commandName: "cards.ownership.set",
     noun: "cards"
   });
-  addWorldListOptions(cards.command("list")).action(async function listCards(options: WorldListOptions) {
-    await executeRemoteCommand({
-      commandName: "cards.list",
-      params: worldListParams(options),
-      command: this,
-      dependencies
-    });
-  });
-  cards
-    .command("get")
+  addWorldListOptions(bindProtocolCommand(cards.command("list"), "cards.list")).action(
+    async function listCards(options: WorldListOptions) {
+      await executeRemoteCommand({
+        commandName: "cards.list",
+        params: worldListParams(options),
+        command: this,
+        dependencies
+      });
+    }
+  );
+  bindProtocolCommand(cards.command("get"), "cards.get")
     .requiredOption("--cards-id <cardsId>", "Card stack id")
-    .action(async function getCards(options: { cardsId: string }) {
+    .action(async function getCards(options: CardsScopeOptions) {
       await executeRemoteCommand({
         commandName: "cards.get",
         params: { cardsId: options.cardsId },
@@ -90,10 +161,9 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  cards
-    .command("get-many")
+  bindProtocolCommand(cards.command("get-many"), "cards.get-many")
     .requiredOption("--ids <list>", "Comma-separated card stack ids (atomic: all must exist)", parseIdList)
-    .action(async function getManyCards(options: { ids: string[] }) {
+    .action(async function getManyCards(options: GetManyCardsOptions) {
       await executeRemoteCommand({
         commandName: "cards.get-many",
         params: { ids: options.ids },
@@ -102,7 +172,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   addCardsFieldOptions(
-    addIdempotencyKeyOption(cards.command("create"))
+    addIdempotencyKeyOption(bindProtocolCommand(cards.command("create"), "cards.create"))
       .requiredOption("--name <name>", "Card stack name")
       .addOption(
         new Option("--type <type>", "Stack kind (CREATE-ONLY — it cannot be changed later)")
@@ -116,9 +186,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       'Inline cards as a JSON array; each entry REQUIRES `name`, e.g. [{"name":"Ace of Spades","suit":"S","value":1}]. Supplied card ids are NOT kept (Foundry re-mints them). `drawn`/`origin` are NOT accepted at all — the closed card schema rejects them, because card movement state belongs to the action verbs (a real create would also have forced `drawn:false`).'
     )
     .option("--data-json <json>", "Extra stack fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createCardsCommand(
-      options: CardsFieldOptions & { name: string; type: string; cardsJson?: string; dataJson?: string }
-    ) {
+    .action(async function createCardsCommand(options: CreateCardsOptions) {
       await executeRemoteCommand({
         commandName: "cards.create",
         params: createCardsCreateParams(options),
@@ -127,16 +195,13 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   addCardsFieldOptions(
-    cards
-      .command("update")
+    bindProtocolCommand(cards.command("update"), "cards.update")
       .requiredOption("--cards-id <cardsId>", "Card stack id")
       .option("--name <name>", "New stack name"),
     "update"
   )
     .option("--patch-json <json>", "Extra stack patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updateCardsCommand(
-      options: CardsFieldOptions & { cardsId: string; patchJson?: string }
-    ) {
+    .action(async function updateCardsCommand(options: UpdateCardsOptions) {
       await executeRemoteCommand({
         commandName: "cards.update",
         params: createCardsUpdateParams(options),
@@ -145,18 +210,18 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   addCardsFieldOptions(
-    addIdempotencyKeyOption(cards.command("clone"))
-      .description(
-        "Copy a card stack. The copied CARDS get NEW ids and arrive drawn=false while keeping their `origin`, so a cloned hand's cards can never be returned to their origin deck — see .result.cardsCopy."
+    addIdempotencyKeyOption(
+      bindProtocolCommand(cards.command("clone"), "cards.clone").addHelpText(
+        "after",
+        "\nA cloned hand's cards can never be returned to their origin deck; .result.cardsCopy lists the copies."
       )
+    )
       .requiredOption("--cards-id <cardsId>", "Source card stack id")
       .option("--name <name>", "Name override for the clone"),
     "clone"
   )
     .option("--patch-json <json>", "Override fields for the clone as a JSON object (merged last)")
-    .action(async function cloneCardsCommand(
-      options: CardsFieldOptions & { cardsId: string; patchJson?: string }
-    ) {
+    .action(async function cloneCardsCommand(options: CloneCardsOptions) {
       await executeRemoteCommand({
         commandName: "cards.clone",
         params: createCardsCloneParams(options),
@@ -164,16 +229,18 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  addIdempotencyKeyOption(cards.command("delete"))
-    .description(
-      "Delete a card stack. Foundry RECALLS it first (Cards#_preDelete), so this also mutates OTHER stacks and posts one unsuppressible chat notification — run with --dry-run to see the full affected set."
+  addIdempotencyKeyOption(
+    bindProtocolCommand(cards.command("delete"), "cards.delete").addHelpText(
+      "after",
+      "\nThe recall also changes OTHER stacks and posts one chat notification that cannot be suppressed. Run with --dry-run to see the full affected set."
     )
+  )
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .addHelpText(
       "after",
       "\nResult key (--json): .result.id, .result.deleted, .result.recall (every affected stack and card id) and .result.chatNotification."
     )
-    .action(async function deleteCards(options: { cardsId: string }) {
+    .action(async function deleteCards(options: CardsScopeOptions) {
       await executeRemoteCommand({
         commandName: "cards.delete",
         params: { cardsId: options.cardsId },
@@ -206,16 +273,11 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
     " its notification).";
   cards.addHelpText("after", cardsActionHelp);
 
-  addIdempotencyKeyOption(cards.command("shuffle"))
+  addIdempotencyKeyOption(bindProtocolCommand(cards.command("shuffle"), "cards.shuffle"))
     .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
-    .description("Randomize the sort order of every card in a stack (Foundry's Cards#shuffle).")
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .option("--no-chat", "Suppress Foundry's chat notification")
-    .action(async function shuffleCards(options: {
-      cardsId: string;
-      chat?: boolean;
-      idempotencyKey?: string;
-    }) {
+    .action(async function shuffleCards(options: CardsActionOptions) {
       await executeRemoteCommand({
         commandName: "cards.shuffle",
         params: {
@@ -228,14 +290,16 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  addIdempotencyKeyOption(cards.command("reset"))
-    .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
-    .description(
-      "Recall a stack (Foundry's Cards#recall). A DECK pulls its cards back out of EVERY other stack; a HAND/PILE pushes its cards back to their origin decks. Run with --dry-run to see every affected stack first."
+  addIdempotencyKeyOption(
+    bindProtocolCommand(cards.command("reset"), "cards.reset").addHelpText(
+      "after",
+      "\nRun with --dry-run to see every affected stack first."
     )
+  )
+    .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .option("--no-chat", "Suppress Foundry's chat notification")
-    .action(async function resetCards(options: { cardsId: string; chat?: boolean; idempotencyKey?: string }) {
+    .action(async function resetCards(options: CardsActionOptions) {
       await executeRemoteCommand({
         commandName: "cards.reset",
         params: {
@@ -248,15 +312,15 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  cards
-    .command("deal")
-    .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
-    .description(
-      "Deal cards FROM --cards-id TO each --to stack (each receives --count). Requires --idempotency-key: a retry deals ANOTHER batch." +
+  bindProtocolCommand(cards.command("deal"), "cards.deal")
+    .addHelpText(
+      "after",
+      "\nRequires --idempotency-key: a retry deals ANOTHER batch." +
         " NEVER use this to give dealt cards BACK: `deal` has no return-to-origin branch, so dealing a card into a stack that already holds its id" +
         " DESTROYS it (Foundry rejects the destination's create while the source-side delete in the same batch lands) — use `cards pass --card-ids`" +
         " or `cards draw` from the origin stack instead. An UNAVOIDABLE collision is refused with INVALID_PARAMS; an avoidable one is left to Foundry."
     )
+    .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
     .requiredOption("--cards-id <cardsId>", "SOURCE card stack id (the stack dealt FROM)")
     .requiredOption(
       "--idempotency-key <key>",
@@ -273,14 +337,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       ).choices([...CARDS_DRAW_MODES])
     )
     .option("--no-chat", "Suppress Foundry's chat notification")
-    .action(async function dealCards(options: {
-      cardsId: string;
-      to: string[];
-      count?: number;
-      how?: string;
-      chat?: boolean;
-      idempotencyKey?: string;
-    }) {
+    .action(async function dealCards(options: DealCardsOptions) {
       await executeRemoteCommand({
         commandName: "cards.deal",
         params: {
@@ -296,12 +353,9 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  cards
-    .command("draw")
+  bindProtocolCommand(cards.command("draw"), "cards.draw")
+    .addHelpText("after", "\nNote the inversion: here --cards-id is the DESTINATION and --from the source.")
     .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
-    .description(
-      "Draw cards INTO --cards-id FROM --from. NOTE THE INVERSION: here --cards-id is the DESTINATION. Requires --idempotency-key."
-    )
     .requiredOption("--cards-id <cardsId>", "DESTINATION card stack id (the stack drawn INTO)")
     .requiredOption(
       "--idempotency-key <key>",
@@ -316,14 +370,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       ).choices([...CARDS_DRAW_MODES])
     )
     .option("--no-chat", "Suppress Foundry's chat notification")
-    .action(async function drawCards(options: {
-      cardsId: string;
-      from: string;
-      count?: number;
-      how?: string;
-      chat?: boolean;
-      idempotencyKey?: string;
-    }) {
+    .action(async function drawCards(options: DrawCardsOptions) {
       await executeRemoteCommand({
         commandName: "cards.draw",
         params: {
@@ -339,12 +386,8 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  cards
-    .command("pass")
+  bindProtocolCommand(cards.command("pass"), "cards.pass")
     .addHelpText("after", CARDS_ACTION_RESULT_KEY_HELP)
-    .description(
-      "Pass NAMED cards FROM --cards-id TO --to. No --how (you name the cards) and no availability check. Requires --idempotency-key."
-    )
     .requiredOption("--cards-id <cardsId>", "SOURCE card stack id (the stack passed FROM)")
     .requiredOption(
       "--idempotency-key <key>",
@@ -357,13 +400,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       parseIdList
     )
     .option("--no-chat", "Suppress Foundry's chat notification")
-    .action(async function passCards(options: {
-      cardsId: string;
-      to: string;
-      cardIds: string[];
-      chat?: boolean;
-      idempotencyKey?: string;
-    }) {
+    .action(async function passCards(options: PassCardsOptions) {
       await executeRemoteCommand({
         commandName: "cards.pass",
         params: {
@@ -407,17 +444,11 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
   );
   addNameFilterOption(
     addPaginationOptions(
-      card
-        .command("list")
+      bindProtocolCommand(card.command("list"), "cards.card.list")
         // --cards-id is OPTIONAL: omit it to list cards across ALL stacks.
         .option("--cards-id <cardsId>", "Card stack id (omit to list across all card stacks)")
     )
-  ).action(async function listCards2(options: {
-    cardsId?: string;
-    name?: string;
-    limit?: number;
-    offset?: number;
-  }) {
+  ).action(async function listCards2(options: ListDeckCardsOptions) {
     await executeRemoteCommand({
       commandName: "cards.card.list",
       params: {
@@ -429,11 +460,10 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  card
-    .command("get")
+  bindProtocolCommand(card.command("get"), "cards.card.get")
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .requiredOption("--card-id <cardId>", "Card id")
-    .action(async function getCard(options: { cardsId: string; cardId: string }) {
+    .action(async function getCard(options: CardScopeOptions) {
       await executeRemoteCommand({
         commandName: "cards.card.get",
         params: { cardsId: options.cardsId, cardId: options.cardId },
@@ -442,7 +472,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   addCardFieldOptions(
-    addIdempotencyKeyOption(card.command("create"))
+    addIdempotencyKeyOption(bindProtocolCommand(card.command("create"), "cards.card.create"))
       .requiredOption("--cards-id <cardsId>", "Card stack id")
       .requiredOption(
         "--name <name>",
@@ -452,9 +482,7 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
     "create"
   )
     .option("--data-json <json>", "Extra card fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createCardCommand(
-      options: CardFieldOptions & { cardsId: string; name: string; type?: string; dataJson?: string }
-    ) {
+    .action(async function createCardCommand(options: CreateCardOptions) {
       await executeRemoteCommand({
         commandName: "cards.card.create",
         params: createCardCreateParams(options),
@@ -463,17 +491,14 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   addCardFieldOptions(
-    card
-      .command("update")
+    bindProtocolCommand(card.command("update"), "cards.card.update")
       .requiredOption("--cards-id <cardsId>", "Card stack id")
       .requiredOption("--card-id <cardId>", "Card id")
       .option("--name <name>", "New card name"),
     "update"
   )
     .option("--patch-json <json>", "Extra card patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updateCardCommand(
-      options: CardFieldOptions & { cardsId: string; cardId: string; patchJson?: string }
-    ) {
+    .action(async function updateCardCommand(options: UpdateCardOptions) {
       await executeRemoteCommand({
         commandName: "cards.card.update",
         params: createCardUpdateParams(options),
@@ -482,19 +507,19 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
       });
     });
   addCardFieldOptions(
-    addIdempotencyKeyOption(card.command("clone"))
-      .description(
-        "Copy a card inside its stack. The copy gets a NEW id but keeps `drawn` and `origin` verbatim, so a copy of a card dealt in from a deck can never be returned to that deck."
+    addIdempotencyKeyOption(
+      bindProtocolCommand(card.command("clone"), "cards.card.clone").addHelpText(
+        "after",
+        "\nThe copy gets a NEW id, so a copy of a card dealt in from a deck can never be returned to that deck."
       )
+    )
       .requiredOption("--cards-id <cardsId>", "Card stack id")
       .requiredOption("--card-id <cardId>", "Source card id")
       .option("--name <name>", "Name override for the copy"),
     "clone"
   )
     .option("--patch-json <json>", "Override fields for the copy as a JSON object (merged last)")
-    .action(async function cloneCardCommand(
-      options: CardFieldOptions & { cardsId: string; cardId: string; patchJson?: string }
-    ) {
+    .action(async function cloneCardCommand(options: CloneCardOptions) {
       await executeRemoteCommand({
         commandName: "cards.card.clone",
         params: createCardCloneParams(options),
@@ -502,12 +527,11 @@ export function registerCards({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  card
-    .command("delete")
+  bindProtocolCommand(card.command("delete"), "cards.card.delete")
     .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--cards-id <cardsId>", "Card stack id")
     .requiredOption("--card-id <cardId>", "Card id")
-    .action(async function deleteCard2(options: { cardsId: string; cardId: string }) {
+    .action(async function deleteCard2(options: CardScopeOptions) {
       await executeRemoteCommand({
         commandName: "cards.card.delete",
         params: { cardsId: options.cardsId, cardId: options.cardId },

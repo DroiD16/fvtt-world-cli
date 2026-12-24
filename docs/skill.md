@@ -29,7 +29,8 @@ fvtt-world-cli skill install --to <skills-directory> --link
 
 ## Staying up to date
 
-At startup, the daemon updates unmodified copies in the shared directory and recorded `--to`
+At startup, a daemon started by `fvtt-world-cli bridge serve`, including the managed one that
+`mcp serve` starts, updates unmodified copies in the shared directory and recorded `--to`
 locations. It preserves locally edited copies and warns instead of overwriting them.
 
 To update manually:
@@ -58,3 +59,9 @@ destination:
 ```bash
 fvtt-world-cli skill install --to <skills-directory> --json
 ```
+
+## Shared workflow
+
+The skill's shared editing rules live in [Agent workflow](agent-workflow.md), which ships in the
+npm package and is printed by `fvtt-world-cli docs agent-workflow`. The MCP `workflow_guide` tool
+serves the same sections.

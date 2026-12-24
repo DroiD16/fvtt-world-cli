@@ -144,6 +144,7 @@ export function registerAuth({ program, dependencies }: RegistrationContext) {
           "Waiting for a pairing request — open the world in Foundry and click Pair in World CLI → Authorization.\nPress Ctrl+C to stop waiting.\n"
         );
         while (!request) {
+          const polledAt = Date.now();
           const response = await client.requestControl({
             operation: "auth.await",
             timeoutMs: Math.max(globalOptions.timeoutMs ?? 0, AWAIT_CLIENT_TIMEOUT_FLOOR_MS)
@@ -157,7 +158,8 @@ export function registerAuth({ program, dependencies }: RegistrationContext) {
           request = (response.result as { request?: PendingPairing | null })?.request ?? null;
           // A daemon that answers an empty long poll instantly — a shorter park than this build
           // expects — would spin this loop at full speed without a floor between re-issues.
-          if (!request) await new Promise((resolve) => setTimeout(resolve, AWAIT_EMPTY_POLL_DELAY_MS));
+          if (!request && Date.now() - polledAt < AWAIT_EMPTY_POLL_DELAY_MS)
+            await new Promise((resolve) => setTimeout(resolve, AWAIT_EMPTY_POLL_DELAY_MS));
         }
       } finally {
         await client.close();
@@ -182,6 +184,12 @@ export function registerAuth({ program, dependencies }: RegistrationContext) {
       return runDaemonControl(this, `auth.${name}`);
     });
   }
+  auth
+    .command("open")
+    .description("Open the local pairing approval page in a browser")
+    .action(function authOpen(this: Command) {
+      return runDaemonControl(this, "auth.open");
+    });
   auth
     .command("deny")
     .argument("<code>")

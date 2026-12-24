@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
+import { rmSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,6 +70,7 @@ it("relays SIGINT to the source-run child and leaves no process holding the stre
   cleanup = () => {
     child.kill("SIGKILL");
     server.close();
+    rmSync(configHome, { recursive: true, force: true });
   };
 
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {

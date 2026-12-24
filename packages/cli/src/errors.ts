@@ -1,10 +1,11 @@
-import { ERROR_CODES, MESSAGE_TYPES, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
+import { ERROR_CODES } from "@fvtt-world-cli/protocol";
 import { CommanderError } from "commander";
 import { z } from "zod";
 
 import type { CommandResponseEnvelope, ProtocolErrorShape } from "./transport-util.js";
 import { DaemonTransportError } from "./client/send-command.js";
 import { CliConfigError } from "./config.js";
+import { localErrorEnvelope } from "./envelopes.js";
 
 const CLI_ERROR_CODES = Object.freeze({
   INVALID_ARGUMENT: "INVALID_ARGUMENT",
@@ -63,41 +64,6 @@ export class ExecConnectError extends CommanderError {
     this.transportCode = envelope.error?.code ?? ERROR_CODES.INTERNAL_ERROR;
     this.transportDetails = envelope.error?.details;
   }
-}
-
-export function localErrorEnvelope(
-  code: string,
-  message: string,
-  details?: Record<string, unknown>
-): CommandResponseEnvelope {
-  return {
-    protocolVersion: PROTOCOL_VERSION,
-    type: MESSAGE_TYPES.COMMAND_RESPONSE,
-    id: "",
-    ok: false,
-    error: { code, message, ...(details ? { details } : {}) }
-  };
-}
-
-export function localSuccessEnvelope(result: unknown): CommandResponseEnvelope {
-  return {
-    protocolVersion: PROTOCOL_VERSION,
-    type: MESSAGE_TYPES.COMMAND_RESPONSE,
-    id: "",
-    ok: true,
-    result
-  };
-}
-
-export function toTransportErrorEnvelope(error: unknown): CommandResponseEnvelope {
-  if (error instanceof DaemonTransportError) {
-    return localErrorEnvelope(error.code, error.message, error.details);
-  }
-
-  return localErrorEnvelope(
-    ERROR_CODES.INTERNAL_ERROR,
-    error instanceof Error ? error.message : String(error)
-  );
 }
 
 const TRANSPORT_DETAIL_REASONS = new Set([

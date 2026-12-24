@@ -1,4 +1,4 @@
-# Foundry compatibility
+# Compatibility
 
 The bridge supports Foundry VTT v13 and v14. Check your connected version with
 `fvtt-world-cli system info --json`.
@@ -18,6 +18,12 @@ The bridge supports Foundry VTT v13 and v14. Check your connected version with
 
 Scene placeable fields and available region behavior types also differ. Read the target document
 before preparing a patch; valid data from one version is not automatically valid on the other.
+
+## Operating systems
+
+Live verification runs on Linux only: the repository's live smoke exercises the CLI and the MCP
+server against both supported Foundry versions. The smoke drives the MCP server directly; no agent
+app is part of it. Windows and macOS have not been verified.
 
 ## When an operation is unavailable
 

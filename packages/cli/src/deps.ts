@@ -1,5 +1,4 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 
 import { Command } from "commander";
 
@@ -20,20 +19,6 @@ export interface CliDependencies extends IoStreams {
   configStore: CliConfigStore;
   env: NodeJS.ProcessEnv;
   runSkillsCli: (args: string[]) => { status: number | null; error?: Error };
-}
-
-export function resolveCliVersion(): string {
-  // ../package.json is relative to this module's directory: keep this module directly under src/.
-  try {
-    const manifestUrl = new URL("../package.json", import.meta.url);
-    const manifest = JSON.parse(readFileSync(manifestUrl, "utf8")) as { version?: unknown };
-    if (typeof manifest.version === "string" && manifest.version.length > 0) {
-      return manifest.version;
-    }
-  } catch {
-    // fall through to the unknown sentinel
-  }
-  return "0.0.0";
 }
 
 export function write(stream: IoStreams["stdout"], value: string) {

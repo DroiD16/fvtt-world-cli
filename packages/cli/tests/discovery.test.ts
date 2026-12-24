@@ -1,11 +1,14 @@
 import {
+  COMMAND_DEFINITIONS,
+  COMMAND_QUERY_MISS_HINT,
   COMMAND_NAMES,
   DISCOVERABLE_COMMAND_NAMES,
   ERROR_CODES,
   POLICY_DISCOVERY_TIMEOUT_MS,
   createCommandResponse,
   createErrorResponse,
-  createProtocolError
+  createProtocolError,
+  findCommands
 } from "@fvtt-world-cli/protocol";
 import { CommanderError } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -170,6 +173,86 @@ describe("fvtt-world-cli commands", () => {
       const listed = JSON.parse(result.stdout).result.map((entry: { command: string }) => entry.command);
       expect(listed).not.toContain("approval.await");
       expect(listed).not.toContain("policy.snapshot");
+    });
+
+    it("ranks commands matching every --query word and keeps the --json envelope", async () => {
+      const result = await runCommand(["--json", "commands", "--query", "journal page"]);
+
+      expect(result.error).toBeNull();
+      const envelope = JSON.parse(result.stdout);
+      expect(envelope.ok).toBe(true);
+      expect(envelope.policy).toEqual({ applied: true, source: "bridge" });
+      expect(envelope.result.map((entry: { command: string }) => entry.command)).toEqual(
+        findCommands({ query: "journal page" })
+      );
+      expect(envelope.result[0]).toEqual({ command: "journal.page.list", mutation: false });
+    });
+
+    it("combines --family, --query, and the bridge policy", async () => {
+      const { sendCommand } = policySnapshot({ approve: ["actor.item.update"], deny: ["actor.item.delete"] });
+
+      const result = await runCommand(
+        ["--json", "commands", "--family", "actor", "--query", "item"],
+        sendCommand
+      );
+
+      expect(result.error).toBeNull();
+      const listed = JSON.parse(result.stdout).result as Array<{ command: string; approval?: boolean }>;
+      expect(listed.map((entry) => entry.command)).toEqual(
+        findCommands({ family: "actor", query: "item" })!.filter((name) => name !== "actor.item.delete")
+      );
+      expect(listed).toContainEqual({ command: "actor.item.update", mutation: true, approval: true });
+    });
+
+    it("lists one family with --family and prints compact lines for a search", async () => {
+      const family = await runCommand(["--json", "commands", "--family", "folder"]);
+      expect(JSON.parse(family.stdout).result.map((entry: { command: string }) => entry.command)).toEqual(
+        DISCOVERABLE_COMMAND_NAMES.filter((name) => name.startsWith("folder."))
+      );
+
+      const human = await runCommand(["commands", "--query", "move file"]);
+      expect(human.error).toBeNull();
+      expect(human.stdout).toBe(
+        findCommands({ query: "move file" })!
+          .map((name) => `${name}\t${COMMAND_DEFINITIONS[name].mutation ? "write" : "read"}\n`)
+          .join("")
+      );
+      expect(human.stdout).toContain("file.move\twrite\n");
+
+      const none = await runCommand(["commands", "--query", ".*"]);
+      expect(none.error).toBeNull();
+      expect(none.stdout).toBe("");
+    });
+
+    it("adds a hint only when a --query matches no command", async () => {
+      const missJson = await runCommand(["--json", "commands", "--query", "show zzzz"]);
+      expect(JSON.parse(missJson.stdout)).toMatchObject({ result: [], hint: COMMAND_QUERY_MISS_HINT });
+
+      const missText = await runCommand(["commands", "--query", "show zzzz"]);
+      expect(missText.error).toBeNull();
+      expect(missText.stdout).toBe("");
+      expect(missText.stderr).toContain(COMMAND_QUERY_MISS_HINT);
+
+      const hitJson = await runCommand(["--json", "commands", "--query", "show"]);
+      expect(JSON.parse(hitJson.stdout)).not.toHaveProperty("hint");
+      const hitText = await runCommand(["commands", "--query", "show"]);
+      expect(hitText.stderr).not.toContain(COMMAND_QUERY_MISS_HINT);
+    });
+
+    it("rejects a --query without words before reading the policy", async () => {
+      const sendCommand = vi.fn() as unknown as SendCommandMock;
+      const stdout = createWritableBuffer();
+      const stderr = createWritableBuffer();
+
+      const exitCode = await executeCli(["node", "fvtt-world-cli", "--json", "commands", "--query", "  "], {
+        stdout,
+        stderr,
+        sendCommand
+      });
+
+      expect(exitCode).toBe(2);
+      expect(JSON.parse(stdout.read()).error.code).toBe("INVALID_ARGUMENT");
+      expect(sendCommand).not.toHaveBeenCalled();
     });
 
     it("prints the schema of a command that discovery omits", async () => {

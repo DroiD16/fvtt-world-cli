@@ -92,6 +92,20 @@ export function sanitizeClientLabel(value) {
   return toWireLabel(value) || getDefaultClientLabel();
 }
 
+let pendingPairingCode = null;
+
+function setPendingPairingCode(code) {
+  if (pendingPairingCode === code) return;
+  pendingPairingCode = code;
+  publishStatus(globalThis.foundryCliBridge?.getStatus?.() ?? null);
+}
+
+function describePendingPairing() {
+  return pendingPairingCode
+    ? format("FVTTWORLDCLI.Authorization.PairingPending", { code: pendingPairingCode })
+    : "";
+}
+
 function describeDaemonStartedLater(paired, bridgeStatus) {
   return paired && bridgeStatus?.terminalStopReason === ERROR_CODES.DAEMON_UNAVAILABLE
     ? localize("FVTTWORLDCLI.Authorization.DaemonStartedLater")
@@ -126,6 +140,7 @@ export async function requestPairing(label) {
       clearExpiryTimer();
       pairingNotification?.remove?.();
       pairingNotification = null;
+      setPendingPairingCode(null);
       socket.removeEventListener("open", handleOpen);
       socket.removeEventListener("message", handleMessage);
       socket.removeEventListener("error", handleError);
@@ -178,6 +193,7 @@ export async function requestPairing(label) {
             format("FVTTWORLDCLI.Notifications.PairingCode", { code: message.code }),
             { permanent: true }
           ) ?? null;
+        setPendingPairingCode(message.code);
         clearExpiryTimer();
         const expiresAt = Date.parse(message.expiresAt);
         if (!Number.isFinite(expiresAt)) {
@@ -353,6 +369,7 @@ export function createAuthorizationApplication({ connect }) {
         connectionAction,
         connectionActionGlyph: connectionAction ? CONNECTION_ACTION_GLYPHS[connectionAction] : "",
         connectionActionLabel: connectionAction ? CONNECTION_ACTION_LABELS[connectionAction] : "",
+        pairingPendingHint: describePendingPairing(),
         daemonStartedLaterHint: describeDaemonStartedLater(paired, bridgeStatus)
       };
     }

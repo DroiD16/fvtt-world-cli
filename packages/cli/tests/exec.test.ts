@@ -24,7 +24,7 @@ function createTestConfigStore(daemonUrl?: string) {
   return {
     getConfigPath: () => "/tmp/test-config.json",
     readConfig: () => config,
-    writeConfig: () => {}
+    update: () => config
   };
 }
 
@@ -51,15 +51,20 @@ type RequestHandler = (
 interface FakeDaemon {
   url: string;
   connectionCount: number;
+  openSockets: () => number;
   close: () => Promise<void>;
 }
 
-async function createFakeDaemon(handler: RequestHandler): Promise<FakeDaemon> {
+async function createFakeDaemon(
+  handler: RequestHandler,
+  { helloDelayMs = () => 0 }: { helloDelayMs?: (connection: number) => number } = {}
+): Promise<FakeDaemon> {
   const port = await getFreePort();
   const server = new WebSocketServer({ host: "127.0.0.1", port });
   const daemon: FakeDaemon = {
     url: `ws://127.0.0.1:${port}`,
     connectionCount: 0,
+    openSockets: () => server.clients.size,
     async close() {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
@@ -67,6 +72,7 @@ async function createFakeDaemon(handler: RequestHandler): Promise<FakeDaemon> {
 
   server.on("connection", (socket) => {
     daemon.connectionCount += 1;
+    const connection = daemon.connectionCount;
     socket.on("message", (data) => {
       const request = JSON.parse(data.toString()) as {
         type?: string;
@@ -75,13 +81,14 @@ async function createFakeDaemon(handler: RequestHandler): Promise<FakeDaemon> {
         params?: Record<string, unknown>;
       };
       if (request.type === MESSAGE_TYPES.CLIENT_HELLO) {
-        socket.send(
-          JSON.stringify({
-            protocolVersion: PROTOCOL_VERSION,
-            type: MESSAGE_TYPES.CLIENT_HELLO_ACK,
-            ok: true
-          })
-        );
+        const ack = JSON.stringify({
+          protocolVersion: PROTOCOL_VERSION,
+          type: MESSAGE_TYPES.CLIENT_HELLO_ACK,
+          ok: true
+        });
+        const delay = helloDelayMs(connection);
+        if (delay > 0) setTimeout(() => socket.send(ack), delay);
+        else socket.send(ack);
         return;
       }
       const response = handler(
@@ -642,6 +649,45 @@ describe("fvtt-world-cli exec --stdin", () => {
     expect(lines[0].error.code).toBe(ERROR_CODES.APPROVAL_CANCELLED);
     expect((error as CommanderError).exitCode).toBe(1);
     expect(process.listenerCount("SIGINT")).toBe(baseline);
+  });
+
+  it("closes a connection that a reconnect finishes only after the wait was interrupted", async () => {
+    const daemon = await createFakeDaemon(
+      ({ id, command }, socket) => {
+        if (command === "scene.delete") return approvalPending(command, id);
+        if (command === "approval.await") {
+          socket.close();
+          return undefined;
+        }
+        if (command === "approval.cancel")
+          return createCommandResponse({ id, result: { approvalId: APPROVAL_ID, status: "cancelled" } });
+        return okResponse(id, command);
+      },
+      { helloDelayMs: (connection) => (connection > 1 ? 300 : 0) }
+    );
+    const input = JSON.stringify({ command: "scene.delete", params: { sceneId: "s1" } }) + "\n";
+    const baseline = process.listenerCount("SIGINT");
+    const interrupt = (async () => {
+      while (daemon.connectionCount < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      process.emit("SIGINT");
+    })();
+
+    const { lines, error } = await runExec(daemon.url, input);
+    await interrupt;
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0].ok).toBe(false);
+    expect((error as CommanderError).exitCode).toBe(1);
+    expect(process.listenerCount("SIGINT")).toBe(baseline);
+    const deadline = Date.now() + 2_000;
+    while (daemon.openSockets() > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(daemon.connectionCount).toBe(2);
+    expect(daemon.openSockets()).toBe(0);
+    await daemon.close();
   });
 
   it("fails fast within --timeout-ms when the TCP peer accepts but never completes the WS upgrade", async () => {

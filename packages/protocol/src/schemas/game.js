@@ -11,6 +11,6 @@ export const gameCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Pause or unpause the game for every connected client.", mutation: true }
   )
 };

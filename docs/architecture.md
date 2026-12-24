@@ -8,7 +8,7 @@ module. Keeping them together lets their contracts change in one release.
 | Component | Owns |
 |---|---|
 | `packages/cli` | Command parsing, local configuration and validation, transport, discovery, and output |
-| Daemon, within `packages/cli` | Loopback listener, authentication, pairings, the active bridge, request routing, timeouts, and idempotency coordination |
+| Daemon, within `packages/cli` | Loopback listener, authentication, pairings, the active bridge, request routing, timeouts, idempotency coordination, and its own process lifecycle |
 | `packages/protocol` | Command registry, request and transport schemas, mutation classification, error codes, and shared constants |
 | `packages/foundry-module` | GM checks, command permissions and approval, document validation, capability adapters, execution, serialization, and write confirmation |
 
@@ -85,6 +85,58 @@ The browser owns command approvals; the daemon owns request routing and idempote
 Both keep temporary state. [Protocol](protocol.md#bridge-sessions) defines ownership, reconnects,
 and failure handling, plus the module's [local status hook](protocol.md#client-side-status-signal).
 
+## Daemon lifecycle
+
+One daemon serves every local client on the machine, whoever started it. `bridge serve` runs it
+for a terminal session. A client that needs the daemon without a terminal starts it with
+`--managed` through the CLI package's lifecycle code, which is internal to this repository and not a
+published library. `ensureDaemon` takes a start lock in
+the configuration directory, creates the configuration if needed, probes the address with the
+client handshake, and either reuses a compatible daemon, replaces an idle managed daemon of another
+release, or spawns a detached one that logs to `logs/daemon.log`. Two programs starting at once
+therefore end up with one credential and one daemon.
+
+An MCP connection uses the daemon address selected at startup for both WebSocket commands and
+HTTP control requests. Changing the configured address takes effect on the next MCP launch.
+On recovery, the client compares the shutdown record with the one it saw when connecting.
+An unchanged record for an older instance is harmless. A new record for an unknown instance or
+an unreadable record prevents automatic startup.
+
+A managed daemon keeps running while an authenticated client socket, a pending request, an open GM
+decision, or a protected result holds it, and leaves after an idle grace once none does. The
+program that started it has no special claim on its lifetime, and a client that exits does not
+stop it; the daemon notices the closed socket and re-evaluates. A request that Foundry may still
+be executing and a GM decision that is still open keep their hold after the client that raised them
+disconnects, so a crashed client cannot let the daemon exit or be replaced under running work; the
+request hold ends with the response or request timeout. Approval holds have no execution deadline.
+The existing heartbeat polls their outcomes after a client leaves, releasing them when the bridge
+reports a terminal or unknown outcome. A bridge disconnect preserves these holds for reconnect;
+changing the pairing or world clears the old scope. If the bridge never returns, an explicit stop
+is needed. Unknown outcomes and lost scopes remain indeterminate. A connected GM browser
+is not a user of the daemon, so an idle exit can close a live bridge; the GM reconnects with
+*Connect* after the next start.
+
+Process control is deliberately independent of the world-command protocol. The two HTTP routes
+and the stop close frame keep one contract across releases, because their job is to let a newer
+component inspect and retire an older daemon. World commands and the WebSocket control operations
+stay in lockstep, so a replaced daemon is gone before the new release starts serving.
+
+## Pairing without a terminal
+
+Pairing approval is a human decision, and the audience of the MCP server has no terminal to run
+`auth` in. The daemon therefore serves a small approval page on its own loopback port and opens it
+in the default browser when Foundry sends a pairing request. The page calls the same
+`auth.pending`, `auth.approve`, and `auth.deny` operations as the CLI, so both paths share one set
+of pairing rules. A secret path token from the per-user config replaces the device credential for
+the page: a browser cannot send a bearer header on a link, and the token grants only pairing
+decisions. Agents reopen the page through `auth.open`; the daemon builds the address itself and
+never hands it to an agent. The page is the primary path for `bridge serve` as well, with the
+terminal commands as the fallback.
+
+The bridge does not poll for a late daemon. When Foundry loaded the world before the daemon ran,
+the bridge stops and the module tells the GM to choose *Connect*. A background retry would leave a
+minute of uncertainty and could attach whichever of two open GM browsers retried first.
+
 ## Compatibility strategy
 
 Narrow adapters handle differences between supported Foundry versions. Unsupported operations
@@ -93,3 +145,32 @@ return `UNSUPPORTED_OPERATION`. The CLI, daemon, and module must share the same 
 Mocks check contracts and edge cases. Only the [live smoke workflow](../scripts/live-smoke.mjs)
 establishes which operations were exercised against Foundry. See
 [Foundry compatibility](compatibility.md) for differences users need to act on.
+
+## MCP server
+
+`packages/mcp-server` exposes a compact tool catalog over stdio. It imports daemon configuration,
+transport, approval waiting, and lifecycle helpers from the CLI package through an internal barrel,
+`packages/cli/src/lib.ts`, and bundles them at build time; the barrel is not a published entry. The
+CLI uses those same modules directly. Each MCP connection has its own server process, while the authenticated
+local daemon is shared. World execution still passes through the GM bridge and Foundry APIs.
+
+MCP initializes independently of daemon readiness and maintains a daemon connection for its
+lifetime. Dedicated adapters handle policy snapshots, approval continuations, local file access,
+and bounded result caching. World command names and schemas come from the protocol registry.
+The workflow guide is shared with the installed CLI skill.
+
+The library barrel never imports Commander. Build order is protocol, MCP server, then CLI
+application. Build-time workspace dependencies are bundled, so the installed CLI does not need a
+separately published MCP package, and the barrel always resolves to its source inside the
+repository. stdout carries MCP messages and diagnostics use stderr.
+
+The server ships only inside the npm package. A client starts it from the installed binary as
+`fvtt-world-cli mcp serve` rather than through `npx`, so the CLI, the skill, the MCP server, and the
+daemon on a machine come from one release and update together. `mcp serve` starts a managed daemon
+as `bridge serve --managed` from the same executable. Managed and hand-started daemons use the same
+per-user configuration, lock, and lifecycle rules, so a daemon started either way serves both MCP
+and CLI clients when their releases match. The release pipeline builds no separate MCP artifact.
+
+Whether an app offers a shell, network access, or a sandbox changes between app versions, so the
+project keeps no per-app list or recommendation; agents follow one
+[interface rule](getting-started.md#how-the-agent-reaches-foundry).

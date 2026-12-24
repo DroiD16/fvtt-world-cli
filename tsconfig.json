@@ -10,7 +10,8 @@
     "noEmit": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "customConditions": ["fvtt-source"]
   },
   "include": [
     "packages/**/*.d.ts",

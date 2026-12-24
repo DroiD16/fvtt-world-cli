@@ -31,14 +31,19 @@ const settingWriteItemSchema = {
 };
 
 export const settingCommands = {
-  "setting.list": cmd(settingListSchema),
-  "setting.get": cmd(settingGetSchema),
-  "setting.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty },
-    additionalProperties: false
+  "setting.list": cmd(settingListSchema, {
+    description: "List the registered world settings and their values."
   }),
+  "setting.get": cmd(settingGetSchema, { description: "Read one world setting by namespace and key." }),
+  "setting.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty },
+      additionalProperties: false
+    },
+    { description: "Read several settings in one request, reporting unknown ids per element." }
+  ),
   "setting.set": cmd(
     {
       type: "object",
@@ -49,7 +54,7 @@ export const settingCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Write one registered setting.", mutation: true }
   ),
   "setting.set-many": cmd(
     {
@@ -66,6 +71,10 @@ export const settingCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description:
+        "Write several registered settings in one request, stopping at the first element Foundry refuses.",
+      mutation: true
+    }
   )
 };

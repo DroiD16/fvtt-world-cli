@@ -34,6 +34,17 @@ var BRIDGE_TAKEOVER_CLOSE_CODE = 4001;
 var BRIDGE_TAKEOVER_CLOSE_REASON = "Bridge session taken over by the same pairing";
 var BRIDGE_RELEASE_CLOSE_CODE = 4002;
 var BRIDGE_RELEASE_CLOSE_REASON = "Bridge released";
+var DAEMON_STOP_CLOSE_CODE = 4003;
+var DAEMON_STOP_CLOSE_REASON_MAX_BYTES = 123;
+var DAEMON_STOP_REASONS = Object.freeze(["explicit", "replacement", "idle"]);
+var DAEMON_SHUTDOWN_MODES = Object.freeze(["ifIdle", "explicit"]);
+var DAEMON_STATES = Object.freeze(["running", "stopping"]);
+var DAEMON_HTTP_ROUTES = Object.freeze({
+  INFO: "/daemon/info",
+  SHUTDOWN: "/daemon/shutdown"
+});
+var DAEMON_HTTP_BODY_MAX_BYTES = 4096;
+var DAEMON_IDLE_GRACE_DEFAULT_MS = 10 * 60 * 1e3;
 var APPROVAL_AWAIT_PARK_CAP_MS = 25e3;
 var APPROVAL_RESULT_RETENTION_MS = 5 * 60 * 1e3;
 var APPROVAL_PENDING_MAX = 20;
@@ -268,6 +279,8 @@ var ERROR_CODES = Object.freeze({
   PAIRING_REQUIRED: "PAIRING_REQUIRED",
   PAIRING_NOT_FOUND: "PAIRING_NOT_FOUND",
   PAIRING_EXPIRED: "PAIRING_EXPIRED",
+  PAIRING_OPEN_FAILED: "PAIRING_OPEN_FAILED",
+  RATE_LIMITED: "RATE_LIMITED",
   BRIDGE_BUSY: "BRIDGE_BUSY",
   COMMAND_DENIED: "COMMAND_DENIED",
   APPROVAL_PENDING: "APPROVAL_PENDING",
@@ -276,15 +289,34 @@ var ERROR_CODES = Object.freeze({
   APPROVAL_CANCELLED: "APPROVAL_CANCELLED",
   APPROVAL_QUEUE_FULL: "APPROVAL_QUEUE_FULL",
   APPROVAL_UNKNOWN: "APPROVAL_UNKNOWN",
-  APPROVAL_STALE: "APPROVAL_STALE"
+  APPROVAL_STALE: "APPROVAL_STALE",
+  DAEMON_VERSION_MISMATCH: "DAEMON_VERSION_MISMATCH",
+  DAEMON_PORT_OCCUPIED: "DAEMON_PORT_OCCUPIED",
+  DAEMON_NOT_MANAGED: "DAEMON_NOT_MANAGED",
+  DAEMON_START_FAILED: "DAEMON_START_FAILED",
+  DAEMON_BUSY: "DAEMON_BUSY",
+  DAEMON_INSTANCE_CHANGED: "DAEMON_INSTANCE_CHANGED",
+  DAEMON_STOP_TIMEOUT: "DAEMON_STOP_TIMEOUT"
 });
 
 // packages/protocol/src/schemas/shared.js
-var cmd = (paramsSchema, { mutation = false, discovery = true } = {}) => ({
-  mutation,
-  ...discovery ? {} : { discovery: false },
-  paramsSchema
-});
+function cmd(paramsSchema, { description, mutation = false, discovery = true, sideEffect = false }) {
+  if (typeof description !== "string" || description.trim().length === 0) {
+    throw new Error("Every command definition needs a description");
+  }
+  if (mutation && sideEffect) {
+    throw new Error(
+      "A mutation already implies an effect: sideEffect is only stored on non-mutating commands"
+    );
+  }
+  return {
+    description,
+    mutation,
+    ...sideEffect ? { sideEffect: true } : {},
+    ...discovery ? {} : { discovery: false },
+    paramsSchema
+  };
+}
 function mergeCommandFamilies(families) {
   const merged = {};
   for (const family of families) {
@@ -422,7 +454,13 @@ var batchWriteIdsProperty = {
     items: { type: "string", minLength: 1 }
   }
 };
+var BATCH_VERB_DESCRIPTIONS = {
+  "create-many": (noun) => `Create several ${noun} documents in one request and report each element's outcome.`,
+  "update-many": (noun) => `Patch several ${noun} documents in one request and report each element's outcome.`,
+  "delete-many": (noun) => `Delete several ${noun} documents in one request and report each element's outcome.`
+};
 function batchWriteCommands(prefix, {
+  noun,
   scopeProperties,
   createSchema,
   patchSchema,
@@ -443,7 +481,7 @@ function batchWriteCommands(prefix, {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: BATCH_VERB_DESCRIPTIONS[suffix](noun), mutation: true }
   );
   const builders = {
     "create-many": () => {
@@ -619,8 +657,8 @@ var userPermissionsSchema = {
   minProperties: 1
 };
 var userCommands = {
-  "user.list": cmd(nameFilteredListSchema),
-  "user.get": cmd(userIdSchema),
+  "user.list": cmd(nameFilteredListSchema, { description: "List the users of the world." }),
+  "user.get": cmd(userIdSchema, { description: "Read one user by id." }),
   "user.create": cmd(
     {
       type: "object",
@@ -632,7 +670,7 @@ var userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a user account without a password.", mutation: true }
   ),
   "user.update": cmd(
     {
@@ -645,7 +683,7 @@ var userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Edit a user's presentation fields other than the role.", mutation: true }
   ),
   "user.delete": cmd(
     {
@@ -657,7 +695,7 @@ var userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a user account other than the bridge's own GM user.", mutation: true }
   ),
   "user.role.set": cmd(
     {
@@ -670,7 +708,7 @@ var userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Set the role of a user other than the bridge's own GM user.", mutation: true }
   ),
   "user.permissions.set": cmd(
     {
@@ -683,7 +721,10 @@ var userCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Grant, revoke, or drop per-user permission overrides on top of the role defaults.",
+      mutation: true
+    }
   )
 };
 
@@ -705,25 +746,34 @@ var actorDataSchema = {
 };
 var actorPatchSchema = patchFrom(actorDataSchema, { omit: ["type"] });
 var actorCommands = {
-  "actor.list": cmd({
-    ...folderFilteredListSchema,
-    properties: { ...folderFilteredListSchema.properties, type: { type: "string", minLength: 1 } }
-  }),
-  "actor.get": cmd({
-    type: "object",
-    required: ["actorId"],
-    properties: {
-      actorId: { type: "string", minLength: 1 },
-      ...actorIncludeProperty
+  "actor.list": cmd(
+    {
+      ...folderFilteredListSchema,
+      properties: { ...folderFilteredListSchema.properties, type: { type: "string", minLength: 1 } }
     },
-    additionalProperties: false
-  }),
-  "actor.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty, ...actorIncludeProperty },
-    additionalProperties: false
-  }),
+    { description: "List the actors with optional name, folder and type filters and pagination." }
+  ),
+  "actor.get": cmd(
+    {
+      type: "object",
+      required: ["actorId"],
+      properties: {
+        actorId: { type: "string", minLength: 1 },
+        ...actorIncludeProperty
+      },
+      additionalProperties: false
+    },
+    { description: "Read one actor by id." }
+  ),
+  "actor.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty, ...actorIncludeProperty },
+      additionalProperties: false
+    },
+    { description: "Read several actors by id in one request." }
+  ),
   "actor.create": cmd(
     {
       type: "object",
@@ -736,7 +786,7 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create an actor.", mutation: true }
   ),
   "actor.update": cmd(
     {
@@ -750,7 +800,7 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of an actor.", mutation: true }
   ),
   "actor.delete": cmd(
     {
@@ -763,7 +813,7 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete an actor.", mutation: true }
   ),
   "actor.clone": cmd(
     {
@@ -777,7 +827,7 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate an actor, optionally with field overrides.", mutation: true }
   ),
   "actor.status.set": cmd(
     {
@@ -790,22 +840,29 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Turn one configured status effect on or off for an actor, as the token HUD does.",
+      mutation: true
+    }
   ),
   "actor.ownership.set": cmd(ownershipSetSchema("actorId", { levelSchema: ownershipLevelSchema }), {
+    description: "Set the default and per-user ownership levels of an actor.",
     mutation: true
   }),
-  "actor.item.list": cmd({
-    type: "object",
-    required: ["actorId"],
-    properties: {
-      actorId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties,
-      ...includeProperty
+  "actor.item.list": cmd(
+    {
+      type: "object",
+      required: ["actorId"],
+      properties: {
+        actorId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties,
+        ...includeProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "List the items owned by an actor." }
+  ),
   "actor.item.create": cmd(
     {
       type: "object",
@@ -819,7 +876,7 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create an item on an actor.", mutation: true }
   ),
   "actor.item.update": cmd(
     {
@@ -834,18 +891,21 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch an item owned by an actor.", mutation: true }
   ),
-  "actor.item.get": cmd({
-    type: "object",
-    required: ["actorId", "itemId"],
-    properties: {
-      actorId: { type: "string", minLength: 1 },
-      itemId: { type: "string", minLength: 1 },
-      ...itemGetIncludeProperty
+  "actor.item.get": cmd(
+    {
+      type: "object",
+      required: ["actorId", "itemId"],
+      properties: {
+        actorId: { type: "string", minLength: 1 },
+        itemId: { type: "string", minLength: 1 },
+        ...itemGetIncludeProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one item owned by an actor." }
+  ),
   "actor.item.delete": cmd(
     {
       type: "object",
@@ -857,7 +917,7 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete an item owned by an actor.", mutation: true }
   ),
   "actor.item.clone": cmd(
     {
@@ -872,7 +932,7 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate an item owned by an actor.", mutation: true }
   ),
   "actor.item.import-from-compendium": cmd(
     {
@@ -889,47 +949,58 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Import an item from a compendium pack onto an actor.", mutation: true }
   ),
   ...batchWriteCommands("actor.item", {
+    noun: "actor item",
     scopeProperties: actorScopeProperties,
     createSchema: embeddedItemDataSchema,
     patchSchema: itemPatchSchema
   }),
   ...batchWriteCommands("actor", {
+    noun: "actor",
     scopeProperties: emptyScopeProperties,
     patchSchema: actorPatchSchema,
     verbs: ["update-many", "delete-many"],
     extraProperties: { "delete-many": { force: { type: "boolean" } } }
   }),
-  "actor.effect.list": cmd({
-    type: "object",
-    required: ["actorId"],
-    properties: {
-      actorId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "actor.effect.list": cmd(
+    {
+      type: "object",
+      required: ["actorId"],
+      properties: {
+        actorId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "actor.effect.applied": cmd({
-    type: "object",
-    required: ["actorId"],
-    properties: {
-      actorId: { type: "string", minLength: 1 },
-      ...paginationProperties
+    { description: "List the active effects stored on an actor." }
+  ),
+  "actor.effect.applied": cmd(
+    {
+      type: "object",
+      required: ["actorId"],
+      properties: {
+        actorId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "actor.effect.get": cmd({
-    type: "object",
-    required: ["actorId", "effectId"],
-    properties: {
-      actorId: { type: "string", minLength: 1 },
-      effectId: { type: "string", minLength: 1 }
+    { description: "List the effects currently applied to an actor, including transferred item effects." }
+  ),
+  "actor.effect.get": cmd(
+    {
+      type: "object",
+      required: ["actorId", "effectId"],
+      properties: {
+        actorId: { type: "string", minLength: 1 },
+        effectId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one active effect of an actor." }
+  ),
   "actor.effect.create": cmd(
     {
       type: "object",
@@ -942,7 +1013,7 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create an active effect on an actor.", mutation: true }
   ),
   "actor.effect.update": cmd(
     {
@@ -956,7 +1027,7 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch an active effect of an actor.", mutation: true }
   ),
   "actor.effect.delete": cmd(
     {
@@ -969,7 +1040,7 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete an active effect of an actor.", mutation: true }
   ),
   "actor.effect.clone": cmd(
     {
@@ -984,34 +1055,41 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate an active effect of an actor.", mutation: true }
   ),
   ...batchWriteCommands("actor.effect", {
+    noun: "actor effect",
     scopeProperties: actorScopeProperties,
     createSchema: effectCreateSchema,
     patchSchema: effectPatchSchema
   }),
-  "actor.item.effect.list": cmd({
-    type: "object",
-    required: ["actorId", "itemId"],
-    properties: {
-      actorId: { type: "string", minLength: 1 },
-      itemId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "actor.item.effect.list": cmd(
+    {
+      type: "object",
+      required: ["actorId", "itemId"],
+      properties: {
+        actorId: { type: "string", minLength: 1 },
+        itemId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "actor.item.effect.get": cmd({
-    type: "object",
-    required: ["actorId", "itemId", "effectId"],
-    properties: {
-      actorId: { type: "string", minLength: 1 },
-      itemId: { type: "string", minLength: 1 },
-      effectId: { type: "string", minLength: 1 }
+    { description: "List the active effects of an item owned by an actor." }
+  ),
+  "actor.item.effect.get": cmd(
+    {
+      type: "object",
+      required: ["actorId", "itemId", "effectId"],
+      properties: {
+        actorId: { type: "string", minLength: 1 },
+        itemId: { type: "string", minLength: 1 },
+        effectId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one active effect of an item owned by an actor." }
+  ),
   "actor.item.effect.create": cmd(
     {
       type: "object",
@@ -1025,7 +1103,7 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create an active effect on an item owned by an actor.", mutation: true }
   ),
   "actor.item.effect.update": cmd(
     {
@@ -1040,7 +1118,7 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch an active effect of an item owned by an actor.", mutation: true }
   ),
   "actor.item.effect.delete": cmd(
     {
@@ -1054,7 +1132,7 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete an active effect of an item owned by an actor.", mutation: true }
   ),
   "actor.item.effect.clone": cmd(
     {
@@ -1070,16 +1148,20 @@ var actorCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate an active effect of an item owned by an actor.", mutation: true }
   ),
   ...batchWriteCommands("actor.item.effect", {
+    noun: "actor item effect",
     scopeProperties: actorItemScopeProperties,
     createSchema: effectCreateSchema,
     patchSchema: effectPatchSchema
   })
 };
 var actorCompendiumImportCommands = {
-  "actor.import-from-compendium": cmd(compendiumImportSchema(actorPatchSchema), { mutation: true })
+  "actor.import-from-compendium": cmd(compendiumImportSchema(actorPatchSchema), {
+    description: "Import an actor from a compendium pack into the world.",
+    mutation: true
+  })
 };
 
 // packages/protocol/src/schemas/approval.js
@@ -1105,9 +1187,19 @@ var APPROVAL_AWAIT_COMMAND = "approval.await";
 var APPROVAL_CANCEL_COMMAND = "approval.cancel";
 var POLICY_SNAPSHOT_COMMAND = "policy.snapshot";
 var approvalCommands = {
-  [APPROVAL_AWAIT_COMMAND]: cmd(approvalAwaitSchema, { discovery: false }),
-  [APPROVAL_CANCEL_COMMAND]: cmd(approvalCancelSchema, { discovery: false }),
-  [POLICY_SNAPSHOT_COMMAND]: cmd(emptyObjectSchema, { discovery: false })
+  [APPROVAL_AWAIT_COMMAND]: cmd(approvalAwaitSchema, {
+    description: "Wait for the GM's pending decision on an earlier command and return its outcome.",
+    discovery: false
+  }),
+  [APPROVAL_CANCEL_COMMAND]: cmd(approvalCancelSchema, {
+    description: "Withdraw a command that is still waiting for the GM's decision.",
+    sideEffect: true,
+    discovery: false
+  }),
+  [POLICY_SNAPSHOT_COMMAND]: cmd(emptyObjectSchema, {
+    description: "Return the GM client's current per-command behavior snapshot used by discovery.",
+    discovery: false
+  })
 };
 
 // packages/protocol/src/schemas/canvas.js
@@ -1118,36 +1210,54 @@ var panPositionProperties = {
 };
 var panFitProperty = { fit: { type: "boolean", const: true } };
 var canvasCommands = {
-  "canvas.capture": cmd({
-    type: "object",
-    required: [],
-    properties: {
-      size: { type: "integer", minimum: RENDERED_IMAGE_MIN_DIMENSION, maximum: RENDERED_IMAGE_MAX_DIMENSION },
-      format: { type: "string", enum: RENDERED_IMAGE_FORMATS }
+  "canvas.capture": cmd(
+    {
+      type: "object",
+      required: [],
+      properties: {
+        size: {
+          type: "integer",
+          minimum: RENDERED_IMAGE_MIN_DIMENSION,
+          maximum: RENDERED_IMAGE_MAX_DIMENSION
+        },
+        format: { type: "string", enum: RENDERED_IMAGE_FORMATS }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "canvas.pan": cmd({
-    type: "object",
-    description: "Either fit, or a position of x, y and scale; fit cannot be combined with x, y or scale.",
-    required: [],
-    properties: { ...panPositionProperties, ...panFitProperty },
-    additionalProperties: false,
-    minProperties: 1,
-    oneOf: [
-      { type: "object", required: ["fit"], properties: panFitProperty, additionalProperties: false },
-      { type: "object", required: [], properties: panPositionProperties, additionalProperties: false }
-    ]
-  }),
-  "canvas.view-scene": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      levelId: { type: "string", minLength: 1 }
+    {
+      description: "Capture the GM client's current view as an image with lighting and vision as the GM sees them."
+    }
+  ),
+  "canvas.pan": cmd(
+    {
+      type: "object",
+      description: "Either fit, or a position of x, y and scale; fit cannot be combined with x, y or scale.",
+      required: [],
+      properties: { ...panPositionProperties, ...panFitProperty },
+      additionalProperties: false,
+      minProperties: 1,
+      oneOf: [
+        { type: "object", required: ["fit"], properties: panFitProperty, additionalProperties: false },
+        { type: "object", required: [], properties: panPositionProperties, additionalProperties: false }
+      ]
     },
-    additionalProperties: false
-  })
+    { description: "Scroll and zoom the GM client's view of its current scene.", sideEffect: true }
+  ),
+  "canvas.view-scene": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        levelId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
+    },
+    {
+      description: "Switch the scene the GM client views without activating it for players.",
+      sideEffect: true
+    }
+  )
 };
 
 // packages/protocol/src/schemas/cards.js
@@ -1245,14 +1355,19 @@ var cardsIdSchema = {
   additionalProperties: false
 };
 var cardsCommands = {
-  "cards.list": cmd(folderFilteredListSchema),
-  "cards.get": cmd(cardsIdSchema),
-  "cards.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty },
-    additionalProperties: false
+  "cards.list": cmd(folderFilteredListSchema, {
+    description: "List the card stacks with optional name and folder filters and pagination."
   }),
+  "cards.get": cmd(cardsIdSchema, { description: "Read one card stack with its cards." }),
+  "cards.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty },
+      additionalProperties: false
+    },
+    { description: "Read several card stacks by id in one request." }
+  ),
   "cards.create": cmd(
     {
       type: "object",
@@ -1264,7 +1379,7 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a card stack.", mutation: true }
   ),
   "cards.update": cmd(
     {
@@ -1277,7 +1392,7 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a card stack.", mutation: true }
   ),
   "cards.clone": cmd(
     {
@@ -1291,9 +1406,15 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Duplicate a card stack; the copied cards get new ids and arrive undrawn while keeping their origin.",
+      mutation: true
+    }
   ),
-  "cards.import-from-compendium": cmd(compendiumImportSchema(cardsPatchSchema), { mutation: true }),
+  "cards.import-from-compendium": cmd(compendiumImportSchema(cardsPatchSchema), {
+    description: "Import a card stack from a compendium pack into the world.",
+    mutation: true
+  }),
   "cards.delete": cmd(
     {
       type: "object",
@@ -1305,9 +1426,13 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Delete a card stack after Foundry recalls its cards to their origin stacks.",
+      mutation: true
+    }
   ),
   "cards.ownership.set": cmd(ownershipSetSchema("cardsId", { levelSchema: ownershipLevelSchema }), {
+    description: "Set the default and per-user ownership levels of a card stack.",
     mutation: true
   }),
   "cards.shuffle": cmd(
@@ -1322,7 +1447,7 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Shuffle the cards of a stack.", mutation: true }
   ),
   "cards.reset": cmd(
     {
@@ -1336,7 +1461,10 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Recall a stack: a deck pulls its cards back from every other stack, a hand or pile returns its cards to their origin deck.",
+      mutation: true
+    }
   ),
   "cards.deal": cmd(
     {
@@ -1357,7 +1485,7 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Deal a number of cards from a stack into each destination stack.", mutation: true }
   ),
   "cards.draw": cmd(
     {
@@ -1374,7 +1502,7 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Draw cards from a source stack into the target stack.", mutation: true }
   ),
   "cards.pass": cmd(
     {
@@ -1395,27 +1523,36 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Pass named cards from a stack to a destination stack without an availability check.",
+      mutation: true
+    }
   ),
-  "cards.card.list": cmd({
-    type: "object",
-    required: [],
-    properties: {
-      cardsId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "cards.card.list": cmd(
+    {
+      type: "object",
+      required: [],
+      properties: {
+        cardsId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "cards.card.get": cmd({
-    type: "object",
-    required: ["cardsId", "cardId"],
-    properties: {
-      cardsId: { type: "string", minLength: 1 },
-      cardId: { type: "string", minLength: 1 }
+    { description: "List the cards of a stack." }
+  ),
+  "cards.card.get": cmd(
+    {
+      type: "object",
+      required: ["cardsId", "cardId"],
+      properties: {
+        cardsId: { type: "string", minLength: 1 },
+        cardId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one card of a stack." }
+  ),
   "cards.card.create": cmd(
     {
       type: "object",
@@ -1428,7 +1565,7 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a card to a stack.", mutation: true }
   ),
   "cards.card.update": cmd(
     {
@@ -1442,7 +1579,7 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a card.", mutation: true }
   ),
   "cards.card.clone": cmd(
     {
@@ -1457,7 +1594,7 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a card inside its stack, keeping its drawn state and origin.", mutation: true }
   ),
   "cards.card.delete": cmd(
     {
@@ -1470,7 +1607,7 @@ var cardsCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a card from a stack.", mutation: true }
   )
 };
 
@@ -1515,8 +1652,8 @@ var chatMessageIdSchema = {
   additionalProperties: false
 };
 var chatCommands = {
-  "chat.list": cmd(paginatedListSchema),
-  "chat.get": cmd(chatMessageIdSchema),
+  "chat.list": cmd(paginatedListSchema, { description: "List chat messages newest first with pagination." }),
+  "chat.get": cmd(chatMessageIdSchema, { description: "Read one chat message by id." }),
   "chat.create": cmd(
     {
       type: "object",
@@ -1530,7 +1667,7 @@ var chatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Post a chat message as the connected GM.", mutation: true }
   ),
   "chat.delete": cmd(
     {
@@ -1542,7 +1679,7 @@ var chatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a chat message.", mutation: true }
   ),
   "chat.flush": cmd(
     {
@@ -1551,7 +1688,7 @@ var chatCommands = {
       properties: { ...dryRunProperty },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete the entire chat log of the world.", mutation: true }
   )
 };
 
@@ -1704,8 +1841,8 @@ var combatantGroupIdSchema = {
   additionalProperties: false
 };
 var combatCommands = {
-  "combat.list": cmd(paginatedListSchema),
-  "combat.get": cmd(combatIdSchema),
+  "combat.list": cmd(paginatedListSchema, { description: "List the combat encounters of the world." }),
+  "combat.get": cmd(combatIdSchema, { description: "Read one combat encounter with its combatants." }),
   "combat.create": cmd(
     {
       type: "object",
@@ -1717,7 +1854,7 @@ var combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a combat encounter.", mutation: true }
   ),
   "combat.update": cmd(
     {
@@ -1730,7 +1867,7 @@ var combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a combat encounter.", mutation: true }
   ),
   "combat.delete": cmd(
     {
@@ -1742,27 +1879,57 @@ var combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a combat encounter.", mutation: true }
   ),
-  "combat.start": cmd(combatActionSchema(), { mutation: true }),
-  "combat.activate": cmd(combatActionSchema(), { mutation: true }),
-  "combat.next-turn": cmd(combatAdvanceSchema(), { mutation: true }),
-  "combat.previous-turn": cmd(combatAdvanceSchema(), { mutation: true }),
-  "combat.next-round": cmd(combatAdvanceSchema(), { mutation: true }),
-  "combat.previous-round": cmd(combatAdvanceSchema(), { mutation: true }),
-  "combat.reset-initiative": cmd(combatActionSchema(), { mutation: true }),
-  "combat.roll-initiative": cmd(combatRollInitiativeSchema, { mutation: true }),
-  "combat.set-initiative": cmd(combatSetInitiativeSchema, { mutation: true }),
-  "combat.combatant.list": cmd({
-    type: "object",
-    required: ["combatId"],
-    properties: {
-      combatId: { type: "string", minLength: 1 },
-      ...paginationProperties
-    },
-    additionalProperties: false
+  "combat.start": cmd(combatActionSchema(), {
+    description: "Begin an encounter at round 1, turn 0.",
+    mutation: true
   }),
-  "combat.combatant.get": cmd(combatantIdSchema),
+  "combat.activate": cmd(combatActionSchema(), {
+    description: "Make an encounter the world's active one, deactivating every other active encounter.",
+    mutation: true
+  }),
+  "combat.next-turn": cmd(combatAdvanceSchema(), {
+    description: "Advance a combat encounter to the next turn, rolling into the next round at the end of the order.",
+    mutation: true
+  }),
+  "combat.previous-turn": cmd(combatAdvanceSchema(), {
+    description: "Rewind a combat encounter to the previous turn, which at turn 0 rewinds the round and at round 1 unstarts the encounter.",
+    mutation: true
+  }),
+  "combat.next-round": cmd(combatAdvanceSchema(), {
+    description: "Advance a combat encounter to the next round.",
+    mutation: true
+  }),
+  "combat.previous-round": cmd(combatAdvanceSchema(), {
+    description: "Rewind a combat encounter to the previous round, which at round 1 unstarts the encounter.",
+    mutation: true
+  }),
+  "combat.reset-initiative": cmd(combatActionSchema(), {
+    description: "Clear the initiative of every combatant in an encounter.",
+    mutation: true
+  }),
+  "combat.roll-initiative": cmd(combatRollInitiativeSchema, {
+    description: "Roll initiative for all, NPC-only, or selected combatants through Foundry's own rolls.",
+    mutation: true
+  }),
+  "combat.set-initiative": cmd(combatSetInitiativeSchema, {
+    description: "Assign an initiative value to one combatant without rolling or chat.",
+    mutation: true
+  }),
+  "combat.combatant.list": cmd(
+    {
+      type: "object",
+      required: ["combatId"],
+      properties: {
+        combatId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
+    },
+    { description: "List the combatants of an encounter." }
+  ),
+  "combat.combatant.get": cmd(combatantIdSchema, { description: "Read one combatant of an encounter." }),
   "combat.combatant.create": cmd(
     {
       type: "object",
@@ -1775,7 +1942,7 @@ var combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a combatant to an encounter.", mutation: true }
   ),
   "combat.combatant.update": cmd(
     {
@@ -1789,7 +1956,7 @@ var combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a combatant.", mutation: true }
   ),
   "combat.combatant.delete": cmd(
     {
@@ -1802,18 +1969,23 @@ var combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a combatant from an encounter.", mutation: true }
   ),
-  "combat.group.list": cmd({
-    type: "object",
-    required: ["combatId"],
-    properties: {
-      combatId: { type: "string", minLength: 1 },
-      ...paginationProperties
+  "combat.group.list": cmd(
+    {
+      type: "object",
+      required: ["combatId"],
+      properties: {
+        combatId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
+    { description: "List the combatant groups of an encounter." }
+  ),
+  "combat.group.get": cmd(combatantGroupIdSchema, {
+    description: "Read one combatant group of an encounter."
   }),
-  "combat.group.get": cmd(combatantGroupIdSchema),
   "combat.group.create": cmd(
     {
       type: "object",
@@ -1826,7 +1998,7 @@ var combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a combatant group in an encounter.", mutation: true }
   ),
   "combat.group.update": cmd(
     {
@@ -1840,7 +2012,7 @@ var combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a combatant group.", mutation: true }
   ),
   "combat.group.delete": cmd(
     {
@@ -1853,57 +2025,73 @@ var combatCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a combatant group of an encounter.", mutation: true }
   )
 };
 
 // packages/protocol/src/schemas/compendium.js
 var compendiumCommands = {
-  "compendium.list": cmd(paginatedListSchema),
-  "compendium.index": cmd({
-    type: "object",
-    required: ["pack"],
-    properties: {
-      pack: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      exact: { type: "boolean" },
-      fields: { type: "array", items: { type: "string" } },
-      ...paginationProperties
-    },
-    additionalProperties: false
+  "compendium.list": cmd(paginatedListSchema, {
+    description: "List the compendium packs available to the world."
   }),
-  "compendium.get": cmd({
-    type: "object",
-    required: ["pack", "entryId"],
-    properties: {
-      pack: { type: "string", minLength: 1 },
-      entryId: { type: "string", minLength: 1 },
-      ...compendiumIncludeProperty
+  "compendium.index": cmd(
+    {
+      type: "object",
+      required: ["pack"],
+      properties: {
+        pack: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        exact: { type: "boolean" },
+        fields: { type: "array", items: { type: "string" } },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "compendium.get-many": cmd({
-    type: "object",
-    required: ["pack", "ids"],
-    properties: {
-      pack: { type: "string", minLength: 1 },
-      ...batchIdsProperty,
-      ...compendiumIncludeProperty
+    { description: "Read the index of a compendium pack with optional filters." }
+  ),
+  "compendium.get": cmd(
+    {
+      type: "object",
+      required: ["pack", "entryId"],
+      properties: {
+        pack: { type: "string", minLength: 1 },
+        entryId: { type: "string", minLength: 1 },
+        ...compendiumIncludeProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  })
+    { description: "Read one document from a compendium pack." }
+  ),
+  "compendium.get-many": cmd(
+    {
+      type: "object",
+      required: ["pack", "ids"],
+      properties: {
+        pack: { type: "string", minLength: 1 },
+        ...batchIdsProperty,
+        ...compendiumIncludeProperty
+      },
+      additionalProperties: false
+    },
+    { description: "Read several documents of one compendium pack in one request." }
+  )
 };
 
 // packages/protocol/src/schemas/document.js
 var documentCommands = {
-  "document.resolve": cmd({
-    type: "object",
-    required: ["uuid"],
-    properties: {
-      uuid: { type: "string", minLength: 1 }
+  "document.resolve": cmd(
+    {
+      type: "object",
+      required: ["uuid"],
+      properties: {
+        uuid: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  })
+    {
+      description: "Map a document UUID to its canonical form and the get command and parameters that read it."
+    }
+  )
 };
 
 // packages/protocol/src/schemas/file.js
@@ -1960,44 +2148,56 @@ var worldReferencesSchema = {
   additionalProperties: false
 };
 var fileCommands = {
-  "file.list": cmd({
-    type: "object",
-    description: "List a data-source directory. Default: the single named directory (paginated via limit/offset). With recursive:true it walks subdirectories depth-first (pre-order) bounded by maxDepth (dirs at the boundary are listed but not descended) and maxEntries (a hard cap on returned entries; hitting it sets truncated:true + truncatedAt). In recursive mode limit/offset are ignored \u2014 maxEntries is the cap.",
-    required: ["path"],
-    properties: {
-      path: dataPathSchema,
-      recursive: { type: "boolean" },
-      maxDepth: { type: "integer", minimum: 1, maximum: 10 },
-      maxEntries: { type: "integer", minimum: 1, maximum: 2e3 },
-      ...paginationProperties
+  "file.list": cmd(
+    {
+      type: "object",
+      description: "List a data-source directory. Default: the single named directory (paginated via limit/offset). With recursive:true it walks subdirectories depth-first (pre-order) bounded by maxDepth (dirs at the boundary are listed but not descended) and maxEntries (a hard cap on returned entries; hitting it sets truncated:true + truncatedAt). In recursive mode limit/offset are ignored \u2014 maxEntries is the cap.",
+      required: ["path"],
+      properties: {
+        path: dataPathSchema,
+        recursive: { type: "boolean" },
+        maxDepth: { type: "integer", minimum: 1, maximum: 10 },
+        maxEntries: { type: "integer", minimum: 1, maximum: 2e3 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "file.stat": cmd({
-    type: "object",
-    required: ["path"],
-    properties: {
-      path: dataPathSchema
+    { description: "List a directory of Foundry's managed data source, optionally recursively." }
+  ),
+  "file.stat": cmd(
+    {
+      type: "object",
+      required: ["path"],
+      properties: {
+        path: dataPathSchema
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "file.size": cmd({
-    type: "object",
-    required: ["path"],
-    properties: {
-      path: nonEmptyDataPathSchema
+    { description: "Read the size and kind of a managed data path." }
+  ),
+  "file.size": cmd(
+    {
+      type: "object",
+      required: ["path"],
+      properties: {
+        path: nonEmptyDataPathSchema
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "file.read": cmd({
-    type: "object",
-    required: ["path", "encoding"],
-    properties: {
-      path: nonEmptyDataPathSchema,
-      encoding: fileEncodingSchema
+    { description: "Report the size in bytes the server reports for a managed data file." }
+  ),
+  "file.read": cmd(
+    {
+      type: "object",
+      required: ["path", "encoding"],
+      properties: {
+        path: nonEmptyDataPathSchema,
+        encoding: fileEncodingSchema
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read the content of a managed data file as text or base64." }
+  ),
   "file.mkdir": cmd(
     {
       type: "object",
@@ -2008,7 +2208,7 @@ var fileCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a directory inside the active world's managed data tree.", mutation: true }
   ),
   "file.upload": cmd(
     {
@@ -2024,7 +2224,7 @@ var fileCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Upload a file into the active world's managed data tree.", mutation: true }
   ),
   "file.delete": cmd(
     {
@@ -2036,7 +2236,7 @@ var fileCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a file inside the active world's managed data tree.", mutation: true }
   ),
   "file.move": cmd(
     {
@@ -2050,12 +2250,19 @@ var fileCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Move or rename a file inside the active world's managed data tree where Foundry supports it.",
+      mutation: true
+    }
   )
 };
 var worldAuditCommands = {
-  "world.audit-files": cmd(auditFilesSchema),
-  "world.references": cmd(worldReferencesSchema)
+  "world.audit-files": cmd(auditFilesSchema, {
+    description: "Report document references that point at files missing from the data source."
+  }),
+  "world.references": cmd(worldReferencesSchema, {
+    description: "Report where stored world data references a document, by its UUID."
+  })
 };
 
 // packages/protocol/src/schemas/folder.js
@@ -2136,11 +2343,22 @@ var folderIdSchema = {
   additionalProperties: false
 };
 var folderCommands = {
-  "folder.list": cmd(folderListSchema),
-  "folder.get": cmd(folderIdSchema),
-  "folder.create": cmd(folderCreateSchema, { mutation: true }),
-  "folder.update": cmd(folderUpdateSchema, { mutation: true }),
-  "folder.delete": cmd(folderDeleteSchema, { mutation: true })
+  "folder.list": cmd(folderListSchema, {
+    description: "List the folders of the world, optionally by document type."
+  }),
+  "folder.get": cmd(folderIdSchema, { description: "Read one folder by id." }),
+  "folder.create": cmd(folderCreateSchema, {
+    description: "Create a folder for a document type.",
+    mutation: true
+  }),
+  "folder.update": cmd(folderUpdateSchema, {
+    description: "Patch the stored fields of a folder.",
+    mutation: true
+  }),
+  "folder.delete": cmd(folderDeleteSchema, {
+    description: "Delete a folder, keeping or removing its contents as requested.",
+    mutation: true
+  })
 };
 
 // packages/protocol/src/schemas/game.js
@@ -2155,42 +2373,53 @@ var gameCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Pause or unpause the game for every connected client.", mutation: true }
   )
 };
 
 // packages/protocol/src/schemas/image.js
 var imageCommands = {
-  "image.show": cmd({
-    type: "object",
-    required: ["src"],
-    properties: {
-      src: { type: "string", minLength: 1 },
-      title: { type: "string", minLength: 1 },
-      ...userIdsProperty
+  "image.show": cmd(
+    {
+      type: "object",
+      required: ["src"],
+      properties: {
+        src: { type: "string", minLength: 1 },
+        title: { type: "string", minLength: 1 },
+        ...userIdsProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  })
+    { description: "Open an image popout in the browsers of connected users.", sideEffect: true }
+  )
 };
 
 // packages/protocol/src/schemas/item.js
 var itemCommands = {
-  "item.list": cmd(folderFilteredListSchema),
-  "item.get": cmd({
-    type: "object",
-    required: ["itemId"],
-    properties: {
-      itemId: { type: "string", minLength: 1 },
-      ...itemGetIncludeProperty
+  "item.list": cmd(folderFilteredListSchema, {
+    description: "List the world items with optional name and folder filters and pagination."
+  }),
+  "item.get": cmd(
+    {
+      type: "object",
+      required: ["itemId"],
+      properties: {
+        itemId: { type: "string", minLength: 1 },
+        ...itemGetIncludeProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "item.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty, ...itemGetIncludeProperty },
-    additionalProperties: false
-  }),
+    { description: "Read one world item by id." }
+  ),
+  "item.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty, ...itemGetIncludeProperty },
+      additionalProperties: false
+    },
+    { description: "Read several world items by id in one request." }
+  ),
   "item.create": cmd(
     {
       type: "object",
@@ -2203,7 +2432,7 @@ var itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a world item.", mutation: true }
   ),
   "item.update": cmd(
     {
@@ -2217,7 +2446,7 @@ var itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a world item.", mutation: true }
   ),
   "item.delete": cmd(
     {
@@ -2229,7 +2458,7 @@ var itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a world item.", mutation: true }
   ),
   "item.clone": cmd(
     {
@@ -2243,36 +2472,47 @@ var itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a world item, optionally with field overrides.", mutation: true }
   ),
-  "item.import-from-compendium": cmd(compendiumImportSchema(itemPatchSchema), { mutation: true }),
+  "item.import-from-compendium": cmd(compendiumImportSchema(itemPatchSchema), {
+    description: "Import an item from a compendium pack into the world.",
+    mutation: true
+  }),
   "item.ownership.set": cmd(ownershipSetSchema("itemId", { levelSchema: ownershipLevelSchema }), {
+    description: "Set the default and per-user ownership levels of a world item.",
     mutation: true
   }),
   ...batchWriteCommands("item", {
+    noun: "item",
     scopeProperties: emptyScopeProperties,
     patchSchema: itemPatchSchema,
     verbs: ["update-many", "delete-many"]
   }),
-  "item.effect.list": cmd({
-    type: "object",
-    required: ["itemId"],
-    properties: {
-      itemId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "item.effect.list": cmd(
+    {
+      type: "object",
+      required: ["itemId"],
+      properties: {
+        itemId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "item.effect.get": cmd({
-    type: "object",
-    required: ["itemId", "effectId"],
-    properties: {
-      itemId: { type: "string", minLength: 1 },
-      effectId: { type: "string", minLength: 1 }
+    { description: "List the active effects of a world item." }
+  ),
+  "item.effect.get": cmd(
+    {
+      type: "object",
+      required: ["itemId", "effectId"],
+      properties: {
+        itemId: { type: "string", minLength: 1 },
+        effectId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one active effect of a world item." }
+  ),
   "item.effect.create": cmd(
     {
       type: "object",
@@ -2285,7 +2525,7 @@ var itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create an active effect on a world item.", mutation: true }
   ),
   "item.effect.update": cmd(
     {
@@ -2299,7 +2539,7 @@ var itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch an active effect of a world item.", mutation: true }
   ),
   "item.effect.delete": cmd(
     {
@@ -2312,7 +2552,7 @@ var itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete an active effect of a world item.", mutation: true }
   ),
   "item.effect.clone": cmd(
     {
@@ -2327,9 +2567,10 @@ var itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate an active effect of a world item.", mutation: true }
   ),
   ...batchWriteCommands("item.effect", {
+    noun: "item effect",
     scopeProperties: itemScopeProperties,
     createSchema: effectCreateSchema,
     patchSchema: effectPatchSchema
@@ -2503,14 +2744,19 @@ var journalClonePatchSchema = {
   minProperties: 1
 };
 var journalCommands = {
-  "journal.list": cmd(folderFilteredListSchema),
-  "journal.get": cmd(journalIdSchema),
-  "journal.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty },
-    additionalProperties: false
+  "journal.list": cmd(folderFilteredListSchema, {
+    description: "List the journal entries with optional name and folder filters and pagination."
   }),
+  "journal.get": cmd(journalIdSchema, { description: "Read one journal entry with its pages." }),
+  "journal.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty },
+      additionalProperties: false
+    },
+    { description: "Read several journal entries by id in one request." }
+  ),
   "journal.create": cmd(
     {
       type: "object",
@@ -2522,7 +2768,7 @@ var journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a journal entry with its pages.", mutation: true }
   ),
   "journal.update": cmd(
     {
@@ -2535,7 +2781,7 @@ var journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch a journal entry and its pages.", mutation: true }
   ),
   "journal.delete": cmd(
     {
@@ -2547,7 +2793,7 @@ var journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a journal entry.", mutation: true }
   ),
   "journal.clone": cmd(
     {
@@ -2561,44 +2807,55 @@ var journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a journal entry, optionally with field overrides.", mutation: true }
   ),
   "journal.import-from-compendium": cmd(compendiumImportSchema(journalDocumentPatchSchema), {
+    description: "Import a journal entry from a compendium pack into the world.",
     mutation: true
   }),
-  "journal.show": cmd({
-    type: "object",
-    required: ["journalId"],
-    properties: {
-      journalId: { type: "string", minLength: 1 },
-      force: { type: "boolean" },
-      ...userIdsProperty
+  "journal.show": cmd(
+    {
+      type: "object",
+      required: ["journalId"],
+      properties: {
+        journalId: { type: "string", minLength: 1 },
+        force: { type: "boolean" },
+        ...userIdsProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    {
+      description: "Open a journal entry or one of its pages in the browsers of connected users.",
+      sideEffect: true
+    }
+  ),
   "journal.ownership.set": cmd(
     ownershipSetSchema("journalId", {
       levelSchema: journalOwnershipLevelSchema,
       extraProperties: { pageId: { type: "string", minLength: 1 } }
     }),
-    { mutation: true }
+    { description: "Set the ownership levels of a journal entry or one of its pages.", mutation: true }
   ),
   ...batchWriteCommands("journal", {
+    noun: "journal entry",
     scopeProperties: emptyScopeProperties,
     patchSchema: journalDocumentPatchSchema,
     verbs: ["update-many", "delete-many"]
   }),
-  "journal.page.list": cmd({
-    type: "object",
-    required: ["journalId"],
-    properties: {
-      journalId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "journal.page.list": cmd(
+    {
+      type: "object",
+      required: ["journalId"],
+      properties: {
+        journalId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "journal.page.get": cmd(journalPageIdSchema),
+    { description: "List the pages of a journal entry with optional name filter and pagination." }
+  ),
+  "journal.page.get": cmd(journalPageIdSchema, { description: "Read one page of a journal entry." }),
   "journal.page.create": cmd(
     {
       type: "object",
@@ -2611,7 +2868,7 @@ var journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a page in a journal entry.", mutation: true }
   ),
   "journal.page.update": cmd(
     {
@@ -2625,7 +2882,7 @@ var journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch one page of a journal entry.", mutation: true }
   ),
   "journal.page.delete": cmd(
     {
@@ -2638,19 +2895,24 @@ var journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete one page of a journal entry.", mutation: true }
   ),
-  "journal.category.list": cmd({
-    type: "object",
-    required: ["journalId"],
-    properties: {
-      journalId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "journal.category.list": cmd(
+    {
+      type: "object",
+      required: ["journalId"],
+      properties: {
+        journalId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
+    { description: "List the page categories of a journal entry." }
+  ),
+  "journal.category.get": cmd(journalCategoryIdSchema, {
+    description: "Read one page category of a journal entry."
   }),
-  "journal.category.get": cmd(journalCategoryIdSchema),
   "journal.category.create": cmd(
     {
       type: "object",
@@ -2663,7 +2925,7 @@ var journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a page category in a journal entry.", mutation: true }
   ),
   "journal.category.update": cmd(
     {
@@ -2677,7 +2939,7 @@ var journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch a page category of a journal entry.", mutation: true }
   ),
   "journal.category.delete": cmd(
     {
@@ -2690,7 +2952,7 @@ var journalCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a page category of a journal entry.", mutation: true }
   )
 };
 
@@ -2737,14 +2999,19 @@ var macroIdSchema = {
   additionalProperties: false
 };
 var macroCommands = {
-  "macro.list": cmd(folderFilteredListSchema),
-  "macro.get": cmd(macroIdSchema),
-  "macro.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty },
-    additionalProperties: false
+  "macro.list": cmd(folderFilteredListSchema, {
+    description: "List the macros with optional name and folder filters and pagination."
   }),
+  "macro.get": cmd(macroIdSchema, { description: "Read one macro including its command body." }),
+  "macro.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty },
+      additionalProperties: false
+    },
+    { description: "Read several macros by id in one request." }
+  ),
   "macro.create": cmd(
     {
       type: "object",
@@ -2756,7 +3023,7 @@ var macroCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a chat or script macro.", mutation: true }
   ),
   "macro.update": cmd(
     {
@@ -2769,7 +3036,7 @@ var macroCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a macro.", mutation: true }
   ),
   "macro.delete": cmd(
     {
@@ -2781,7 +3048,7 @@ var macroCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a macro.", mutation: true }
   ),
   "macro.clone": cmd(
     {
@@ -2795,7 +3062,7 @@ var macroCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a macro, optionally with field overrides.", mutation: true }
   ),
   "macro.execute": cmd(
     {
@@ -2809,7 +3076,7 @@ var macroCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Run a macro in the GM client and wait for it to finish.", mutation: true }
   ),
   "macro.approve": cmd(
     {
@@ -2821,7 +3088,10 @@ var macroCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Set the GM as the approver of a script macro so users other than its author can run it.",
+      mutation: true
+    }
   ),
   "macro.approve-many": cmd(
     {
@@ -2833,10 +3103,17 @@ var macroCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Set the GM as the approver of several script macros in one request and report each outcome.",
+      mutation: true
+    }
   ),
-  "macro.import-from-compendium": cmd(compendiumImportSchema(macroPatchSchema), { mutation: true }),
+  "macro.import-from-compendium": cmd(compendiumImportSchema(macroPatchSchema), {
+    description: "Import a macro from a compendium pack into the world.",
+    mutation: true
+  }),
   "macro.ownership.set": cmd(ownershipSetSchema("macroId", { levelSchema: ownershipLevelSchema }), {
+    description: "Set the default and per-user ownership levels of a macro.",
     mutation: true
   })
 };
@@ -2902,14 +3179,19 @@ var playlistIdSchema = {
   additionalProperties: false
 };
 var playlistCommands = {
-  "playlist.list": cmd(folderFilteredListSchema),
-  "playlist.get": cmd(playlistIdSchema),
-  "playlist.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty },
-    additionalProperties: false
+  "playlist.list": cmd(folderFilteredListSchema, {
+    description: "List the playlists with optional name and folder filters and pagination."
   }),
+  "playlist.get": cmd(playlistIdSchema, { description: "Read one playlist with its sounds." }),
+  "playlist.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty },
+      additionalProperties: false
+    },
+    { description: "Read several playlists by id in one request." }
+  ),
   "playlist.create": cmd(
     {
       type: "object",
@@ -2921,7 +3203,7 @@ var playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a playlist.", mutation: true }
   ),
   "playlist.update": cmd(
     {
@@ -2934,7 +3216,7 @@ var playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a playlist.", mutation: true }
   ),
   "playlist.delete": cmd(
     {
@@ -2946,7 +3228,7 @@ var playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a playlist.", mutation: true }
   ),
   "playlist.clone": cmd(
     {
@@ -2960,24 +3242,31 @@ var playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a playlist, optionally with field overrides.", mutation: true }
   ),
-  "playlist.import-from-compendium": cmd(compendiumImportSchema(playlistPatchSchema), { mutation: true }),
-  "playlist.ownership.set": cmd(ownershipSetSchema("playlistId", { levelSchema: ownershipLevelSchema }), {
+  "playlist.import-from-compendium": cmd(compendiumImportSchema(playlistPatchSchema), {
+    description: "Import a playlist from a compendium pack into the world.",
     mutation: true
   }),
-  "playlist.sound.list": cmd({
-    type: "object",
-    required: [],
-    properties: {
-      playlistId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      path: { type: "string", minLength: 1 },
-      ...paginationProperties
-    },
-    additionalProperties: false
+  "playlist.ownership.set": cmd(ownershipSetSchema("playlistId", { levelSchema: ownershipLevelSchema }), {
+    description: "Set the default and per-user ownership levels of a playlist.",
+    mutation: true
   }),
-  "playlist.sound.get": cmd(playlistSoundIdSchema),
+  "playlist.sound.list": cmd(
+    {
+      type: "object",
+      required: [],
+      properties: {
+        playlistId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        path: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
+    },
+    { description: "List the sounds of a playlist." }
+  ),
+  "playlist.sound.get": cmd(playlistSoundIdSchema, { description: "Read one sound of a playlist." }),
   "playlist.sound.create": cmd(
     {
       type: "object",
@@ -2990,7 +3279,7 @@ var playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a sound to a playlist.", mutation: true }
   ),
   "playlist.sound.update": cmd(
     {
@@ -3004,7 +3293,7 @@ var playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a playlist sound.", mutation: true }
   ),
   "playlist.sound.delete": cmd(
     {
@@ -3017,7 +3306,7 @@ var playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a sound from a playlist.", mutation: true }
   ),
   "playlist.sound.clone": cmd(
     {
@@ -3032,7 +3321,7 @@ var playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a sound within its playlist.", mutation: true }
   ),
   "playlist.play": cmd(
     {
@@ -3044,7 +3333,7 @@ var playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Start playback of a playlist.", mutation: true }
   ),
   "playlist.stop": cmd(
     {
@@ -3056,7 +3345,7 @@ var playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Stop playback of a playlist.", mutation: true }
   ),
   "playlist.playNext": cmd(
     {
@@ -3070,7 +3359,7 @@ var playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Advance a playing playlist to the next or previous sound.", mutation: true }
   ),
   "playlist.sound.play": cmd(
     {
@@ -3083,7 +3372,7 @@ var playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Start playback of one sound in a playlist.", mutation: true }
   ),
   "playlist.sound.stop": cmd(
     {
@@ -3096,7 +3385,7 @@ var playlistCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Stop playback of one sound in a playlist.", mutation: true }
   )
 };
 
@@ -3482,27 +3771,33 @@ var levelCreateSchema = {
 };
 var levelPatchSchema = patchFrom(levelCreateSchema);
 var sceneEmbeddedCommands = {
-  "scene.token.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties,
-      ...tokenDeltaIncludeProperty
+  "scene.token.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties,
+        ...tokenDeltaIncludeProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.token.get": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      ...tokenIncludeProperty
+    { description: "List the tokens placed on a scene." }
+  ),
+  "scene.token.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        ...tokenIncludeProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one token of a scene." }
+  ),
   "scene.token.create": cmd(
     {
       type: "object",
@@ -3517,7 +3812,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Place a token on a scene.", mutation: true }
   ),
   "scene.token.update": cmd(
     {
@@ -3532,7 +3827,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a token on a scene.", mutation: true }
   ),
   "scene.token.delete": cmd(
     {
@@ -3545,7 +3840,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a token from a scene.", mutation: true }
   ),
   "scene.token.clone": cmd(
     {
@@ -3561,7 +3856,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a token on its scene, optionally with field overrides.", mutation: true }
   ),
   "scene.token.restore-delta": cmd(
     {
@@ -3574,36 +3869,46 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Discard every token-level override of an unlinked scene token so it follows its world actor again.",
+      mutation: true
+    }
   ),
   ...batchWriteCommands("scene.token", {
+    noun: "token",
     scopeProperties: sceneScopeProperties,
     createSchema: tokenCreateSchema,
     patchSchema: tokenPatchSchema,
     extraProperties: { "create-many": tokenPlacementProperty }
   }),
-  "scene.token.item.list": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "scene.token.item.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.token.item.get": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId", "itemId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      itemId: { type: "string", minLength: 1 },
-      ...itemGetIncludeProperty
+    { description: "List the items of the actor behind a scene token." }
+  ),
+  "scene.token.item.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId", "itemId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        itemId: { type: "string", minLength: 1 },
+        ...itemGetIncludeProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one item of the actor behind a scene token." }
+  ),
   "scene.token.item.create": cmd(
     {
       type: "object",
@@ -3618,7 +3923,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create an item on the actor behind a scene token.", mutation: true }
   ),
   "scene.token.item.update": cmd(
     {
@@ -3634,7 +3939,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch an item of the actor behind a scene token.", mutation: true }
   ),
   "scene.token.item.delete": cmd(
     {
@@ -3648,7 +3953,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete an item of the actor behind a scene token.", mutation: true }
   ),
   "scene.token.item.clone": cmd(
     {
@@ -3664,31 +3969,37 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate an item of the actor behind a scene token.", mutation: true }
   ),
-  "scene.token.item.effect.list": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId", "itemId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      itemId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "scene.token.item.effect.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId", "itemId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        itemId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.token.item.effect.get": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId", "itemId", "effectId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      itemId: { type: "string", minLength: 1 },
-      effectId: { type: "string", minLength: 1 }
+    { description: "List the active effects of an item on a scene token's actor." }
+  ),
+  "scene.token.item.effect.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId", "itemId", "effectId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        itemId: { type: "string", minLength: 1 },
+        effectId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one active effect of an item on a scene token's actor." }
+  ),
   "scene.token.item.effect.create": cmd(
     {
       type: "object",
@@ -3703,7 +4014,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create an active effect on an item of a scene token's actor.", mutation: true }
   ),
   "scene.token.item.effect.update": cmd(
     {
@@ -3719,7 +4030,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch an active effect of an item on a scene token's actor.", mutation: true }
   ),
   "scene.token.item.effect.delete": cmd(
     {
@@ -3734,7 +4045,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete an active effect of an item on a scene token's actor.", mutation: true }
   ),
   "scene.token.item.effect.clone": cmd(
     {
@@ -3751,9 +4062,10 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate an active effect of an item on a scene token's actor.", mutation: true }
   ),
   ...batchWriteCommands("scene.token.item.effect", {
+    noun: "token item effect",
     scopeProperties: sceneTokenItemScopeProperties,
     createSchema: effectCreateSchema,
     patchSchema: effectPatchSchema
@@ -3769,39 +4081,53 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Turn one configured status effect on or off for the actor behind a scene token, as the token HUD does.",
+      mutation: true
+    }
   ),
-  "scene.token.effect.list": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "scene.token.effect.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.token.effect.applied": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      ...paginationProperties
+    { description: "List the active effects stored on the actor behind a scene token." }
+  ),
+  "scene.token.effect.applied": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.token.effect.get": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId", "effectId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      effectId: { type: "string", minLength: 1 }
+    {
+      description: "List the effects currently applied to the actor behind a scene token, including transferred item effects."
+    }
+  ),
+  "scene.token.effect.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId", "effectId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        effectId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one active effect of the actor behind a scene token." }
+  ),
   "scene.token.effect.create": cmd(
     {
       type: "object",
@@ -3815,7 +4141,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create an active effect on the actor behind a scene token.", mutation: true }
   ),
   "scene.token.effect.update": cmd(
     {
@@ -3830,7 +4156,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch an active effect of the actor behind a scene token.", mutation: true }
   ),
   "scene.token.effect.delete": cmd(
     {
@@ -3844,7 +4170,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete an active effect of the actor behind a scene token.", mutation: true }
   ),
   "scene.token.effect.clone": cmd(
     {
@@ -3860,31 +4186,38 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate an active effect of the actor behind a scene token.", mutation: true }
   ),
   ...batchWriteCommands("scene.token.effect", {
+    noun: "token effect",
     scopeProperties: sceneTokenScopeProperties,
     createSchema: effectCreateSchema,
     patchSchema: effectPatchSchema
   }),
-  "scene.tile.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...paginationProperties
+  "scene.tile.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.tile.get": cmd({
-    type: "object",
-    required: ["sceneId", "tileId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tileId: { type: "string", minLength: 1 }
+    { description: "List the tiles of a scene." }
+  ),
+  "scene.tile.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tileId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tileId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one tile of a scene." }
+  ),
   "scene.tile.create": cmd(
     {
       type: "object",
@@ -3897,7 +4230,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Place a tile on a scene.", mutation: true }
   ),
   "scene.tile.update": cmd(
     {
@@ -3911,7 +4244,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a tile.", mutation: true }
   ),
   "scene.tile.delete": cmd(
     {
@@ -3924,7 +4257,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a tile from a scene.", mutation: true }
   ),
   "scene.tile.clone": cmd(
     {
@@ -3939,31 +4272,38 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a tile on its scene, optionally with field overrides.", mutation: true }
   ),
   ...batchWriteCommands("scene.tile", {
+    noun: "tile",
     scopeProperties: sceneScopeProperties,
     createSchema: tileCreateSchema,
     patchSchema: tilePatchSchema
   }),
-  "scene.sound.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...paginationProperties
+  "scene.sound.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.sound.get": cmd({
-    type: "object",
-    required: ["sceneId", "soundId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      soundId: { type: "string", minLength: 1 }
+    { description: "List the ambient sounds of a scene." }
+  ),
+  "scene.sound.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "soundId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        soundId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one ambient sound of a scene." }
+  ),
   "scene.sound.create": cmd(
     {
       type: "object",
@@ -3976,7 +4316,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Place an ambient sound on a scene.", mutation: true }
   ),
   "scene.sound.update": cmd(
     {
@@ -3990,7 +4330,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of an ambient sound.", mutation: true }
   ),
   "scene.sound.delete": cmd(
     {
@@ -4003,7 +4343,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove an ambient sound from a scene.", mutation: true }
   ),
   "scene.sound.clone": cmd(
     {
@@ -4018,32 +4358,42 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Duplicate an ambient sound on its scene, optionally with field overrides.",
+      mutation: true
+    }
   ),
   ...batchWriteCommands("scene.sound", {
+    noun: "ambient sound",
     scopeProperties: sceneScopeProperties,
     createSchema: soundCreateSchema,
     patchSchema: soundPatchSchema
   }),
-  "scene.wall.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      door: { type: "boolean" },
-      ...paginationProperties
+  "scene.wall.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        door: { type: "boolean" },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.wall.get": cmd({
-    type: "object",
-    required: ["sceneId", "wallId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      wallId: { type: "string", minLength: 1 }
+    { description: "List the walls of a scene." }
+  ),
+  "scene.wall.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "wallId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        wallId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one wall of a scene." }
+  ),
   "scene.wall.create": cmd(
     {
       type: "object",
@@ -4056,7 +4406,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a wall segment to a scene.", mutation: true }
   ),
   "scene.wall.update": cmd(
     {
@@ -4070,7 +4420,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a wall.", mutation: true }
   ),
   "scene.wall.delete": cmd(
     {
@@ -4083,7 +4433,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a wall from a scene.", mutation: true }
   ),
   "scene.wall.clone": cmd(
     {
@@ -4098,31 +4448,38 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a wall on its scene, optionally with field overrides.", mutation: true }
   ),
   ...batchWriteCommands("scene.wall", {
+    noun: "wall",
     scopeProperties: sceneScopeProperties,
     createSchema: wallCreateSchema,
     patchSchema: wallPatchSchema
   }),
-  "scene.level.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...paginationProperties
+  "scene.level.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.level.get": cmd({
-    type: "object",
-    required: ["sceneId", "levelId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      levelId: { type: "string", minLength: 1 }
+    { description: "List the levels of a Foundry v14 scene." }
+  ),
+  "scene.level.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "levelId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        levelId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one level of a Foundry v14 scene." }
+  ),
   "scene.level.create": cmd(
     {
       type: "object",
@@ -4135,7 +4492,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a level to a Foundry v14 scene.", mutation: true }
   ),
   "scene.level.update": cmd(
     {
@@ -4149,7 +4506,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a scene level.", mutation: true }
   ),
   "scene.level.delete": cmd(
     {
@@ -4162,7 +4519,10 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Remove a level from a scene, together with the tokens on it and the placeables that belong only to it.",
+      mutation: true
+    }
   ),
   "scene.level.clone": cmd(
     {
@@ -4177,31 +4537,38 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a level on its scene, optionally with field overrides.", mutation: true }
   ),
   ...batchWriteCommands("scene.level", {
+    noun: "scene level",
     scopeProperties: sceneScopeProperties,
     createSchema: levelCreateSchema,
     patchSchema: levelPatchSchema
   }),
-  "scene.note.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...paginationProperties
+  "scene.note.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.note.get": cmd({
-    type: "object",
-    required: ["sceneId", "noteId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      noteId: { type: "string", minLength: 1 }
+    { description: "List the map notes of a scene." }
+  ),
+  "scene.note.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "noteId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        noteId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one map note of a scene." }
+  ),
   "scene.note.create": cmd(
     {
       type: "object",
@@ -4214,7 +4581,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Place a map note on a scene.", mutation: true }
   ),
   "scene.note.update": cmd(
     {
@@ -4228,7 +4595,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a map note.", mutation: true }
   ),
   "scene.note.delete": cmd(
     {
@@ -4241,7 +4608,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a map note from a scene.", mutation: true }
   ),
   "scene.note.clone": cmd(
     {
@@ -4256,31 +4623,38 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a map note on its scene, optionally with field overrides.", mutation: true }
   ),
   ...batchWriteCommands("scene.note", {
+    noun: "map note",
     scopeProperties: sceneScopeProperties,
     createSchema: noteCreateSchema,
     patchSchema: notePatchSchema
   }),
-  "scene.drawing.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...paginationProperties
+  "scene.drawing.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.drawing.get": cmd({
-    type: "object",
-    required: ["sceneId", "drawingId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      drawingId: { type: "string", minLength: 1 }
+    { description: "List the drawings of a scene." }
+  ),
+  "scene.drawing.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "drawingId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        drawingId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one drawing of a scene." }
+  ),
   "scene.drawing.create": cmd(
     {
       type: "object",
@@ -4293,7 +4667,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a drawing to a scene.", mutation: true }
   ),
   "scene.drawing.update": cmd(
     {
@@ -4307,7 +4681,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a drawing.", mutation: true }
   ),
   "scene.drawing.delete": cmd(
     {
@@ -4320,7 +4694,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a drawing from a scene.", mutation: true }
   ),
   "scene.drawing.clone": cmd(
     {
@@ -4335,31 +4709,38 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a drawing on its scene, optionally with field overrides.", mutation: true }
   ),
   ...batchWriteCommands("scene.drawing", {
+    noun: "drawing",
     scopeProperties: sceneScopeProperties,
     createSchema: drawingCreateSchema,
     patchSchema: drawingPatchSchema
   }),
-  "scene.light.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...paginationProperties
+  "scene.light.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.light.get": cmd({
-    type: "object",
-    required: ["sceneId", "lightId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      lightId: { type: "string", minLength: 1 }
+    { description: "List the light sources of a scene." }
+  ),
+  "scene.light.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "lightId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        lightId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one light source of a scene." }
+  ),
   "scene.light.create": cmd(
     {
       type: "object",
@@ -4372,7 +4753,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Place a light source on a scene.", mutation: true }
   ),
   "scene.light.update": cmd(
     {
@@ -4386,7 +4767,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a light source.", mutation: true }
   ),
   "scene.light.delete": cmd(
     {
@@ -4399,7 +4780,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a light source from a scene.", mutation: true }
   ),
   "scene.light.clone": cmd(
     {
@@ -4414,31 +4795,38 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a light source on its scene, optionally with field overrides.", mutation: true }
   ),
   ...batchWriteCommands("scene.light", {
+    noun: "light",
     scopeProperties: sceneScopeProperties,
     createSchema: lightCreateSchema,
     patchSchema: lightPatchSchema
   }),
-  "scene.template.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...paginationProperties
+  "scene.template.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.template.get": cmd({
-    type: "object",
-    required: ["sceneId", "templateId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      templateId: { type: "string", minLength: 1 }
+    { description: "List the measured templates of a scene." }
+  ),
+  "scene.template.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "templateId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        templateId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one measured template of a scene." }
+  ),
   "scene.template.create": cmd(
     {
       type: "object",
@@ -4451,7 +4839,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Place a measured template on a scene.", mutation: true }
   ),
   "scene.template.update": cmd(
     {
@@ -4465,7 +4853,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a measured template.", mutation: true }
   ),
   "scene.template.delete": cmd(
     {
@@ -4478,7 +4866,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a measured template from a scene.", mutation: true }
   ),
   "scene.template.clone": cmd(
     {
@@ -4493,32 +4881,42 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Duplicate a measured template on its scene, optionally with field overrides.",
+      mutation: true
+    }
   ),
   ...batchWriteCommands("scene.template", {
+    noun: "measured template",
     scopeProperties: sceneScopeProperties,
     createSchema: templateCreateSchema,
     patchSchema: templatePatchSchema
   }),
-  "scene.region.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "scene.region.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.region.get": cmd({
-    type: "object",
-    required: ["sceneId", "regionId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      regionId: { type: "string", minLength: 1 }
+    { description: "List the regions of a scene." }
+  ),
+  "scene.region.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "regionId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        regionId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one region of a scene." }
+  ),
   "scene.region.create": cmd(
     {
       type: "object",
@@ -4531,7 +4929,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a region to a scene.", mutation: true }
   ),
   "scene.region.update": cmd(
     {
@@ -4545,7 +4943,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a region.", mutation: true }
   ),
   "scene.region.delete": cmd(
     {
@@ -4558,7 +4956,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a region from a scene.", mutation: true }
   ),
   "scene.region.clone": cmd(
     {
@@ -4573,34 +4971,41 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a region on its scene, optionally with field overrides.", mutation: true }
   ),
   ...batchWriteCommands("scene.region", {
+    noun: "region",
     scopeProperties: sceneScopeProperties,
     createSchema: regionCreateSchema,
     patchSchema: regionPatchSchema
   }),
-  "scene.region.behavior.list": cmd({
-    type: "object",
-    required: ["sceneId", "regionId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      regionId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "scene.region.behavior.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "regionId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        regionId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.region.behavior.get": cmd({
-    type: "object",
-    required: ["sceneId", "regionId", "behaviorId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      regionId: { type: "string", minLength: 1 },
-      behaviorId: { type: "string", minLength: 1 }
+    { description: "List the behaviors of a scene region." }
+  ),
+  "scene.region.behavior.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "regionId", "behaviorId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        regionId: { type: "string", minLength: 1 },
+        behaviorId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one behavior of a scene region." }
+  ),
   "scene.region.behavior.create": cmd(
     {
       type: "object",
@@ -4614,7 +5019,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a non-executable behavior to a scene region.", mutation: true }
   ),
   "scene.region.behavior.update": cmd(
     {
@@ -4629,7 +5034,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch a non-executable behavior of a scene region.", mutation: true }
   ),
   "scene.region.behavior.delete": cmd(
     {
@@ -4643,7 +5048,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a behavior from a scene region.", mutation: true }
   ),
   "scene.region.behavior.clone": cmd(
     {
@@ -4659,7 +5064,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a non-executable behavior of a scene region.", mutation: true }
   ),
   "scene.region.behavior.executable.create": cmd(
     {
@@ -4674,7 +5079,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a region behavior that runs a macro when the region fires.", mutation: true }
   ),
   "scene.region.behavior.executable.update": cmd(
     {
@@ -4689,7 +5094,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Edit a macro-running region behavior.", mutation: true }
   ),
   "scene.region.behavior.executable.clone": cmd(
     {
@@ -4705,7 +5110,7 @@ var sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a macro-running region behavior.", mutation: true }
   )
 };
 
@@ -4795,14 +5200,19 @@ var scenePatchSchema = patchFrom(sceneCreateSchema, {
   prepend: { initialLevel: nullableStringSchema }
 });
 var sceneCommands = {
-  "scene.list": cmd(folderFilteredListSchema),
-  "scene.get": cmd(sceneIdSchema),
-  "scene.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty },
-    additionalProperties: false
+  "scene.list": cmd(folderFilteredListSchema, {
+    description: "List the scenes of the world with optional name and folder filters and pagination."
   }),
+  "scene.get": cmd(sceneIdSchema, { description: "Read one scene by id." }),
+  "scene.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty },
+      additionalProperties: false
+    },
+    { description: "Read several scenes by id in one request." }
+  ),
   "scene.update": cmd(
     {
       type: "object",
@@ -4814,7 +5224,7 @@ var sceneCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a scene.", mutation: true }
   ),
   "scene.create": cmd(
     {
@@ -4827,7 +5237,7 @@ var sceneCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a scene.", mutation: true }
   ),
   "scene.delete": cmd(
     {
@@ -4840,7 +5250,7 @@ var sceneCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a scene.", mutation: true }
   ),
   "scene.clone": cmd(
     {
@@ -4854,9 +5264,12 @@ var sceneCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a scene, optionally with field overrides.", mutation: true }
   ),
-  "scene.import-from-compendium": cmd(compendiumImportSchema(scenePatchSchema), { mutation: true }),
+  "scene.import-from-compendium": cmd(compendiumImportSchema(scenePatchSchema), {
+    description: "Import a scene from a compendium pack into the world.",
+    mutation: true
+  }),
   "scene.thumbnail.generate": cmd(
     {
       type: "object",
@@ -4878,21 +5291,30 @@ var sceneCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Render and store a thumbnail image for a scene.", mutation: true }
   ),
-  "scene.snapshot": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      levelId: { type: "string", minLength: 1 },
-      size: { type: "integer", minimum: RENDERED_IMAGE_MIN_DIMENSION, maximum: RENDERED_IMAGE_MAX_DIMENSION },
-      format: { type: "string", enum: RENDERED_IMAGE_FORMATS },
-      layers: { type: "array", items: { type: "string", enum: SCENE_SNAPSHOT_LAYERS } },
-      tokenImages: { type: "boolean" }
+  "scene.snapshot": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        levelId: { type: "string", minLength: 1 },
+        size: {
+          type: "integer",
+          minimum: RENDERED_IMAGE_MIN_DIMENSION,
+          maximum: RENDERED_IMAGE_MAX_DIMENSION
+        },
+        format: { type: "string", enum: RENDERED_IMAGE_FORMATS },
+        layers: { type: "array", items: { type: "string", enum: SCENE_SNAPSHOT_LAYERS } },
+        tokenImages: { type: "boolean" }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    {
+      description: "Render a scene to an image with its walls, lights, sounds, tokens, regions, drawings, notes and grid drawn over it."
+    }
+  ),
   "scene.fog.reset": cmd(
     {
       type: "object",
@@ -4903,7 +5325,7 @@ var sceneCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Reset the explored fog of war of a scene for every user.", mutation: true }
   ),
   "scene.activate": cmd(
     {
@@ -4915,18 +5337,22 @@ var sceneCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Make a scene the active one for the whole world.", mutation: true }
   ),
-  "scene.pull-users": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...userIdsProperty
+  "scene.pull-users": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...userIdsProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Pull the views of currently online users to a scene.", sideEffect: true }
+  ),
   "scene.ownership.set": cmd(ownershipSetSchema("sceneId", { levelSchema: ownershipLevelSchema }), {
+    description: "Set the default and per-user ownership levels of a scene.",
     mutation: true
   })
 };
@@ -4947,7 +5373,9 @@ var worldSearchSchema = {
   additionalProperties: false
 };
 var worldSearchCommands = {
-  "world.search": cmd(worldSearchSchema)
+  "world.search": cmd(worldSearchSchema, {
+    description: "Search world and optionally compendium documents through the bridge's text index."
+  })
 };
 
 // packages/protocol/src/schemas/settings.js
@@ -4977,14 +5405,19 @@ var settingWriteItemSchema = {
   additionalProperties: false
 };
 var settingCommands = {
-  "setting.list": cmd(settingListSchema),
-  "setting.get": cmd(settingGetSchema),
-  "setting.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty },
-    additionalProperties: false
+  "setting.list": cmd(settingListSchema, {
+    description: "List the registered world settings and their values."
   }),
+  "setting.get": cmd(settingGetSchema, { description: "Read one world setting by namespace and key." }),
+  "setting.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty },
+      additionalProperties: false
+    },
+    { description: "Read several settings in one request, reporting unknown ids per element." }
+  ),
   "setting.set": cmd(
     {
       type: "object",
@@ -4995,7 +5428,7 @@ var settingCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Write one registered setting.", mutation: true }
   ),
   "setting.set-many": cmd(
     {
@@ -5012,22 +5445,35 @@ var settingCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Write several registered settings in one request, stopping at the first element Foundry refuses.",
+      mutation: true
+    }
   )
 };
 
 // packages/protocol/src/schemas/system.js
 var systemCommands = {
-  "system.ping": cmd(emptyObjectSchema),
-  "system.info": cmd({
-    type: "object",
-    required: [],
-    properties: {
-      include: { type: "array", items: { type: "string", enum: ["modules"] } }
-    },
-    additionalProperties: false
+  "system.ping": cmd(emptyObjectSchema, {
+    description: "Check that the daemon and the connected GM client answer."
   }),
-  "system.reload": cmd(emptyObjectSchema)
+  "system.info": cmd(
+    {
+      type: "object",
+      required: [],
+      properties: {
+        include: { type: "array", items: { type: "string", enum: ["modules"] } }
+      },
+      additionalProperties: false
+    },
+    {
+      description: "Report the connected Foundry runtime, world, GM user, bridge state, effective limits, and module counts."
+    }
+  ),
+  "system.reload": cmd(emptyObjectSchema, {
+    description: "Reload the connected GM client, which drops the bridge until that client reconnects.",
+    sideEffect: true
+  })
 };
 
 // packages/protocol/src/schemas/table.js
@@ -5114,14 +5560,19 @@ var tableDrawSchema = {
 };
 var TABLE_MUTATION_OUTCOMES = deepFreeze(["committed", "unknown", "not-executed"]);
 var tableCommands = {
-  "table.list": cmd(folderFilteredListSchema),
-  "table.get": cmd(tableIdSchema),
-  "table.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty },
-    additionalProperties: false
+  "table.list": cmd(folderFilteredListSchema, {
+    description: "List the roll tables with optional name and folder filters and pagination."
   }),
+  "table.get": cmd(tableIdSchema, { description: "Read one roll table with its results." }),
+  "table.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty },
+      additionalProperties: false
+    },
+    { description: "Read several roll tables by id in one request." }
+  ),
   "table.create": cmd(
     {
       type: "object",
@@ -5133,7 +5584,7 @@ var tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a roll table.", mutation: true }
   ),
   "table.update": cmd(
     {
@@ -5146,7 +5597,7 @@ var tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a roll table.", mutation: true }
   ),
   "table.delete": cmd(
     {
@@ -5158,7 +5609,7 @@ var tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a roll table.", mutation: true }
   ),
   "table.clone": cmd(
     {
@@ -5172,10 +5623,16 @@ var tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a roll table, optionally with field overrides.", mutation: true }
   ),
-  "table.import-from-compendium": cmd(compendiumImportSchema(tablePatchSchema), { mutation: true }),
-  "table.draw": cmd(tableDrawSchema, { mutation: true }),
+  "table.import-from-compendium": cmd(compendiumImportSchema(tablePatchSchema), {
+    description: "Import a roll table from a compendium pack into the world.",
+    mutation: true
+  }),
+  "table.draw": cmd(tableDrawSchema, {
+    description: "Draw one or more results from a roll table through Foundry's own draw.",
+    mutation: true
+  }),
   "table.reset": cmd(
     {
       type: "object",
@@ -5187,22 +5644,26 @@ var tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Clear the drawn flag on every result of a roll table.", mutation: true }
   ),
   "table.ownership.set": cmd(ownershipSetSchema("tableId", { levelSchema: ownershipLevelSchema }), {
+    description: "Set the default and per-user ownership levels of a roll table.",
     mutation: true
   }),
-  "table.result.list": cmd({
-    type: "object",
-    required: [],
-    properties: {
-      tableId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "table.result.list": cmd(
+    {
+      type: "object",
+      required: [],
+      properties: {
+        tableId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "table.result.get": cmd(tableResultIdSchema),
+    { description: "List the results of a roll table." }
+  ),
+  "table.result.get": cmd(tableResultIdSchema, { description: "Read one result of a roll table." }),
   "table.result.create": cmd(
     {
       type: "object",
@@ -5215,7 +5676,7 @@ var tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a result to a roll table.", mutation: true }
   ),
   "table.result.update": cmd(
     {
@@ -5229,7 +5690,7 @@ var tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a table result.", mutation: true }
   ),
   "table.result.delete": cmd(
     {
@@ -5242,7 +5703,7 @@ var tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a result from a roll table.", mutation: true }
   ),
   "table.result.clone": cmd(
     {
@@ -5257,7 +5718,7 @@ var tableCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a result within its roll table.", mutation: true }
   )
 };
 
@@ -5347,6 +5808,25 @@ var CLIENT_LABEL_SCHEMA = {
   maxLength: CLIENT_LABEL_MAX_LENGTH,
   pattern: CLIENT_LABEL_PATTERN
 };
+var worldIdentitySchema = {
+  type: "object",
+  required: ["id", "title"],
+  properties: {
+    id: { type: "string", minLength: 1 },
+    title: { type: "string", minLength: 1 }
+  },
+  additionalProperties: false
+};
+var userIdentitySchema = {
+  type: "object",
+  required: ["id", "name", "isGM"],
+  properties: {
+    id: { type: "string", minLength: 1 },
+    name: { type: "string", minLength: 1 },
+    isGM: { type: "boolean" }
+  },
+  additionalProperties: false
+};
 var HELLO_SCHEMA = {
   type: "object",
   required: ["protocolVersion", "type", "pairingId", "credential", "clientId", "session"],
@@ -5362,25 +5842,8 @@ var HELLO_SCHEMA = {
       properties: {
         moduleId: { type: "string", minLength: 1 },
         moduleVersion: { type: "string", minLength: 1 },
-        world: {
-          type: "object",
-          required: ["id", "title"],
-          properties: {
-            id: { type: "string", minLength: 1 },
-            title: { type: "string", minLength: 1 }
-          },
-          additionalProperties: false
-        },
-        user: {
-          type: "object",
-          required: ["id", "name", "isGM"],
-          properties: {
-            id: { type: "string", minLength: 1 },
-            name: { type: "string", minLength: 1 },
-            isGM: { type: "boolean" }
-          },
-          additionalProperties: false
-        },
+        world: worldIdentitySchema,
+        user: userIdentitySchema,
         commands: {
           type: "array",
           items: { type: "string", minLength: 1 },
@@ -5426,8 +5889,8 @@ var PAIRING_REQUEST_SCHEMA = {
       properties: {
         moduleId: { type: "string", const: MODULE_ID },
         moduleVersion: { type: "string", minLength: 1 },
-        world: HELLO_SCHEMA.properties.session.properties.world,
-        user: HELLO_SCHEMA.properties.session.properties.user,
+        world: worldIdentitySchema,
+        user: userIdentitySchema,
         client: {
           type: "object",
           required: ["id", "label"],
@@ -5477,6 +5940,7 @@ var DAEMON_OPERATIONS = deepFreeze([
   "auth.prune",
   "auth.revoke",
   "auth.rotate-client",
+  "auth.open",
   "bridge.release"
 ]);
 var DAEMON_OPERATION_DEFINITIONS = deepFreeze({
@@ -5530,6 +5994,7 @@ var DAEMON_OPERATION_DEFINITIONS = deepFreeze({
     }
   },
   "auth.rotate-client": { paramsSchema: emptyObjectSchema },
+  "auth.open": { paramsSchema: emptyObjectSchema },
   "bridge.release": { paramsSchema: emptyObjectSchema }
 });
 var DAEMON_REQUEST_VARIANT_SCHEMAS = deepFreeze(
@@ -5645,423 +6110,63 @@ function getInvalidCommandError(command) {
   };
 }
 
-// packages/protocol/src/generated/default-command-profile.js
-var DEFAULT_COMMAND_PROFILE = deepFreeze({
-  "system.ping": "allow",
-  "system.info": "allow",
-  "system.reload": "approve",
-  "scene.list": "allow",
-  "scene.get": "allow",
-  "scene.get-many": "allow",
-  "scene.update": "allow",
-  "scene.create": "allow",
-  "scene.delete": "approve",
-  "scene.clone": "allow",
-  "scene.import-from-compendium": "allow",
-  "scene.thumbnail.generate": "allow",
-  "scene.snapshot": "allow",
-  "scene.fog.reset": "approve",
-  "scene.activate": "allow",
-  "scene.pull-users": "allow",
-  "scene.ownership.set": "allow",
-  "scene.token.list": "allow",
-  "scene.token.get": "allow",
-  "scene.token.create": "allow",
-  "scene.token.update": "allow",
-  "scene.token.delete": "approve",
-  "scene.token.clone": "allow",
-  "scene.token.restore-delta": "approve",
-  "scene.token.create-many": "allow",
-  "scene.token.update-many": "allow",
-  "scene.token.delete-many": "approve",
-  "scene.token.item.list": "allow",
-  "scene.token.item.get": "allow",
-  "scene.token.item.create": "allow",
-  "scene.token.item.update": "allow",
-  "scene.token.item.delete": "approve",
-  "scene.token.item.clone": "allow",
-  "scene.token.item.effect.list": "allow",
-  "scene.token.item.effect.get": "allow",
-  "scene.token.item.effect.create": "allow",
-  "scene.token.item.effect.update": "allow",
-  "scene.token.item.effect.delete": "approve",
-  "scene.token.item.effect.clone": "allow",
-  "scene.token.item.effect.create-many": "allow",
-  "scene.token.item.effect.update-many": "allow",
-  "scene.token.item.effect.delete-many": "approve",
-  "scene.token.status.set": "allow",
-  "scene.token.effect.list": "allow",
-  "scene.token.effect.applied": "allow",
-  "scene.token.effect.get": "allow",
-  "scene.token.effect.create": "allow",
-  "scene.token.effect.update": "allow",
-  "scene.token.effect.delete": "approve",
-  "scene.token.effect.clone": "allow",
-  "scene.token.effect.create-many": "allow",
-  "scene.token.effect.update-many": "allow",
-  "scene.token.effect.delete-many": "approve",
-  "scene.tile.list": "allow",
-  "scene.tile.get": "allow",
-  "scene.tile.create": "allow",
-  "scene.tile.update": "allow",
-  "scene.tile.delete": "approve",
-  "scene.tile.clone": "allow",
-  "scene.tile.create-many": "allow",
-  "scene.tile.update-many": "allow",
-  "scene.tile.delete-many": "approve",
-  "scene.sound.list": "allow",
-  "scene.sound.get": "allow",
-  "scene.sound.create": "allow",
-  "scene.sound.update": "allow",
-  "scene.sound.delete": "approve",
-  "scene.sound.clone": "allow",
-  "scene.sound.create-many": "allow",
-  "scene.sound.update-many": "allow",
-  "scene.sound.delete-many": "approve",
-  "scene.wall.list": "allow",
-  "scene.wall.get": "allow",
-  "scene.wall.create": "allow",
-  "scene.wall.update": "allow",
-  "scene.wall.delete": "approve",
-  "scene.wall.clone": "allow",
-  "scene.wall.create-many": "allow",
-  "scene.wall.update-many": "allow",
-  "scene.wall.delete-many": "approve",
-  "scene.level.list": "allow",
-  "scene.level.get": "allow",
-  "scene.level.create": "allow",
-  "scene.level.update": "allow",
-  "scene.level.delete": "approve",
-  "scene.level.clone": "allow",
-  "scene.level.create-many": "allow",
-  "scene.level.update-many": "allow",
-  "scene.level.delete-many": "approve",
-  "scene.note.list": "allow",
-  "scene.note.get": "allow",
-  "scene.note.create": "allow",
-  "scene.note.update": "allow",
-  "scene.note.delete": "approve",
-  "scene.note.clone": "allow",
-  "scene.note.create-many": "allow",
-  "scene.note.update-many": "allow",
-  "scene.note.delete-many": "approve",
-  "scene.drawing.list": "allow",
-  "scene.drawing.get": "allow",
-  "scene.drawing.create": "allow",
-  "scene.drawing.update": "allow",
-  "scene.drawing.delete": "approve",
-  "scene.drawing.clone": "allow",
-  "scene.drawing.create-many": "allow",
-  "scene.drawing.update-many": "allow",
-  "scene.drawing.delete-many": "approve",
-  "scene.light.list": "allow",
-  "scene.light.get": "allow",
-  "scene.light.create": "allow",
-  "scene.light.update": "allow",
-  "scene.light.delete": "approve",
-  "scene.light.clone": "allow",
-  "scene.light.create-many": "allow",
-  "scene.light.update-many": "allow",
-  "scene.light.delete-many": "approve",
-  "scene.template.list": "allow",
-  "scene.template.get": "allow",
-  "scene.template.create": "allow",
-  "scene.template.update": "allow",
-  "scene.template.delete": "approve",
-  "scene.template.clone": "allow",
-  "scene.template.create-many": "allow",
-  "scene.template.update-many": "allow",
-  "scene.template.delete-many": "approve",
-  "scene.region.list": "allow",
-  "scene.region.get": "allow",
-  "scene.region.create": "allow",
-  "scene.region.update": "allow",
-  "scene.region.delete": "approve",
-  "scene.region.clone": "allow",
-  "scene.region.create-many": "allow",
-  "scene.region.update-many": "allow",
-  "scene.region.delete-many": "approve",
-  "scene.region.behavior.list": "allow",
-  "scene.region.behavior.get": "allow",
-  "scene.region.behavior.create": "allow",
-  "scene.region.behavior.update": "allow",
-  "scene.region.behavior.delete": "approve",
-  "scene.region.behavior.clone": "allow",
-  "scene.region.behavior.executable.create": "deny",
-  "scene.region.behavior.executable.update": "deny",
-  "scene.region.behavior.executable.clone": "deny",
-  "item.list": "allow",
-  "item.get": "allow",
-  "item.get-many": "allow",
-  "item.create": "allow",
-  "item.update": "allow",
-  "item.delete": "approve",
-  "item.clone": "allow",
-  "item.import-from-compendium": "allow",
-  "item.ownership.set": "allow",
-  "item.update-many": "allow",
-  "item.delete-many": "approve",
-  "item.effect.list": "allow",
-  "item.effect.get": "allow",
-  "item.effect.create": "allow",
-  "item.effect.update": "allow",
-  "item.effect.delete": "approve",
-  "item.effect.clone": "allow",
-  "item.effect.create-many": "allow",
-  "item.effect.update-many": "allow",
-  "item.effect.delete-many": "approve",
-  "journal.list": "allow",
-  "journal.get": "allow",
-  "journal.get-many": "allow",
-  "journal.create": "allow",
-  "journal.update": "allow",
-  "journal.delete": "approve",
-  "journal.clone": "allow",
-  "journal.import-from-compendium": "allow",
-  "journal.show": "allow",
-  "journal.ownership.set": "allow",
-  "journal.update-many": "allow",
-  "journal.delete-many": "approve",
-  "journal.page.list": "allow",
-  "journal.page.get": "allow",
-  "journal.page.create": "allow",
-  "journal.page.update": "allow",
-  "journal.page.delete": "approve",
-  "journal.category.list": "allow",
-  "journal.category.get": "allow",
-  "journal.category.create": "allow",
-  "journal.category.update": "allow",
-  "journal.category.delete": "approve",
-  "macro.list": "allow",
-  "macro.get": "allow",
-  "macro.get-many": "allow",
-  "macro.create": "allow",
-  "macro.update": "allow",
-  "macro.delete": "approve",
-  "macro.clone": "allow",
-  "macro.execute": "deny",
-  "macro.approve": "approve",
-  "macro.approve-many": "approve",
-  "macro.import-from-compendium": "allow",
-  "macro.ownership.set": "allow",
-  "playlist.list": "allow",
-  "playlist.get": "allow",
-  "playlist.get-many": "allow",
-  "playlist.create": "allow",
-  "playlist.update": "allow",
-  "playlist.delete": "approve",
-  "playlist.clone": "allow",
-  "playlist.import-from-compendium": "allow",
-  "playlist.ownership.set": "allow",
-  "playlist.sound.list": "allow",
-  "playlist.sound.get": "allow",
-  "playlist.sound.create": "allow",
-  "playlist.sound.update": "allow",
-  "playlist.sound.delete": "approve",
-  "playlist.sound.clone": "allow",
-  "playlist.play": "allow",
-  "playlist.stop": "allow",
-  "playlist.playNext": "allow",
-  "playlist.sound.play": "allow",
-  "playlist.sound.stop": "allow",
-  "table.list": "allow",
-  "table.get": "allow",
-  "table.get-many": "allow",
-  "table.create": "allow",
-  "table.update": "allow",
-  "table.delete": "approve",
-  "table.clone": "allow",
-  "table.import-from-compendium": "allow",
-  "table.draw": "allow",
-  "table.reset": "allow",
-  "table.ownership.set": "allow",
-  "table.result.list": "allow",
-  "table.result.get": "allow",
-  "table.result.create": "allow",
-  "table.result.update": "allow",
-  "table.result.delete": "approve",
-  "table.result.clone": "allow",
-  "combat.list": "allow",
-  "combat.get": "allow",
-  "combat.create": "allow",
-  "combat.update": "allow",
-  "combat.delete": "approve",
-  "combat.start": "allow",
-  "combat.activate": "allow",
-  "combat.next-turn": "allow",
-  "combat.previous-turn": "allow",
-  "combat.next-round": "allow",
-  "combat.previous-round": "allow",
-  "combat.reset-initiative": "allow",
-  "combat.roll-initiative": "allow",
-  "combat.set-initiative": "allow",
-  "combat.combatant.list": "allow",
-  "combat.combatant.get": "allow",
-  "combat.combatant.create": "allow",
-  "combat.combatant.update": "allow",
-  "combat.combatant.delete": "approve",
-  "combat.group.list": "allow",
-  "combat.group.get": "allow",
-  "combat.group.create": "allow",
-  "combat.group.update": "allow",
-  "combat.group.delete": "approve",
-  "cards.list": "allow",
-  "cards.get": "allow",
-  "cards.get-many": "allow",
-  "cards.create": "allow",
-  "cards.update": "allow",
-  "cards.clone": "allow",
-  "cards.import-from-compendium": "allow",
-  "cards.delete": "approve",
-  "cards.ownership.set": "allow",
-  "cards.shuffle": "allow",
-  "cards.reset": "allow",
-  "cards.deal": "allow",
-  "cards.draw": "allow",
-  "cards.pass": "allow",
-  "cards.card.list": "allow",
-  "cards.card.get": "allow",
-  "cards.card.create": "allow",
-  "cards.card.update": "allow",
-  "cards.card.clone": "allow",
-  "cards.card.delete": "approve",
-  "chat.list": "allow",
-  "chat.get": "allow",
-  "chat.create": "allow",
-  "chat.delete": "approve",
-  "chat.flush": "approve",
-  "actor.list": "allow",
-  "actor.get": "allow",
-  "actor.get-many": "allow",
-  "actor.create": "allow",
-  "actor.update": "allow",
-  "actor.delete": "approve",
-  "actor.clone": "allow",
-  "actor.status.set": "allow",
-  "actor.ownership.set": "allow",
-  "actor.item.list": "allow",
-  "actor.item.create": "allow",
-  "actor.item.update": "allow",
-  "actor.item.get": "allow",
-  "actor.item.delete": "approve",
-  "actor.item.clone": "allow",
-  "actor.item.import-from-compendium": "allow",
-  "actor.item.create-many": "allow",
-  "actor.item.update-many": "allow",
-  "actor.item.delete-many": "approve",
-  "actor.update-many": "allow",
-  "actor.delete-many": "approve",
-  "actor.effect.list": "allow",
-  "actor.effect.applied": "allow",
-  "actor.effect.get": "allow",
-  "actor.effect.create": "allow",
-  "actor.effect.update": "allow",
-  "actor.effect.delete": "approve",
-  "actor.effect.clone": "allow",
-  "actor.effect.create-many": "allow",
-  "actor.effect.update-many": "allow",
-  "actor.effect.delete-many": "approve",
-  "actor.item.effect.list": "allow",
-  "actor.item.effect.get": "allow",
-  "actor.item.effect.create": "allow",
-  "actor.item.effect.update": "allow",
-  "actor.item.effect.delete": "approve",
-  "actor.item.effect.clone": "allow",
-  "actor.item.effect.create-many": "allow",
-  "actor.item.effect.update-many": "allow",
-  "actor.item.effect.delete-many": "approve",
-  "file.list": "allow",
-  "file.stat": "allow",
-  "file.size": "allow",
-  "file.read": "allow",
-  "file.mkdir": "allow",
-  "file.upload": "allow",
-  "file.delete": "approve",
-  "file.move": "approve",
-  "compendium.list": "allow",
-  "compendium.index": "allow",
-  "compendium.get": "allow",
-  "compendium.get-many": "allow",
-  "folder.list": "allow",
-  "folder.get": "allow",
-  "folder.create": "allow",
-  "folder.update": "allow",
-  "folder.delete": "approve",
-  "game.pause": "allow",
-  "image.show": "allow",
-  "canvas.capture": "allow",
-  "canvas.pan": "approve",
-  "canvas.view-scene": "approve",
-  "user.list": "allow",
-  "user.get": "allow",
-  "user.create": "approve",
-  "user.update": "allow",
-  "user.delete": "approve",
-  "user.role.set": "deny",
-  "user.permissions.set": "deny",
-  "setting.list": "allow",
-  "setting.get": "allow",
-  "setting.get-many": "allow",
-  "setting.set": "deny",
-  "setting.set-many": "deny",
-  "actor.import-from-compendium": "allow",
-  "world.audit-files": "allow",
-  "world.references": "allow",
-  "world.search": "allow",
-  "document.resolve": "allow",
-  "approval.await": "allow",
-  "approval.cancel": "allow",
-  "policy.snapshot": "allow"
-});
-
-// packages/protocol/src/command-risk.js
-var DESTRUCTIVE_VERBS = Object.freeze(["delete", "delete-many"]);
-var DESTRUCTIVE_COMMANDS = Object.freeze([
-  "chat.flush",
-  "file.move",
-  "scene.fog.reset",
-  "scene.token.restore-delta"
-]);
-var APPROVE_EXTRA_COMMANDS = Object.freeze([
-  "system.reload",
-  "user.create",
-  "canvas.pan",
-  "canvas.view-scene",
-  "macro.approve",
-  "macro.approve-many"
-]);
-var DENIED_BY_DEFAULT_COMMANDS = Object.freeze([
-  "macro.execute",
-  "setting.set",
-  "setting.set-many",
-  "user.role.set",
-  "user.permissions.set",
-  "scene.region.behavior.executable.create",
-  "scene.region.behavior.executable.update",
-  "scene.region.behavior.executable.clone"
-]);
-function isDestructiveCommand(name) {
-  const separator = name.lastIndexOf(".");
-  const verb = separator === -1 ? "" : name.slice(separator + 1);
-  return DESTRUCTIVE_VERBS.includes(verb) || DESTRUCTIVE_COMMANDS.includes(name);
+// packages/protocol/src/command-metadata.js
+function familyOf(name) {
+  const separator = name.indexOf(".");
+  return separator === -1 ? name : name.slice(0, separator);
 }
-function defaultBehaviorFor(name) {
-  if (DENIED_BY_DEFAULT_COMMANDS.includes(name)) return "deny";
-  if (isDestructiveCommand(name) || APPROVE_EXTRA_COMMANDS.includes(name)) return "approve";
-  return "allow";
+var COMMAND_FAMILIES = deepFreeze([...new Set(COMMAND_NAMES.map((name) => familyOf(name)))]);
+function getCommandDescription(name) {
+  return getCommandDefinition(name)?.description ?? null;
 }
-
-// packages/protocol/src/policy.js
-var POLICY_BEHAVIORS = Object.freeze(["allow", "approve", "deny"]);
-var POLICY_EXEMPT_COMMANDS = Object.freeze([
-  "system.ping",
-  "system.info",
-  "approval.await",
-  "approval.cancel",
-  "policy.snapshot"
-]);
-function defaultProfile(name) {
-  return Object.hasOwn(DEFAULT_COMMAND_PROFILE, name) ? DEFAULT_COMMAND_PROFILE[name] : void 0;
+function isMutationCommand(name) {
+  return getCommandDefinition(name)?.mutation === true;
+}
+function hasSideEffect(name) {
+  const definition = getCommandDefinition(name);
+  return definition !== null && (definition.mutation === true || definition.sideEffect === true);
+}
+function isReadOnlyCommand(name) {
+  return getCommandDefinition(name) !== null && !hasSideEffect(name);
+}
+function supportsDryRun(name) {
+  return Object.hasOwn(getCommandDefinition(name)?.paramsSchema?.properties ?? {}, "dryRun");
+}
+function getCommandMetadata(name) {
+  const definition = getCommandDefinition(name);
+  if (definition === null) return null;
+  return {
+    command: name,
+    family: familyOf(name),
+    description: definition.description,
+    mutation: definition.mutation === true,
+    sideEffect: definition.sideEffect === true,
+    readOnly: isReadOnlyCommand(name),
+    dryRun: supportsDryRun(name),
+    discoverable: definition.discovery !== false
+  };
+}
+var COMMAND_QUERY_MISS_HINT = "No command matched every word of the query. Try fewer or different words, or list one family.";
+function findCommands({ family, query }) {
+  const names = DISCOVERABLE_COMMAND_NAMES.filter((name) => !family || name.startsWith(`${family}.`));
+  if (query === void 0) return names;
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return null;
+  return names.flatMap((name, index) => {
+    const { description, paramsSchema } = COMMAND_DEFINITIONS[name];
+    const fields = [
+      name.toLowerCase(),
+      description.toLowerCase(),
+      Object.keys(paramsSchema.properties).map((key) => key.toLowerCase()).join(" ")
+    ];
+    const tiers = [0, 0, 0];
+    for (const word of words) {
+      const tier = fields.findIndex((field) => field.includes(word));
+      if (tier === -1) return [];
+      tiers[tier] += 1;
+    }
+    return [{ name, index, tiers }];
+  }).sort((a, b) => b.tiers[0] - a.tiers[0] || b.tiers[1] - a.tiers[1] || a.index - b.index).map((match) => match.name);
 }
 
 // packages/protocol/src/validation.js
@@ -6519,6 +6624,599 @@ function parseBridgeMessage(rawMessage) {
     };
   }
 }
+
+// packages/protocol/src/daemon-control.js
+var UUID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+var instanceIdSchema = { type: "string", pattern: UUID_PATTERN };
+var nullableStringSchema2 = { type: ["string", "null"] };
+var countSchema = { type: "integer", minimum: 0 };
+var protocolErrorSchema2 = {
+  type: "object",
+  required: ["code", "message"],
+  properties: {
+    code: { type: "string", minLength: 1 },
+    message: { type: "string", minLength: 1 },
+    details: { type: "object", required: [], properties: {}, additionalProperties: true }
+  }
+};
+var DAEMON_SHUTDOWN_REQUEST_SCHEMA = deepFreeze({
+  type: "object",
+  required: ["instanceId", "mode"],
+  properties: {
+    instanceId: instanceIdSchema,
+    mode: { type: "string", enum: [...DAEMON_SHUTDOWN_MODES] }
+  },
+  additionalProperties: false
+});
+var DAEMON_SHUTDOWN_ACCEPTED_SCHEMA = deepFreeze({
+  type: "object",
+  required: ["status", "instanceId"],
+  properties: {
+    status: { type: "string", const: "stopping" },
+    instanceId: instanceIdSchema
+  }
+});
+var DAEMON_INFO_SCHEMA = deepFreeze({
+  type: "object",
+  required: [
+    "productVersion",
+    "protocolVersion",
+    "managed",
+    "instanceId",
+    "pid",
+    "startedAt",
+    "uptimeMs",
+    "daemonUrl",
+    "state",
+    "clients",
+    "bridge",
+    "requests",
+    "approvals",
+    "protectedResults",
+    "idle"
+  ],
+  properties: {
+    productVersion: { type: "string", minLength: 1 },
+    protocolVersion: { type: "string", minLength: 1 },
+    managed: { type: "boolean" },
+    instanceId: instanceIdSchema,
+    pid: { type: "integer", minimum: 1 },
+    startedAt: { type: "string", minLength: 1 },
+    uptimeMs: countSchema,
+    daemonUrl: { type: "string", minLength: 1 },
+    state: { type: "string", enum: [...DAEMON_STATES] },
+    stopReason: { type: "string", enum: [...DAEMON_STOP_REASONS] },
+    clients: {
+      type: "object",
+      required: ["authorized"],
+      properties: { authorized: countSchema }
+    },
+    bridge: {
+      type: "object",
+      required: ["connected", "worldId", "worldTitle"],
+      properties: {
+        connected: { type: "boolean" },
+        worldId: nullableStringSchema2,
+        worldTitle: nullableStringSchema2,
+        versionRefusal: {
+          type: "object",
+          required: ["at", "expectedVersion", "actualVersion", "staleComponent"],
+          properties: {
+            at: { type: "string" },
+            expectedVersion: { type: "string" },
+            actualVersion: { type: "string" },
+            staleComponent: { type: "string" }
+          }
+        }
+      }
+    },
+    requests: {
+      type: "object",
+      required: ["pending"],
+      properties: { pending: countSchema }
+    },
+    approvals: {
+      type: "object",
+      required: ["pending"],
+      properties: { pending: countSchema }
+    },
+    protectedResults: {
+      type: "object",
+      required: ["count", "latestExpiresAt"],
+      properties: { count: countSchema, latestExpiresAt: nullableStringSchema2 }
+    },
+    idle: {
+      type: "object",
+      required: ["graceMs", "exitAt"],
+      properties: { graceMs: { type: ["integer", "null"], minimum: 0 }, exitAt: nullableStringSchema2 }
+    }
+  }
+});
+var DAEMON_HTTP_ERROR_SCHEMA = deepFreeze({
+  type: "object",
+  required: ["error"],
+  properties: { error: protocolErrorSchema2 }
+});
+var DAEMON_STOP_NOTICE_SCHEMA = deepFreeze({
+  type: "object",
+  required: ["instanceId", "reason"],
+  properties: {
+    instanceId: instanceIdSchema,
+    reason: { type: "string", enum: [...DAEMON_STOP_REASONS] }
+  }
+});
+var utf8 = new TextEncoder();
+function byteLength(value) {
+  return utf8.encode(value).length;
+}
+function validated(schema, value) {
+  const errors = validateSchema(schema, value);
+  return { ok: errors.length === 0, errors };
+}
+function validateDaemonShutdownRequest(value) {
+  return validated(DAEMON_SHUTDOWN_REQUEST_SCHEMA, value);
+}
+function validateDaemonShutdownAccepted(value) {
+  return validated(DAEMON_SHUTDOWN_ACCEPTED_SCHEMA, value);
+}
+function validateDaemonInfo(value) {
+  const result = validated(DAEMON_INFO_SCHEMA, value);
+  if (result.ok && value.state === "stopping" && !Object.hasOwn(value, "stopReason")) {
+    return { ok: false, errors: ["$.stopReason is required when $.state is stopping"] };
+  }
+  if (result.ok && value.state === "running" && Object.hasOwn(value, "stopReason")) {
+    return { ok: false, errors: ["$.stopReason is not allowed when $.state is running"] };
+  }
+  return result;
+}
+function validateDaemonHttpError(value) {
+  return validated(DAEMON_HTTP_ERROR_SCHEMA, value);
+}
+function validateDaemonStopNotice(value) {
+  return validated(DAEMON_STOP_NOTICE_SCHEMA, value);
+}
+function createDaemonStopCloseReason(notice) {
+  const validation = validateDaemonStopNotice(notice);
+  if (!validation.ok) {
+    throw new Error(`Invalid daemon stop notice: ${validation.errors.join("; ")}`);
+  }
+  const reason = JSON.stringify({ instanceId: notice.instanceId, reason: notice.reason });
+  if (byteLength(reason) > DAEMON_STOP_CLOSE_REASON_MAX_BYTES) {
+    throw new Error("Daemon stop close reason exceeds the WebSocket close reason limit");
+  }
+  return reason;
+}
+function parseDaemonStopCloseReason(reason) {
+  if (typeof reason !== "string" || byteLength(reason) > DAEMON_STOP_CLOSE_REASON_MAX_BYTES) {
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(reason);
+  } catch {
+    return null;
+  }
+  return validateDaemonStopNotice(parsed).ok ? { instanceId: parsed.instanceId, reason: parsed.reason } : null;
+}
+
+// packages/protocol/src/generated/default-command-profile.js
+var DEFAULT_COMMAND_PROFILE = deepFreeze({
+  "system.ping": "allow",
+  "system.info": "allow",
+  "system.reload": "approve",
+  "scene.list": "allow",
+  "scene.get": "allow",
+  "scene.get-many": "allow",
+  "scene.update": "allow",
+  "scene.create": "allow",
+  "scene.delete": "approve",
+  "scene.clone": "allow",
+  "scene.import-from-compendium": "allow",
+  "scene.thumbnail.generate": "allow",
+  "scene.snapshot": "allow",
+  "scene.fog.reset": "approve",
+  "scene.activate": "allow",
+  "scene.pull-users": "allow",
+  "scene.ownership.set": "allow",
+  "scene.token.list": "allow",
+  "scene.token.get": "allow",
+  "scene.token.create": "allow",
+  "scene.token.update": "allow",
+  "scene.token.delete": "approve",
+  "scene.token.clone": "allow",
+  "scene.token.restore-delta": "approve",
+  "scene.token.create-many": "allow",
+  "scene.token.update-many": "allow",
+  "scene.token.delete-many": "approve",
+  "scene.token.item.list": "allow",
+  "scene.token.item.get": "allow",
+  "scene.token.item.create": "allow",
+  "scene.token.item.update": "allow",
+  "scene.token.item.delete": "approve",
+  "scene.token.item.clone": "allow",
+  "scene.token.item.effect.list": "allow",
+  "scene.token.item.effect.get": "allow",
+  "scene.token.item.effect.create": "allow",
+  "scene.token.item.effect.update": "allow",
+  "scene.token.item.effect.delete": "approve",
+  "scene.token.item.effect.clone": "allow",
+  "scene.token.item.effect.create-many": "allow",
+  "scene.token.item.effect.update-many": "allow",
+  "scene.token.item.effect.delete-many": "approve",
+  "scene.token.status.set": "allow",
+  "scene.token.effect.list": "allow",
+  "scene.token.effect.applied": "allow",
+  "scene.token.effect.get": "allow",
+  "scene.token.effect.create": "allow",
+  "scene.token.effect.update": "allow",
+  "scene.token.effect.delete": "approve",
+  "scene.token.effect.clone": "allow",
+  "scene.token.effect.create-many": "allow",
+  "scene.token.effect.update-many": "allow",
+  "scene.token.effect.delete-many": "approve",
+  "scene.tile.list": "allow",
+  "scene.tile.get": "allow",
+  "scene.tile.create": "allow",
+  "scene.tile.update": "allow",
+  "scene.tile.delete": "approve",
+  "scene.tile.clone": "allow",
+  "scene.tile.create-many": "allow",
+  "scene.tile.update-many": "allow",
+  "scene.tile.delete-many": "approve",
+  "scene.sound.list": "allow",
+  "scene.sound.get": "allow",
+  "scene.sound.create": "allow",
+  "scene.sound.update": "allow",
+  "scene.sound.delete": "approve",
+  "scene.sound.clone": "allow",
+  "scene.sound.create-many": "allow",
+  "scene.sound.update-many": "allow",
+  "scene.sound.delete-many": "approve",
+  "scene.wall.list": "allow",
+  "scene.wall.get": "allow",
+  "scene.wall.create": "allow",
+  "scene.wall.update": "allow",
+  "scene.wall.delete": "approve",
+  "scene.wall.clone": "allow",
+  "scene.wall.create-many": "allow",
+  "scene.wall.update-many": "allow",
+  "scene.wall.delete-many": "approve",
+  "scene.level.list": "allow",
+  "scene.level.get": "allow",
+  "scene.level.create": "allow",
+  "scene.level.update": "allow",
+  "scene.level.delete": "approve",
+  "scene.level.clone": "allow",
+  "scene.level.create-many": "allow",
+  "scene.level.update-many": "allow",
+  "scene.level.delete-many": "approve",
+  "scene.note.list": "allow",
+  "scene.note.get": "allow",
+  "scene.note.create": "allow",
+  "scene.note.update": "allow",
+  "scene.note.delete": "approve",
+  "scene.note.clone": "allow",
+  "scene.note.create-many": "allow",
+  "scene.note.update-many": "allow",
+  "scene.note.delete-many": "approve",
+  "scene.drawing.list": "allow",
+  "scene.drawing.get": "allow",
+  "scene.drawing.create": "allow",
+  "scene.drawing.update": "allow",
+  "scene.drawing.delete": "approve",
+  "scene.drawing.clone": "allow",
+  "scene.drawing.create-many": "allow",
+  "scene.drawing.update-many": "allow",
+  "scene.drawing.delete-many": "approve",
+  "scene.light.list": "allow",
+  "scene.light.get": "allow",
+  "scene.light.create": "allow",
+  "scene.light.update": "allow",
+  "scene.light.delete": "approve",
+  "scene.light.clone": "allow",
+  "scene.light.create-many": "allow",
+  "scene.light.update-many": "allow",
+  "scene.light.delete-many": "approve",
+  "scene.template.list": "allow",
+  "scene.template.get": "allow",
+  "scene.template.create": "allow",
+  "scene.template.update": "allow",
+  "scene.template.delete": "approve",
+  "scene.template.clone": "allow",
+  "scene.template.create-many": "allow",
+  "scene.template.update-many": "allow",
+  "scene.template.delete-many": "approve",
+  "scene.region.list": "allow",
+  "scene.region.get": "allow",
+  "scene.region.create": "allow",
+  "scene.region.update": "allow",
+  "scene.region.delete": "approve",
+  "scene.region.clone": "allow",
+  "scene.region.create-many": "allow",
+  "scene.region.update-many": "allow",
+  "scene.region.delete-many": "approve",
+  "scene.region.behavior.list": "allow",
+  "scene.region.behavior.get": "allow",
+  "scene.region.behavior.create": "allow",
+  "scene.region.behavior.update": "allow",
+  "scene.region.behavior.delete": "approve",
+  "scene.region.behavior.clone": "allow",
+  "scene.region.behavior.executable.create": "deny",
+  "scene.region.behavior.executable.update": "deny",
+  "scene.region.behavior.executable.clone": "deny",
+  "item.list": "allow",
+  "item.get": "allow",
+  "item.get-many": "allow",
+  "item.create": "allow",
+  "item.update": "allow",
+  "item.delete": "approve",
+  "item.clone": "allow",
+  "item.import-from-compendium": "allow",
+  "item.ownership.set": "allow",
+  "item.update-many": "allow",
+  "item.delete-many": "approve",
+  "item.effect.list": "allow",
+  "item.effect.get": "allow",
+  "item.effect.create": "allow",
+  "item.effect.update": "allow",
+  "item.effect.delete": "approve",
+  "item.effect.clone": "allow",
+  "item.effect.create-many": "allow",
+  "item.effect.update-many": "allow",
+  "item.effect.delete-many": "approve",
+  "journal.list": "allow",
+  "journal.get": "allow",
+  "journal.get-many": "allow",
+  "journal.create": "allow",
+  "journal.update": "allow",
+  "journal.delete": "approve",
+  "journal.clone": "allow",
+  "journal.import-from-compendium": "allow",
+  "journal.show": "allow",
+  "journal.ownership.set": "allow",
+  "journal.update-many": "allow",
+  "journal.delete-many": "approve",
+  "journal.page.list": "allow",
+  "journal.page.get": "allow",
+  "journal.page.create": "allow",
+  "journal.page.update": "allow",
+  "journal.page.delete": "approve",
+  "journal.category.list": "allow",
+  "journal.category.get": "allow",
+  "journal.category.create": "allow",
+  "journal.category.update": "allow",
+  "journal.category.delete": "approve",
+  "macro.list": "allow",
+  "macro.get": "allow",
+  "macro.get-many": "allow",
+  "macro.create": "allow",
+  "macro.update": "allow",
+  "macro.delete": "approve",
+  "macro.clone": "allow",
+  "macro.execute": "deny",
+  "macro.approve": "approve",
+  "macro.approve-many": "approve",
+  "macro.import-from-compendium": "allow",
+  "macro.ownership.set": "allow",
+  "playlist.list": "allow",
+  "playlist.get": "allow",
+  "playlist.get-many": "allow",
+  "playlist.create": "allow",
+  "playlist.update": "allow",
+  "playlist.delete": "approve",
+  "playlist.clone": "allow",
+  "playlist.import-from-compendium": "allow",
+  "playlist.ownership.set": "allow",
+  "playlist.sound.list": "allow",
+  "playlist.sound.get": "allow",
+  "playlist.sound.create": "allow",
+  "playlist.sound.update": "allow",
+  "playlist.sound.delete": "approve",
+  "playlist.sound.clone": "allow",
+  "playlist.play": "allow",
+  "playlist.stop": "allow",
+  "playlist.playNext": "allow",
+  "playlist.sound.play": "allow",
+  "playlist.sound.stop": "allow",
+  "table.list": "allow",
+  "table.get": "allow",
+  "table.get-many": "allow",
+  "table.create": "allow",
+  "table.update": "allow",
+  "table.delete": "approve",
+  "table.clone": "allow",
+  "table.import-from-compendium": "allow",
+  "table.draw": "allow",
+  "table.reset": "allow",
+  "table.ownership.set": "allow",
+  "table.result.list": "allow",
+  "table.result.get": "allow",
+  "table.result.create": "allow",
+  "table.result.update": "allow",
+  "table.result.delete": "approve",
+  "table.result.clone": "allow",
+  "combat.list": "allow",
+  "combat.get": "allow",
+  "combat.create": "allow",
+  "combat.update": "allow",
+  "combat.delete": "approve",
+  "combat.start": "allow",
+  "combat.activate": "allow",
+  "combat.next-turn": "allow",
+  "combat.previous-turn": "allow",
+  "combat.next-round": "allow",
+  "combat.previous-round": "allow",
+  "combat.reset-initiative": "allow",
+  "combat.roll-initiative": "allow",
+  "combat.set-initiative": "allow",
+  "combat.combatant.list": "allow",
+  "combat.combatant.get": "allow",
+  "combat.combatant.create": "allow",
+  "combat.combatant.update": "allow",
+  "combat.combatant.delete": "approve",
+  "combat.group.list": "allow",
+  "combat.group.get": "allow",
+  "combat.group.create": "allow",
+  "combat.group.update": "allow",
+  "combat.group.delete": "approve",
+  "cards.list": "allow",
+  "cards.get": "allow",
+  "cards.get-many": "allow",
+  "cards.create": "allow",
+  "cards.update": "allow",
+  "cards.clone": "allow",
+  "cards.import-from-compendium": "allow",
+  "cards.delete": "approve",
+  "cards.ownership.set": "allow",
+  "cards.shuffle": "allow",
+  "cards.reset": "allow",
+  "cards.deal": "allow",
+  "cards.draw": "allow",
+  "cards.pass": "allow",
+  "cards.card.list": "allow",
+  "cards.card.get": "allow",
+  "cards.card.create": "allow",
+  "cards.card.update": "allow",
+  "cards.card.clone": "allow",
+  "cards.card.delete": "approve",
+  "chat.list": "allow",
+  "chat.get": "allow",
+  "chat.create": "allow",
+  "chat.delete": "approve",
+  "chat.flush": "approve",
+  "actor.list": "allow",
+  "actor.get": "allow",
+  "actor.get-many": "allow",
+  "actor.create": "allow",
+  "actor.update": "allow",
+  "actor.delete": "approve",
+  "actor.clone": "allow",
+  "actor.status.set": "allow",
+  "actor.ownership.set": "allow",
+  "actor.item.list": "allow",
+  "actor.item.create": "allow",
+  "actor.item.update": "allow",
+  "actor.item.get": "allow",
+  "actor.item.delete": "approve",
+  "actor.item.clone": "allow",
+  "actor.item.import-from-compendium": "allow",
+  "actor.item.create-many": "allow",
+  "actor.item.update-many": "allow",
+  "actor.item.delete-many": "approve",
+  "actor.update-many": "allow",
+  "actor.delete-many": "approve",
+  "actor.effect.list": "allow",
+  "actor.effect.applied": "allow",
+  "actor.effect.get": "allow",
+  "actor.effect.create": "allow",
+  "actor.effect.update": "allow",
+  "actor.effect.delete": "approve",
+  "actor.effect.clone": "allow",
+  "actor.effect.create-many": "allow",
+  "actor.effect.update-many": "allow",
+  "actor.effect.delete-many": "approve",
+  "actor.item.effect.list": "allow",
+  "actor.item.effect.get": "allow",
+  "actor.item.effect.create": "allow",
+  "actor.item.effect.update": "allow",
+  "actor.item.effect.delete": "approve",
+  "actor.item.effect.clone": "allow",
+  "actor.item.effect.create-many": "allow",
+  "actor.item.effect.update-many": "allow",
+  "actor.item.effect.delete-many": "approve",
+  "file.list": "allow",
+  "file.stat": "allow",
+  "file.size": "allow",
+  "file.read": "allow",
+  "file.mkdir": "allow",
+  "file.upload": "allow",
+  "file.delete": "approve",
+  "file.move": "approve",
+  "compendium.list": "allow",
+  "compendium.index": "allow",
+  "compendium.get": "allow",
+  "compendium.get-many": "allow",
+  "folder.list": "allow",
+  "folder.get": "allow",
+  "folder.create": "allow",
+  "folder.update": "allow",
+  "folder.delete": "approve",
+  "game.pause": "allow",
+  "image.show": "allow",
+  "canvas.capture": "allow",
+  "canvas.pan": "approve",
+  "canvas.view-scene": "approve",
+  "user.list": "allow",
+  "user.get": "allow",
+  "user.create": "approve",
+  "user.update": "allow",
+  "user.delete": "approve",
+  "user.role.set": "deny",
+  "user.permissions.set": "deny",
+  "setting.list": "allow",
+  "setting.get": "allow",
+  "setting.get-many": "allow",
+  "setting.set": "deny",
+  "setting.set-many": "deny",
+  "actor.import-from-compendium": "allow",
+  "world.audit-files": "allow",
+  "world.references": "allow",
+  "world.search": "allow",
+  "document.resolve": "allow",
+  "approval.await": "allow",
+  "approval.cancel": "allow",
+  "policy.snapshot": "allow"
+});
+
+// packages/protocol/src/command-risk.js
+var DESTRUCTIVE_VERBS = Object.freeze(["delete", "delete-many"]);
+var DESTRUCTIVE_COMMANDS = Object.freeze([
+  "chat.flush",
+  "file.move",
+  "scene.fog.reset",
+  "scene.token.restore-delta"
+]);
+var APPROVE_EXTRA_COMMANDS = Object.freeze([
+  "system.reload",
+  "user.create",
+  "canvas.pan",
+  "canvas.view-scene",
+  "macro.approve",
+  "macro.approve-many"
+]);
+var DENIED_BY_DEFAULT_COMMANDS = Object.freeze([
+  "macro.execute",
+  "setting.set",
+  "setting.set-many",
+  "user.role.set",
+  "user.permissions.set",
+  "scene.region.behavior.executable.create",
+  "scene.region.behavior.executable.update",
+  "scene.region.behavior.executable.clone"
+]);
+function isDestructiveCommand(name) {
+  const separator = name.lastIndexOf(".");
+  const verb = separator === -1 ? "" : name.slice(separator + 1);
+  return DESTRUCTIVE_VERBS.includes(verb) || DESTRUCTIVE_COMMANDS.includes(name);
+}
+function defaultBehaviorFor(name) {
+  if (DENIED_BY_DEFAULT_COMMANDS.includes(name)) return "deny";
+  if (isDestructiveCommand(name) || APPROVE_EXTRA_COMMANDS.includes(name)) return "approve";
+  return "allow";
+}
+
+// packages/protocol/src/policy.js
+var POLICY_BEHAVIORS = Object.freeze(["allow", "approve", "deny"]);
+var POLICY_EXEMPT_COMMANDS = Object.freeze([
+  "system.ping",
+  "system.info",
+  "approval.await",
+  "approval.cancel",
+  "policy.snapshot"
+]);
+function defaultProfile(name) {
+  return Object.hasOwn(DEFAULT_COMMAND_PROFILE, name) ? DEFAULT_COMMAND_PROFILE[name] : void 0;
+}
 export {
   APPROVAL_AWAIT_COMMAND,
   APPROVAL_AWAIT_PARK_CAP_MS,
@@ -6571,13 +7269,28 @@ export {
   COMBAT_ROLL_MODES,
   COMBAT_TRANSITIONS,
   COMMAND_DEFINITIONS,
+  COMMAND_FAMILIES,
   COMMAND_NAMES,
+  COMMAND_QUERY_MISS_HINT,
   COMMAND_RESPONSE_SCHEMA,
+  DAEMON_HTTP_BODY_MAX_BYTES,
+  DAEMON_HTTP_ERROR_SCHEMA,
+  DAEMON_HTTP_ROUTES,
+  DAEMON_IDLE_GRACE_DEFAULT_MS,
+  DAEMON_INFO_SCHEMA,
   DAEMON_OPERATIONS,
   DAEMON_OPERATION_DEFINITIONS,
   DAEMON_REQUEST_SCHEMA,
   DAEMON_REQUEST_VARIANT_SCHEMAS,
   DAEMON_RESPONSE_SCHEMA,
+  DAEMON_SHUTDOWN_ACCEPTED_SCHEMA,
+  DAEMON_SHUTDOWN_MODES,
+  DAEMON_SHUTDOWN_REQUEST_SCHEMA,
+  DAEMON_STATES,
+  DAEMON_STOP_CLOSE_CODE,
+  DAEMON_STOP_CLOSE_REASON_MAX_BYTES,
+  DAEMON_STOP_NOTICE_SCHEMA,
+  DAEMON_STOP_REASONS,
   DEFAULT_COMMAND_PROFILE,
   DEFAULT_DAEMON_URL,
   DEFAULT_UPLOAD_SIZE_LIMIT_BYTES,
@@ -6663,26 +7376,42 @@ export {
   createBridgeHello,
   createClientHello,
   createCommandResponse,
+  createDaemonStopCloseReason,
   createErrorResponse,
   createProtocolError,
   defaultBehaviorFor,
   defaultProfile,
+  describeStaleness,
   estimateSearchIndexBytes,
+  familyOf,
+  findCommands,
   getCommandDefinition,
+  getCommandDescription,
+  getCommandMetadata,
   getInvalidCommandError,
   getInvalidMessageError,
   getInvalidParamsError,
   getProtocolVersionError,
+  hasSideEffect,
   isDestructiveCommand,
   isKnownCommand,
+  isMutationCommand,
+  isReadOnlyCommand,
   isWriteCommand,
   normalizeComparableProtocolVersion,
   pairingPruneCutoffAt,
   parseBridgeMessage,
+  parseDaemonStopCloseReason,
   resolveEffectiveLimits,
+  supportsDryRun,
   validateClientHello,
   validateCommandRequest,
+  validateDaemonHttpError,
+  validateDaemonInfo,
   validateDaemonRequest,
+  validateDaemonShutdownAccepted,
+  validateDaemonShutdownRequest,
+  validateDaemonStopNotice,
   validateHelloMessage,
   validatePairingRequest,
   validateSchema,

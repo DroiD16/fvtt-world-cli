@@ -64,49 +64,61 @@ const worldReferencesSchema = {
 };
 
 export const fileCommands = {
-  "file.list": cmd({
-    type: "object",
-    description:
-      "List a data-source directory. Default: the single named directory (paginated via " +
-      "limit/offset). With recursive:true it walks subdirectories depth-first (pre-order) " +
-      "bounded by maxDepth (dirs at the boundary are listed but not descended) and maxEntries " +
-      "(a hard cap on returned entries; hitting it sets truncated:true + truncatedAt). In " +
-      "recursive mode limit/offset are ignored — maxEntries is the cap.",
-    required: ["path"],
-    properties: {
-      path: dataPathSchema,
-      recursive: { type: "boolean" },
-      maxDepth: { type: "integer", minimum: 1, maximum: 10 },
-      maxEntries: { type: "integer", minimum: 1, maximum: 2000 },
-      ...paginationProperties
+  "file.list": cmd(
+    {
+      type: "object",
+      description:
+        "List a data-source directory. Default: the single named directory (paginated via " +
+        "limit/offset). With recursive:true it walks subdirectories depth-first (pre-order) " +
+        "bounded by maxDepth (dirs at the boundary are listed but not descended) and maxEntries " +
+        "(a hard cap on returned entries; hitting it sets truncated:true + truncatedAt). In " +
+        "recursive mode limit/offset are ignored — maxEntries is the cap.",
+      required: ["path"],
+      properties: {
+        path: dataPathSchema,
+        recursive: { type: "boolean" },
+        maxDepth: { type: "integer", minimum: 1, maximum: 10 },
+        maxEntries: { type: "integer", minimum: 1, maximum: 2000 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "file.stat": cmd({
-    type: "object",
-    required: ["path"],
-    properties: {
-      path: dataPathSchema
+    { description: "List a directory of Foundry's managed data source, optionally recursively." }
+  ),
+  "file.stat": cmd(
+    {
+      type: "object",
+      required: ["path"],
+      properties: {
+        path: dataPathSchema
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "file.size": cmd({
-    type: "object",
-    required: ["path"],
-    properties: {
-      path: nonEmptyDataPathSchema
+    { description: "Read the size and kind of a managed data path." }
+  ),
+  "file.size": cmd(
+    {
+      type: "object",
+      required: ["path"],
+      properties: {
+        path: nonEmptyDataPathSchema
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "file.read": cmd({
-    type: "object",
-    required: ["path", "encoding"],
-    properties: {
-      path: nonEmptyDataPathSchema,
-      encoding: fileEncodingSchema
+    { description: "Report the size in bytes the server reports for a managed data file." }
+  ),
+  "file.read": cmd(
+    {
+      type: "object",
+      required: ["path", "encoding"],
+      properties: {
+        path: nonEmptyDataPathSchema,
+        encoding: fileEncodingSchema
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read the content of a managed data file as text or base64." }
+  ),
   "file.mkdir": cmd(
     {
       type: "object",
@@ -117,7 +129,7 @@ export const fileCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a directory inside the active world's managed data tree.", mutation: true }
   ),
   "file.upload": cmd(
     {
@@ -137,7 +149,7 @@ export const fileCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Upload a file into the active world's managed data tree.", mutation: true }
   ),
   "file.delete": cmd(
     {
@@ -149,7 +161,7 @@ export const fileCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a file inside the active world's managed data tree.", mutation: true }
   ),
   "file.move": cmd(
     {
@@ -163,11 +175,19 @@ export const fileCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description:
+        "Move or rename a file inside the active world's managed data tree where Foundry supports it.",
+      mutation: true
+    }
   )
 };
 
 export const worldAuditCommands = {
-  "world.audit-files": cmd(auditFilesSchema),
-  "world.references": cmd(worldReferencesSchema)
+  "world.audit-files": cmd(auditFilesSchema, {
+    description: "Report document references that point at files missing from the data source."
+  }),
+  "world.references": cmd(worldReferencesSchema, {
+    description: "Report where stored world data references a document, by its UUID."
+  })
 };

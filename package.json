@@ -12,7 +12,7 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run build --workspace @fvtt-world-cli/protocol && npm run build --workspace @fvtt-world-cli/mcp-server && npm run build:app --workspace fvtt-world-cli",
     "format": "prettier --write \"**/*.{js,mjs,ts,json}\"",
     "format:check": "prettier --check \"**/*.{js,mjs,ts,json}\"",
     "prepare": "npm run build",
@@ -23,9 +23,11 @@
     "release:artifacts": "node scripts/build-release-artifacts.mjs",
     "release:foundry": "node scripts/publish-foundry-release.mjs",
     "smoke:live": "node scripts/live-smoke.mjs",
-    "test": "npm run format:check && vitest run",
+    "smoke:mcp": "node scripts/mcp-live-smoke.mjs",
+    "test": "npm run format:check && vitest run && npm run check:bin",
     "test:watch": "vitest",
-    "typecheck": "tsc --project tsconfig.json"
+    "typecheck": "tsc --project tsconfig.json",
+    "check:bin": "node scripts/check-bin.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.15.3",

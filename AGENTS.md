@@ -28,16 +28,27 @@ files.
 
 ## Repository and Runtime Boundaries
 
-Keep the CLI, protocol, and Foundry module in this monorepo so their contracts evolve together.
+Keep the CLI, protocol, MCP server, and Foundry module in this monorepo so their contracts evolve
+together.
 
-- `packages/protocol` owns command names, request schemas, result types, constants, and error codes.
+- `packages/protocol` owns command names, command descriptions and effect metadata, request schemas,
+  result types, constants, and error codes. CLI help and MCP discovery read descriptions from the
+  registry; neither keeps its own copy.
 - `packages/cli` owns the user-facing CLI, local daemon, configuration, transport, and output.
+- `packages/mcp-server` owns the MCP tools, their adapters (approval continuations, result cache,
+  local files), and the stdio server that `mcp serve` runs. It reaches daemon code only through
+  the internal barrel `packages/cli/src/lib.ts`.
+- The MCP process writes only MCP messages to stdout; logs and diagnostics go to stderr.
 - `packages/foundry-module` owns Foundry-side validation, serialization, capability checks, and
   execution through Foundry APIs.
 - The daemon owns loopback routing, credential authentication, the pairing registry, and active
   bridge-session state.
 - The bridge assumes an authenticated GM client is open in Foundry.
 - Keep the transport bound to loopback and authenticated by default.
+- Lockstep has one exception: the daemon's two authenticated HTTP routes, `GET /daemon/info` and
+  `POST /daemon/shutdown`, report and stop the local process, keep one contract across releases,
+  carry no protocol version, and reach no world command. Every WebSocket message, world command,
+  and control operation stays version-locked.
 - Preserve the tested terminal-stop and reconnect semantics. Changes to the handshake or connection
   state machine require matching transport tests and protocol documentation.
 - Git-tracked files must remain machine-independent and must not contain machine-specific absolute
@@ -145,11 +156,15 @@ in repository-scoped memory or version control.
   modules, plus the transport message schemas
 - `packages/protocol/src/schemas/`: per-family command names and request schemas
 - `packages/protocol/src/constants.js`: shared constants and error codes
+- `packages/protocol/src/daemon-control.js`: schemas of the process control routes and the stop
+  close frame
+- `packages/cli/src/lifecycle/`: start lock, probe, control client, `ensureDaemon`, `stopDaemon`
 - `packages/protocol/tests/protocol.test.js`: exhaustive protocol invariants
 - `packages/foundry-module/scripts/lib/` and `packages/foundry-module/scripts/handlers/`: runtime
   preparation, sanitization, capability, confirmation, and dispatch behavior
 - `packages/foundry-module/tests/`: runtime and regression contracts
 - `scripts/live-smoke.mjs`: live coverage and cleanup behavior
+- `scripts/mcp-live-smoke.mjs`: live MCP tool behavior over stdio and its cleanup
 - `scripts/build-release-artifacts.mjs`: release artifact assembly and version-consistency checks
 - `.github/workflows/release.yml` and `scripts/publish-foundry-release.mjs`: the tag-triggered
   publish pipeline (GitHub release, npm, Foundry package registry)
@@ -157,8 +172,10 @@ in repository-scoped memory or version control.
 - `docs/protocol.md`: wire protocol and result shapes
 - `docs/security.md`: trust boundaries, permissions, and security rationale
 - `docs/architecture.md`: architectural rationale and supported-version design
-- `skills/foundry-world-editor/SKILL.md`: operating workflow for AI-agent consumers, distributed as
-  an installable Agent Skill
+- `docs/agent-workflow.md`: shared CLI and MCP agent workflow; MCP `workflow_guide` serves its `##`
+  sections
+- `skills/foundry-world-editor/SKILL.md`: CLI operating instructions and interface choice for
+  AI-agent consumers, distributed as an installable Agent Skill
 - `docs/skill.md`: user-facing skill lifecycle reference (installing, updating, removing)
 - `docs/compatibility.md`: operator-visible differences between supported Foundry versions
 
@@ -173,7 +190,8 @@ Behavioral changes require documentation review and any necessary updates in the
 - Command names, parameters, results, or examples: update `docs/commands.md` and
   `docs/protocol.md`.
 - Consumer workflow guidance (discovery, preview, retry, verification): update
-  `skills/foundry-world-editor/SKILL.md`.
+  `docs/agent-workflow.md`. CLI-specific usage and the interface choice: update
+  `skills/foundry-world-editor/SKILL.md`. MCP tool text: update `packages/mcp-server/src/`.
 - Skill installation, update, or removal behavior: update `docs/skill.md`.
 - Version-dependent capabilities or capability gates: update `docs/compatibility.md`, keeping it
   limited to differences users or contributors must act on.

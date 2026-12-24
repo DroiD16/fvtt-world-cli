@@ -1,15 +1,7 @@
 import { Command, Option } from "commander";
 
-import {
-  parseActorIncludeFields,
-  parseItemGetIncludeFields,
-  parseBoolean,
-  parseCsvList,
-  parseIncludeFields,
-  parseNumber,
-  parsePositiveInt,
-  parseTokenDeltaIncludeFields
-} from "../parse.js";
+import { parseBoolean, parseCsvList, parseIncludeFor, parseNumber, parsePositiveInt } from "../parse.js";
+import { protocolCommandOf } from "./shared.js";
 
 export type FieldVerb = "create" | "update" | "clone";
 
@@ -82,7 +74,7 @@ export function addReservedIncludeOption(
       "--include <fields>",
       `Reserved (allowed: flags, effects) — both are always present ${presence}, so this option currently has no effect`
     )
-      .argParser(parseIncludeFields)
+      .argParser(parseIncludeFor(protocolCommandOf(command)))
       .hideHelp()
   );
 }
@@ -91,7 +83,7 @@ export function addActorIncludeOption(command: Command): Command {
   return command.option(
     "--include <fields>",
     "Comma-separated extra fields (items adds the owned items, which items.flags and items.effects also imply; prepared adds the actor's system data after the system computed its derived values, such as totals, modifiers and DCs — for an item's derived values use actor item get --include prepared; flags/effects are always present, so those two have no effect)",
-    parseActorIncludeFields
+    parseIncludeFor(protocolCommandOf(command))
   );
 }
 
@@ -99,7 +91,7 @@ export function addItemGetIncludeOption(command: Command): Command {
   return command.option(
     "--include <fields>",
     "Comma-separated extra fields (prepared adds the item's system data after the system computed its derived values, such as attack bonuses, damage labels and save DCs; flags/effects are always present, so those two have no effect)",
-    parseItemGetIncludeFields
+    parseIncludeFor(protocolCommandOf(command))
   );
 }
 
@@ -207,7 +199,7 @@ export function addTokenFieldOptions(command: Command, verb: FieldVerb): Command
   return addFieldOptions(command, verb, ordered).option(
     "--include <fields>",
     "Comma-separated extra fields in the result token (allowed: delta — the stored ActorDelta source, null for a linked token or when none is stored)",
-    parseTokenDeltaIncludeFields
+    parseIncludeFor(protocolCommandOf(command))
   );
 }
 

@@ -1,7 +1,7 @@
 import { RENDERED_IMAGE_MAX_DIMENSION } from "@fvtt-world-cli/protocol";
 import { Option } from "commander";
 
-import type { RegistrationContext } from "./shared.js";
+import { type RegistrationContext, bindProtocolCommand } from "./shared.js";
 import { executeRemoteCommand } from "../exec.js";
 import {
   type ImageOutputOptions,
@@ -50,11 +50,7 @@ export function registerCanvas({ program, dependencies }: RegistrationContext) {
   );
 
   addImageOutputOptions(
-    canvas
-      .command("capture")
-      .description(
-        "Capture the GM client's current view as an image, with lighting, darkness and vision as the GM sees them"
-      ),
+    bindProtocolCommand(canvas.command("capture"), "canvas.capture"),
     `the GM screen's, at most ${RENDERED_IMAGE_MAX_DIMENSION}`
   ).action(async function captureCanvas(options: ImageOutputOptions) {
     await executeRemoteCommand({
@@ -66,9 +62,7 @@ export function registerCanvas({ program, dependencies }: RegistrationContext) {
     });
   });
 
-  canvas
-    .command("pan")
-    .description("Scroll and zoom the GM client's view of its current scene")
+  bindProtocolCommand(canvas.command("pan"), "canvas.pan")
     .addOption(
       new Option(
         "--x <x>",
@@ -106,9 +100,7 @@ export function registerCanvas({ program, dependencies }: RegistrationContext) {
       });
     });
 
-  canvas
-    .command("view-scene")
-    .description("Switch the scene the GM client views, without activating it for players")
+  bindProtocolCommand(canvas.command("view-scene"), "canvas.view-scene")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .option("--level-id <levelId>", "Level to view (Foundry v14)")
     .action(async function viewScene(options: CanvasViewSceneOptions) {

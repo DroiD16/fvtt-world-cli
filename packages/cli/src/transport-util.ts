@@ -1,6 +1,7 @@
 import {
   APPROVAL_AWAIT_COMMAND,
   APPROVAL_CANCEL_COMMAND,
+  DAEMON_STOP_CLOSE_CODE,
   ERROR_CODES,
   MESSAGE_TYPES,
   PROTOCOL_COMPONENTS,
@@ -8,6 +9,7 @@ import {
   PROTOCOL_VERSION,
   getProtocolVersionError,
   parseBridgeMessage,
+  parseDaemonStopCloseReason,
   validateTransportMessage
 } from "@fvtt-world-cli/protocol";
 import type WebSocket from "ws";
@@ -71,6 +73,51 @@ export class DaemonTransportError extends Error {
   }
 }
 
+export function abortedError(what: string) {
+  return new DaemonTransportError(ERROR_CODES.DAEMON_UNAVAILABLE, `Stopped ${what} on request`, {
+    reason: "closed"
+  });
+}
+
+export function throwIfAborted(signal: AbortSignal | undefined, what: string) {
+  if (signal?.aborted) throw abortedError(what);
+}
+
+export interface DaemonStopNotice {
+  instanceId: string;
+  reason: string;
+}
+
+export interface DaemonCloseInfo {
+  code: number;
+  reason: string;
+  stop: DaemonStopNotice | null;
+}
+
+export function readDaemonCloseInfo(code: number, reason: Buffer | string): DaemonCloseInfo {
+  const text = typeof reason === "string" ? reason : reason.toString("utf8");
+  return {
+    code,
+    reason: text,
+    stop: code === DAEMON_STOP_CLOSE_CODE ? parseDaemonStopCloseReason(text) : null
+  };
+}
+
+export function daemonClosedError(closeInfo: DaemonCloseInfo): DaemonTransportError {
+  const cause = closeInfo.stop
+    ? `the daemon stopped (${closeInfo.stop.reason})`
+    : closeInfo.reason || "no reason";
+  return new DaemonTransportError(
+    ERROR_CODES.DAEMON_UNAVAILABLE,
+    `Daemon connection closed (${closeInfo.code}): ${cause}`,
+    {
+      reason: "closed",
+      closeCode: closeInfo.code,
+      ...(closeInfo.stop ? { daemonStop: closeInfo.stop } : {})
+    }
+  );
+}
+
 export function normalizeIncomingData(data: RawData) {
   if (typeof data === "string") {
     return data;
@@ -100,7 +147,7 @@ export function isCommandResponseEnvelope(
   );
 }
 
-export function protocolVersionSkewError(message: unknown): DaemonTransportError | null {
+function protocolVersionSkewError(message: unknown): DaemonTransportError | null {
   if (typeof message !== "object" || message === null) {
     return null;
   }

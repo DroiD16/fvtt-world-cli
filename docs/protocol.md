@@ -14,6 +14,13 @@ The protocol version equals the product release version. Every transport message
 components in one installation must match exactly. The daemon and Foundry module reject a mismatch
 instead of negotiating a subset of the contract.
 
+The one exception is the pair of [process control routes](#process-control-routes). They report
+and stop the local daemon process, carry no protocol version, and keep one contract across
+releases, so a newer CLI can inspect and replace an older daemon. They reach no world command.
+The [pairing page routes](#pairing-page-routes) are not part of that exception: they belong to one
+release, like the control operations they call, and their API calls carry the page's protocol
+version.
+
 ## Transport model
 
 The daemon listens on a loopback WebSocket endpoint. Credentials never appear in URLs. A local
@@ -67,10 +74,20 @@ Authenticated local clients manage pairings and bridge ownership through closed 
 Responses repeat the correlation id and operation. The protocol package defines the operation
 registry; the [command guide](commands.md#authorization-commands) covers operator use.
 
-`auth.await` returns the earliest live pending request in the public `auth.pending` shape, without
+`auth.pending` returns `{ pending, lastPageOpen }`. Each pending entry carries `code`, `expiresAt`,
+`origin`, `worldId`, `worldTitle`, `userId`, `userName`, `clientId`, `label`, `moduleVersion`,
+`originPaired`, and `replaces`. `originPaired` is false when no stored pairing uses the request's
+Origin. `replaces` is `null`, or `{ pairingId, label, createdAt, lastSeenAt }` of the stored
+pairing that approving this request would re-pair. `lastPageOpen` is `null` until the daemon first
+tries to open the pairing page, then `{ at, trigger, opened }` with `trigger` `automatic` or
+`explicit`, plus `reason` and an optional `cause` when `opened` is false. `auth.approve` returns
+`{ pairing, replaced }`, where `replaced` tells whether an existing profile was re-paired.
+
+`auth.await` returns the earliest live pending request in the public `auth.pending` entry shape, without
 credentials. With no pending request, it parks until one arrives or a bounded wait expires with an
 empty result. `timeoutMs` can shorten but not exceed the daemon's poll cap. A new request answers
-all parked waiters; socket closure removes that client's waiter.
+all parked waiters; socket closure removes that client's waiter. A request that answers at least
+one parked waiter does not open the pairing page automatically; `auth.open` is unaffected.
 
 `auth.prune` accepts a non-negative `olderThanDays`, defaulting to 30. It removes records older than
 the cutoff according to `lastSeenAt`, excluding the active pairing and a live reconnect-lease
@@ -81,9 +98,121 @@ The result is `{ olderThanDays, pruned }`, with removed records in the public `a
 The daemon computes the set at execution time, so an earlier candidate list is advisory and can
 omit a record that later crosses the cutoff.
 
+`auth.open` takes empty params and asks the daemon to open the pairing page in the default
+browser. It needs no bridge session. The daemon builds the page address itself, creating the page
+token on first use, and never returns the address or token. Success is `{ opened: true }` and means
+only that the system opener accepted the address. A failure is `PAIRING_OPEN_FAILED` with
+`details.reason`: `no_opener` when the daemon was started without one, `config_error` when the
+daemon could not read the config file or save a new page token to it, `opener_unavailable` when
+the opener program could not start, or `opener_failed` when it exited with an error. `details.cause`
+carries the error code or exit status when known. Concurrent calls share one opener attempt; an
+explicit call is not subject to the automatic once-per-minute limit. The MCP `pairing_open` tool is a
+thin adapter over this operation.
+
+`auth.rotate-client` replaces the device credential and also discards the pairing page token. An
+opener attempt still running at that moment no longer counts: the next `auth.open` starts a new
+attempt with the new token, and the old attempt's result does not replace the new one in
+`lastPageOpen`.
+
+An operation that changes the config file saves the change before it takes effect. When the daemon
+cannot read or save the file, for example because another process has held `config.json.lock` for
+five seconds, the operation returns `INTERNAL_ERROR` with `details.reason: "config_error"` and
+changes nothing. A failed `auth.rotate-client` leaves the old credential and page token valid, and
+a failed `auth.revoke` or `auth.prune` keeps the pairings. Any other unexpected failure returns
+`INTERNAL_ERROR` without that reason. The daemon keeps serving either way.
+
 The active authenticated bridge may use only one control operation: revoking its own pairing.
 It deletes its local credential only after a correlated successful revocation response. A failed
 revocation retains the credential for retry.
+
+### Process control routes
+
+The daemon serves two HTTP routes on the same loopback address and port as the WebSocket
+endpoint. Both require `Authorization: Bearer <deviceCredential>` (the same credential as
+`client.hello`), the exact configured `Host`, and no `Origin` header; a request from a browser
+context is refused and no CORS headers are ever sent. Bodies are limited to 4 KiB and validated
+against closed schemas. The routes are not part of the command registry or of the WebSocket
+control operations, and the daemon never follows them with any world command.
+
+`GET /daemon/info` returns the daemon's product and protocol versions, `managed`, a random
+`instanceId` chosen at start, `pid`, `startedAt`, `uptimeMs`, `daemonUrl`, `state`
+(`running` or `stopping`, with `stopReason` while stopping), and counts of authorized clients,
+the bridge session, pending requests, pending GM decisions, and protected results together with
+the scheduled idle exit time. Reading it registers no client and does not move the idle exit.
+`bridge.versionRefusal` appears after the daemon refused a GM client's hello for its protocol
+version. It holds `at`, `expectedVersion`, `actualVersion`, and `staleComponent`, and it is
+recorded only when the refused hello still matches a stored pairing, including its credential, so
+an unpaired page cannot set it. A compatible bridge connecting or disconnecting clears it, and it
+disappears with the pairing that sent the refused hello.
+
+`POST /daemon/shutdown` takes `{ instanceId, mode }`. `mode` is `ifIdle` for an automatic
+replacement, which the daemon refuses with `DAEMON_BUSY` while anything
+[holds it](architecture.md#daemon-lifecycle), or `explicit` for a user's direct request. A stale
+`instanceId` yields `DAEMON_INSTANCE_CHANGED`; a daemon started without `--managed` yields
+`DAEMON_NOT_MANAGED`. The daemon checks its holds, records the shutdown, and flips to `stopping`
+in one step, so a client that authenticates after the decision is turned away with
+`DAEMON_UNAVAILABLE` and `details.reason: "stopping"`. The accepted response is HTTP 202 with
+`{ status: "stopping", instanceId }`. Errors use `{ error: { code, message, details } }`.
+
+Before closing authenticated local sockets, the daemon sends WebSocket close code 4003 with a
+JSON reason `{ instanceId, reason }`, where `reason` is `explicit`, `replacement`, or `idle`. An
+operator signal counts as `explicit`. Every connected local client receives it, not only the one
+that asked. The GM socket closes as before, so the bridge's terminal-stop and reconnect behaviour
+is unchanged. Alongside the close frame the daemon writes `daemon-shutdown.json` with the same
+instance id and reason into its configuration directory before it confirms the stop; when the
+record cannot be written, the stop is not accepted, and an operator signal in that state leaves
+the daemon running with the cause on its output; only a repeated signal forces an exit, which
+sends no close frame and leaves no record.
+
+A client stopping a daemon waits until the instance no longer answers and the address is free;
+the 202 alone is not a completed stop. Only a refused connection counts as a free address. A reset,
+a timeout, a rejected credential, or an answer without the control contract keeps the wait going,
+and every request and pause in that wait is bounded by the same deadline. If the address is still
+bound when the deadline passes, the client reports `DAEMON_STOP_TIMEOUT` without signalling the
+process; `details.lastInspection` carries the last answer it got, so a foreign listener and a
+hung instance are told apart. A lost response is resolved by reading `/daemon/info` again; a stop
+meant for one instance is never carried over to another, and a different instance answering at
+the address, whether after the lost response or after the target left, yields
+`DAEMON_INSTANCE_CHANGED` instead of a completed stop.
+
+### Pairing page routes
+
+The daemon serves the pairing approval page on the same HTTP server. Its routes live under
+`/pair/<token>`, where the token is 32 random bytes in base64url stored as `pairingConsoleToken` in
+the local config:
+
+| Route | Effect |
+|---|---|
+| `GET /pair/<token>` | The self-contained approval page |
+| `GET /pair/<token>/api/pending` | The `auth.pending` result |
+| `POST /pair/<token>/api/approve` | `auth.approve` for the `{ code }` body |
+| `POST /pair/<token>/api/deny` | `auth.deny` for the `{ code }` body |
+
+`Host` must be `127.0.0.1`, `localhost`, or `[::1]` with the daemon's port; any other value gets
+HTTP 400. A wrong or missing token answers every path under `/pair/` with the same HTTP 404 body
+as an unknown route. The daemon checks the token again after reading a decision body, so a decision
+sent before `auth.rotate-client` but finished after it gets the same 404.
+
+The page embeds the protocol version of the daemon that served it and sends it in an
+`X-Protocol-Version` header on every `/api/` call. A call with a missing or different version gets
+HTTP 409 and `UNSUPPORTED_PROTOCOL_VERSION`, whose `details` carry `expectedVersion`,
+`actualVersion` (`null` when the header is missing), and `staleComponent` and `handshake`, both
+`unknown`. The page then stops and asks for a reload, which fetches the page of the running daemon.
+The token check comes first, so a wrong token still gets the 404 above. The page route itself needs
+no header.
+
+A POST body is the closed `{ code }` object with an 8-character code, so an empty body cannot
+approve a sole pending request. A POST with an `Origin` other than the page's own or with
+`Sec-Fetch-Site: cross-site` gets HTTP 403 and `UNAUTHORIZED`. Ten decisions per minute are
+allowed per token; more get HTTP 429 with `RATE_LIMITED`, whose `details` carry `limit` and
+`windowMs`.
+Operation failures return HTTP 409, or 400 for `INVALID_PARAMS`, in the `{ error }` shape. A
+decision the daemon cannot save to its config file returns HTTP 500 with `INTERNAL_ERROR` and
+`details.reason: "config_error"`; the request stays pending. Every
+response carries `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`,
+and `X-Content-Type-Options: nosniff`; the page adds a content security policy that allows only its
+own inline script and style by hash and connections to its own origin. The token gives no access to
+the process control routes, the WebSocket endpoint, or any world command.
 
 ## Bridge sessions
 
@@ -349,6 +478,17 @@ does not always mean that nothing ran.
 and `staleComponent`. The last field identifies the older component as `module`, `cli-daemon`,
 or `unknown` when the peer or version ordering cannot be established.
 
+Daemon lifecycle codes describe the local process rather than a command: `DAEMON_VERSION_MISMATCH`
+(a daemon of another release answers the address; `details.replacement` says whether it was
+replaced, refused, or could not be reached), `DAEMON_PORT_OCCUPIED` (something other than a daemon
+listens there), `DAEMON_NOT_MANAGED`, `DAEMON_BUSY`, `DAEMON_INSTANCE_CHANGED`,
+`DAEMON_START_FAILED` (start lock, shutdown record, or spawn problems, with `details.reason` and
+the log path where one exists), and
+`DAEMON_STOP_TIMEOUT`. A connection closed by a stopping daemon surfaces as `DAEMON_UNAVAILABLE`
+with `details.daemonStop` carrying the instance id and reason from the close frame.
+`PAIRING_OPEN_FAILED` reports that `auth.open` could not hand the pairing page to a browser.
+`RATE_LIMITED` refuses a pairing page decision over the per-minute limit.
+
 ## Approval flow
 
 A GM client's policy can hold an invocation for approval before dispatch. Pairing approval grants
@@ -378,9 +518,11 @@ The wait has two phases because the decision can outlast a normal request timeou
 - `APPROVAL_QUEUE_FULL` means the module refused admission before display or execution. Its `reason`
   is `pending-count`, `pending-bytes`, or `retained-count`. The request is safe to retry after earlier
   approvals clear.
-- `APPROVAL_UNKNOWN` means the module no longer holds that approval. Reloading the GM client, ending
-  its bridge session, or expiry can remove the state. The command may not have started, or it may have
-  completed. Read world state before another write.
+- `APPROVAL_UNKNOWN` means the caller cannot determine the outcome. The module can lose the
+  approval on reload, session end or expiry. The CLI and MCP also report this code when a transport
+  error prevents polling more than 30 seconds past the approval deadline. In that case
+  `details.pollError` holds the transport error code. MCP keeps the continuation available for
+  another `approval_await` within its retention window. Read world state before another write.
 - For `macro.execute`, approval binds the body and type captured at admission. Drift or a missing
   capture prevents execution and returns `APPROVAL_STALE` in the approved outcome's `response`.
   Drift details include `macroId`, `requestedMacroId`, and `drifted`, which names `body`, `type`,
@@ -393,8 +535,8 @@ The wait has two phases because the decision can outlast a normal request timeou
   policy can change before dispatch.
 
 The module supplies each opaque `approvalId`; callers do not construct one. Approval request schemas
-are closed. `approval.await`, `approval.cancel`, and `policy.snapshot` do not appear in `commands` or
-bridge status. `schema <command>` still returns their schemas.
+are closed. `approval.await`, `approval.cancel`, and `policy.snapshot` do not appear in `commands`,
+MCP `command_list`, or bridge status. `schema <command>` still returns their schemas.
 The bridge handshake advertises them because the daemon must forward them.
 
 ## Delivery states and retries
@@ -420,3 +562,121 @@ Retry safety is a function of whether the request reached Foundry:
 The distinction between connection-phase and response-wait failures is carried in structured error
 details. Default waits, forward timeouts, heartbeats, and backoff bounds are defined in the
 protocol and CLI constants; runtime flags can override the client and daemon request timeouts.
+
+## MCP adapter
+
+MCP is an additional local stdio interface to the same daemon protocol. Its small tool catalog is
+separate from the world-command registry. `command_read` and `command_write` accept a command name
+and a parameter object, then restrict dispatch to discoverable commands. Internal approval and
+policy operations remain available only to the server's dedicated adapters.
+`command_read` rejects a command with any effect as `COMMAND_NOT_READ_ONLY` before dispatch.
+A `command_list` query that matches no command adds a `hint` beside `commands`; CLI
+`commands --query --json` adds the same `hint` beside `result`.
+The exact registry schema remains available through `command_describe`.
+
+Tool responses carry JSON text. Responses without an image also include matching
+`structuredContent`. Protocol failures preserve the
+original `code`, `message`, and `details`, and set MCP `isError`. The MCP adapter adds operation
+identity, bounded waits, local save outcomes, and cached-result metadata without changing the
+underlying mutation outcome.
+
+When the MCP server launches, it connects to the daemon and starts a managed one if none is
+running. It keeps the same address for command dispatch, status, stop and recovery. A status or
+stop request that finds a different daemon instance reports `DAEMON_INSTANCE_CHANGED`.
+After an unexpected disconnect, an unchanged stop record from before the connection does not
+block recovery. A deliberate stop of the connected instance still prevents restart.
+
+While the connection is being established, `bridge_status` reports
+`daemon: {available: false, starting: true}`, or a `connectionError` with `details.starting`
+when the daemon answered but the connection is being
+remade. `command_list` and `command_describe` report the policy reason `starting`, and
+`approval_await` keeps reporting `approval_pending`. `command_read`, `command_write`, `file_upload`,
+`file_download`, `pairing_open`, `bridge_stop`, and `approval_cancel` return `DAEMON_UNAVAILABLE`
+with `details.starting: true` and `details.delivery: not_sent`; nothing was sent. `result_fetch`,
+`local_file_list`, and `workflow_guide` do not use the daemon.
+
+`status: approval_pending` includes the known `approvalId`, expiry, and continuation tool.
+An idempotency key is present only when supplied for the original operation. The status means
+no final response is available; approval may already have been granted. Waiting deadlines do
+not cancel the GM decision. File adapters retain process-local operation context and can return
+a continuation id while saving locally, even if the managed read needed no approval.
+`MCP_OPERATION_CONTEXT_LOST` reports that this context cannot be recovered after restart.
+Local path failures use `LOCAL_PATH_NOT_ALLOWED`; a permitted local directory never broadens
+Foundry's managed-file boundary.
+
+Oversized results return a compact outcome summary and, when retained, a process-local `resultId`.
+`result_fetch` accepts a JSON Pointer and byte offsets into the selected value's UTF-8 encoding.
+It returns bounded fragments. Cache expiry, capacity limits, and unavailable continuation data
+are retrieval limits, not evidence that the original command failed or can safely be replayed.
+
+For `APPROVAL_PENDING`, `details.createdForRequest` identifies whether this request created the
+pending operation. A cached or coalesced request reports false. MCP shutdown cancels only pending
+operations marked true for its own calls. Retrying that pending key in the same MCP process retains
+its existing ownership and original request identity; a retry in another process gains no ownership.
+A missing marker grants no cancellation ownership.
+
+The closed MCP response envelope has these top-level fields:
+
+```json
+{
+  "operation": {"tool": "command_write", "command": "actor.update", "requestId": "...", "status": "succeeded", "outcome": "complete"},
+  "data": {},
+  "delivery": {"mode": "inline"}
+}
+```
+
+`operation` retains known request, daemon and world identity and confirmation. Its status is
+`succeeded`, `failed`, or `approval_pending`; settled outcomes distinguish `complete`, `partial`,
+and `indeterminate`. An unknown action mutation or bulk element takes precedence over a partial
+outcome. `FOG_RESET_UNCONFIRMED` also produces an `indeterminate` outcome because the reset was
+dispatched without confirmation.
+Known `mutation` and `reconciliation` markers remain in `operation` alongside any
+`confirmation`. When the operation waited for a GM decision, `operation.approval` holds the
+`approvalId` and, when known, the `outcome`: `approved`, `denied`, `timeout`, or `cancelled`.
+It is present even when the decision arrived within the inline wait. Inline `data` contains the command result, or `error` with the full protocol
+error. Cached delivery replaces `data` with `resultId`, UTF-8 `byteLength`, a text `preview`,
+`incomplete`, and `nextOffset`. Delivery mode `unavailable` with `reason: RESULT_TOO_LARGE`
+retains the operation outcome when its payload exceeds cache capacity. Cached data expires after
+15 minutes and the process retains at most 50 results and 64 MiB.
+`inlineResultBytes` bounds the serialized tool result, including its text copy, structured content,
+and server identity metadata. It excludes the image block and outer JSON-RPC framing. The default is
+32 KiB (32,768 bytes), and `mcp serve --inline-result-bytes` overrides it. The budget accounts
+for both copies of the envelope even when the response omits `structuredContent`. Command data
+fits inline at the default up to roughly 14 KiB.
+
+For `scene.snapshot` and `canvas.capture`, MCP moves `image.dataUrl` into a second `content` block
+of type `image`. It carries the MIME type in `mimeType` and the base64 body in `data`. The decoded
+image can be up to 8 MiB. For `scene.thumbnail.generate`, MCP moves a non-null `thumbnail.thumb`
+into the same kind of block. The thumbnail data URL can be up to 1 MiB. The JSON retains the
+other fields, including the saved thumbnail path or the capture's `view` and `transform`.
+The call that completes the operation returns the image, including an `approval_await` that
+resumes it in the same process. Only the JSON goes into the result cache. An invalid or oversized
+image produces `delivery.mode: unavailable` with `reason: MCP_INVALID_IMAGE`. MCP reserves
+64 KiB of the SDK's 10 MiB stdio buffer for framing. If the serialized result with the base64
+image exceeds the remaining space, MCP returns `delivery.mode: unavailable` with
+`reason: MCP_IMAGE_TOO_LARGE` and a `hint` for reducing the capture size.
+
+A delivery error after completion also returns `delivery.mode: unavailable`, with the delivery
+error code in `reason`. It preserves the operation's status, outcome, correlation and confirmation;
+it does not turn a saved download or completed world write into a failed operation. If the envelope
+cannot fit the configured budget, file adapter `path` and `destinationPath` may be omitted and are
+listed in `delivery.omittedOperationFields`. The original request id still identifies the operation.
+Payload or delivery failure does not authorize replaying the command.
+
+Before dispatch, MCP reserves enough room for the command's pending identity, including its
+idempotency key, request UUID, approval id, expiry, and known daemon and world identity.
+Downloads reserve their longer adapter continuation id. If the unavailable envelope cannot fit,
+`MCP_RESULT_BUDGET_TOO_SMALL` returns `details.delivery: not_sent` and the configured
+`inlineResultBytes`. Increase `--inline-result-bytes` before retrying. Admission preserves all
+pending fields and uses the same file-path omission rule as delivery. The 1,024-byte minimum
+does not guarantee that every command or key can be admitted.
+
+Download continuation ids have the reserved `mcp-download-` prefix followed by a UUID. They are
+valid only in their creating MCP process. Once a download finishes, it frees its slot and
+discards the file content. The process keeps the last 100 download continuation results for
+up to 15 minutes. Asking again returns the saved outcome without writing the file again.
+After eviction or expiry, check the destination before starting a new download.
+The local adapter codes are
+`MCP_OPERATION_CONTEXT_LOST`, `MCP_OPERATION_LIMIT`, `MCP_LOCAL_WRITE_IN_PROGRESS`,
+`LOCAL_FILE_EXISTS`, `LOCAL_PATH_CHANGED`, and `LOCAL_FILE_WRITE_FAILED`; they describe the entire
+download, not the success of its managed read.

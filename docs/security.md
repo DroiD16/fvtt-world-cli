@@ -40,6 +40,43 @@ request.
   dispatch and ends the connection.
 - Another pairing cannot displace the active bridge. Only the authenticated active socket may
   release ownership or revoke its own pairing.
+- The two process control routes, `/daemon/info` and `/daemon/shutdown`, require the same local
+  client credential as a bearer token, the exact configured Host, and no browser Origin. They send
+  no CORS headers, cap request bodies at 4 KiB, and validate every body against a closed schema.
+  The client never places the credential in a URL and never follows a redirect with it. The
+  routes only report and stop the local daemon process; they run no world command.
+- The pairing approval page is reachable only through a secret path token, 32 random bytes stored
+  as `pairingConsoleToken` in the per-user configuration. The token lets its holder list, approve,
+  and deny pending pairing requests and nothing else: it is not a credential for the WebSocket
+  endpoint, the process control routes, or any world command. The daemon compares it in constant
+  time and answers a wrong token exactly like an unknown route. `auth rotate-client` discards it,
+  so a leaked page address stops working together with the old CLI credential. A decision request
+  that was already open during the rotation is checked again before it runs and fails too.
+- The page token outlives a daemon restart, so a page loaded from one release could otherwise
+  approve requests on the daemon of the next. Every page API call carries the protocol version of
+  the daemon that served the page, and the daemon refuses any other version with
+  `UNSUPPORTED_PROTOCOL_VERSION` until the page is reloaded.
+- The page accepts only `127.0.0.1`, `localhost`, or `[::1]` with the daemon's port as `Host`, or
+  without a port when the daemon listens on port 80. This blocks DNS rebinding. A decision request
+  must come from the page's own origin or carry no `Origin`, and `Sec-Fetch-Site: cross-site` is
+  refused, so another web page cannot approve a request even if it guesses a pending code.
+  Decisions are limited to ten per minute per token.
+- The daemon serves the page, not Foundry. A Foundry page, or any other web page, that sends a
+  pairing request learns its code. It cannot learn the page address, frame the page, or submit a
+  decision. Approval therefore rests on the human, who approves only a request whose Foundry
+  address and code match what their own Foundry shows. The page is the primary approval path for
+  both the MCP-managed daemon and `bridge serve`. The terminal path, `auth pending` with
+  `auth approve` or the waiting bare `auth`, is the fallback. While bare `auth` waits, a new
+  request does not open the page automatically, because the human chose to answer in the
+  terminal. `auth open` still opens it on demand.
+- The page loads no external resource. Its content security policy allows only its own inline
+  script and style by hash and requests to its own origin, forbids framing, and the responses
+  send `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. World titles, GM names,
+  labels, and Origins reach the page as JSON and are inserted as text, never as markup.
+- The daemon hands the page address to the system opener (`xdg-open`, `open`, or `cmd /c start`)
+  as a process argument with its output discarded. Neither command results, MCP tool results,
+  error details, nor daemon logs contain the address or token. The daemon writes no file with the
+  address and no copy of the page; the token itself lives only in the config file.
 
 Unpair deletes the browser's credential only after the daemon confirms revocation. *Forget local*
 removes that local credential without revoking the daemon record. Local commands can revoke a
@@ -179,6 +216,31 @@ not rewrite document references. Reference changes require a separate document c
 `image show` also accepts off-host HTTP(S) URLs. These make the targeted players' browsers fetch
 and display the remote image; they are outside the managed-file boundary.
 
+## Daemon lifecycle
+
+A daemon accepts a stop over its control route only when it was started with `--managed`, and an
+automatic replacement only when nothing holds it; a daemon serving other clients or protecting
+results stays up and the caller gets `DAEMON_BUSY`. Replacement also requires a successful
+authentication and the expected control contract, so a daemon from another configuration, a
+release without the routes, or a non-managed one is left alone. Neither the CLI nor the library
+ever ends a process by pid: an unresponsive daemon yields a diagnostic and is handled with the
+operating system's tools.
+
+Starting the daemon and writing the configuration file each take a lock in the configuration
+directory. A lock is reclaimed only when its recorded process is gone; anything else is left for
+the user and named in the error. Every writer, the daemon included, reads, changes, and saves the
+file under the config lock, so a stale copy cannot restore a rotated credential or page token.
+
+The daemon changes its in-memory credentials and pairings only after the config file has saved
+them. A rotation, revocation, prune, or approval that cannot be saved fails and leaves both the
+file and the running daemon as they were. The old credential keeps working after a failed
+rotation, and a revocation the daemon reported cannot be undone by a restart.
+
+The shutdown record `daemon-shutdown.json` names the stopped instance and the reason so that a
+client which missed the close frame does not restart a daemon the user stopped on purpose. The
+detached daemon's `logs/daemon.log` contains what the daemon prints, never a credential. Processes
+of the same OS user can read both files, as they can read the configuration.
+
 ## Local image files
 
 `scene snapshot` and `canvas capture` are the only world commands that save their result to a file
@@ -208,6 +270,22 @@ expensive operations. The tool assumes cooperative local automation.
 - A local process can forge a pairing request's Origin, browser id, and label. Bare `auth` offers
   the earliest pending request, which may precede the operator's own request. Check the displayed
   identity before answering; approval applies only to the request shown.
+- The system opener passes the page address to the browser on its command line, where other
+  processes of the same OS user can read it while the browser starts. Such a process can already
+  read the config file that holds the token.
+- The browser keeps the page address in its history and session state, and a browser sync service
+  may copy it elsewhere. The address works only against this machine's loopback daemon, and
+  `auth rotate-client` invalidates it.
+- The daemon accepts a pairing request from any HTTP(S) Origin, and browsers apply no CORS check
+  to WebSocket connections. Any web page open in a browser on this machine can therefore send
+  pairing requests, and each one can make the daemon open the approval page, at most once a minute.
+  The requesting page receives the pairing code too, so a page that imitates Foundry can show the
+  same code the approval page lists. If the GM approves such a request, that page becomes the
+  bridge and receives agent commands and uploaded file content.
+- A web page cannot choose the Origin its browser sends, so the Foundry address on the approval
+  page tells the GM's Foundry apart from another page; the code alone does not. The page marks a
+  request whose Origin no stored pairing uses, which covers every request before the first
+  pairing. A local process can forge the Origin as well, but it can already read the config file.
 - World titles and GM names arrive in unauthenticated pairing requests without terminal-escape
   restrictions. The CLI prints them as raw text in prompts and profile listings, including
   `auth prune`. A forged value can redraw identity lines, and a stored value can do so again later.
@@ -218,3 +296,37 @@ Suspected vulnerabilities are best reported privately through GitHub security ad
 <https://github.com/DroiD16/fvtt-world-cli/security/advisories/new>. A private report leaves time
 to publish a fix before the details are public, so the issue tracker is the wrong place for one.
 Fixes land in the latest release; earlier releases are not patched separately.
+
+## MCP and local files
+
+The MCP server uses local stdio and the authenticated daemon client. Public command dispatch
+excludes internal approval and policy operations. Pairing approval remains a human decision. The agent can ask the daemon to open the
+pairing page with `pairing_open`, but no tool accepts a pairing code or approves a request, and
+no tool returns the page address or its token.
+
+Local file tools require an explicit nonempty list of allowed directories. A blank path is
+invalid, even alongside a valid directory. Launch flags override
+the optional `fileSourceDirectories` config array. Listing is shallow and bounded. Transfers check
+canonical containment, symlinks, and opened files; a path inside an allowed directory cannot use a
+link to escape it. These checks apply again when a delayed download saves its result. Local file
+permissions do not expand the managed Foundry data boundary or bypass `file.read` policy.
+
+Pending downloads and cached results belong to the MCP process. Restart can lose this state while
+a world operation has already succeeded. Retrieval failure must not silently replay a write or a
+managed read. Explicit daemon stop suppresses background restart by the existing MCP process.
+
+Download creation uses exclusive file creation followed by parent and target revalidation before
+writing content. A concurrent replacement of the destination parent can still leave an empty
+file outside the allowed directory. The server writes no downloaded content there and does not
+attempt cleanup of an arbitrary external path. Existing destination files are not overwritten.
+
+### Host permissions and local state
+
+Tool permissions that an MCP host remembers, such as an *always allow* choice, cover calling a tool
+and never replace the command policy or a GM decision in Foundry. An *always allow* on
+`command_write` therefore also covers commands such as `macro.execute`; only the world's command
+policy limits them.
+
+The MCP server keeps no files of its own; its state lives in the per-user configuration directory
+shared with the CLI. [Getting started](getting-started.md#removing-the-local-state) explains how to
+remove it.

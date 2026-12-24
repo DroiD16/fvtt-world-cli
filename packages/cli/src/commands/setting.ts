@@ -11,12 +11,26 @@ import {
 import { executeRemoteCommand } from "../exec.js";
 import { parseIdList, parseJsonValue, parseSettingId, parseSettingItems } from "../parse.js";
 import {
+  type NameFilterOptions,
+  type PaginationOptions,
   type RegistrationContext,
   addNameFilterOption,
   addPaginationOptions,
   nameFilterParams,
-  paginationParams
+  paginationParams,
+  bindProtocolCommand
 } from "./shared.js";
+
+interface ListSettingsOptions extends NameFilterOptions, PaginationOptions {}
+
+interface GetManySettingsOptions {
+  ids: string[];
+}
+
+interface SetManySettingsOptions {
+  itemsJson?: Record<string, unknown>[];
+  itemsStdin?: boolean;
+}
 
 function addSettingIdentityOptions(command: Command): Command {
   return command
@@ -59,17 +73,17 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
       "(or a manual browser reload) before Foundry acts on it."
     ].join("\n")
   );
-  addNameFilterOption(addPaginationOptions(setting.command("list"))).action(
-    async function listSettings(options: { name?: string; limit?: number; offset?: number }) {
-      await executeRemoteCommand({
-        commandName: "setting.list",
-        params: { ...nameFilterParams(options), ...paginationParams(options) },
-        command: this,
-        dependencies
-      });
-    }
-  );
-  addSettingIdentityOptions(setting.command("get"))
+  addNameFilterOption(
+    addPaginationOptions(bindProtocolCommand(setting.command("list"), "setting.list"))
+  ).action(async function listSettings(options: ListSettingsOptions) {
+    await executeRemoteCommand({
+      commandName: "setting.list",
+      params: { ...nameFilterParams(options), ...paginationParams(options) },
+      command: this,
+      dependencies
+    });
+  });
+  addSettingIdentityOptions(bindProtocolCommand(setting.command("get"), "setting.get"))
     .addHelpText(
       "after",
       `\nA value node with no JSON form (an accessor property, a function, a circular reference) comes back as {"$unserializable": "<reason>"} and is listed in .result.setting.valueOmissions (at most ${SERIALIZE_OMISSIONS_MAX} entries; valueOmissionsTruncated marks a longer list). Such a value is incomplete: writing it back with setting set stores the markers as data.`
@@ -82,18 +96,14 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
         dependencies
       });
     });
-  setting
-    .command("get-many")
-    .description(
-      "Read several settings in ONE call (an unknown id reports its own error, not the whole call)"
-    )
+  bindProtocolCommand(setting.command("get-many"), "setting.get-many")
     .requiredOption(
       "--ids <list>",
       'Comma-separated setting ids in "namespace.key" form (e.g. core.chatBubbles,my-module.apiKey)',
       parseIdList
     )
     .addHelpText("after", "\nEach row reports omissions like setting get, in valueOmissions.")
-    .action(async function getManySettings(options: { ids: string[] }) {
+    .action(async function getManySettings(options: GetManySettingsOptions) {
       await executeRemoteCommand({
         commandName: "setting.get-many",
         params: { ids: options.ids },
@@ -101,8 +111,7 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
         dependencies
       });
     });
-  addSettingIdentityOptions(setting.command("set"))
-    .description("Write one registered setting")
+  addSettingIdentityOptions(bindProtocolCommand(setting.command("set"), "setting.set"))
     .requiredOption(
       "--value-json <json>",
       'New value as a JSON literal — true, 42, "text", [..] or {..}; a quoted string stays distinct from a boolean or a number',
@@ -120,9 +129,7 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
         dependencies
       });
     });
-  setting
-    .command("set-many")
-    .description("Write several settings in ONE call (stops at the first element Foundry refuses)")
+  bindProtocolCommand(setting.command("set-many"), "setting.set-many")
     .addOption(
       new Option(
         "--items-json <json>",
@@ -130,10 +137,7 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
       ).argParser((value: string) => parseSettingItems(value, "--items-json"))
     )
     .addOption(new Option("--items-stdin", "Read that JSON array from stdin instead").conflicts("itemsJson"))
-    .action(async function setManySettings(options: {
-      itemsJson?: Record<string, unknown>[];
-      itemsStdin?: boolean;
-    }) {
+    .action(async function setManySettings(options: SetManySettingsOptions) {
       const items = await resolveSettingItems(options, dependencies);
       await executeRemoteCommand({
         commandName: "setting.set-many",

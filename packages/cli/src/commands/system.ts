@@ -1,6 +1,7 @@
 import type { RegistrationContext } from "./shared.js";
+import { bindProtocolCommand } from "./shared.js";
 import { executeRemoteCommand } from "../exec.js";
-import { parseSystemInfoIncludeFields } from "../parse.js";
+import { parseIncludeFor } from "../parse.js";
 
 interface SystemInfoOptions {
   include?: string[];
@@ -12,7 +13,7 @@ export function registerSystem({ program, dependencies }: RegistrationContext) {
     "afterAll",
     "\nResult key (--json): .result.pong + .result.bridge (ping); .result.foundry.* / .result.system.* / .result.world.* / .result.module.* / .result.moduleCount / .result.activeModuleCount / .result.modules[] (with --include modules) / .result.bridge.* / .result.limits.* (info)."
   );
-  system.command("ping").action(async function ping() {
+  bindProtocolCommand(system.command("ping"), "system.ping").action(async function ping() {
     await executeRemoteCommand({
       commandName: "system.ping",
       params: {},
@@ -20,12 +21,11 @@ export function registerSystem({ program, dependencies }: RegistrationContext) {
       dependencies
     });
   });
-  system
-    .command("info")
+  bindProtocolCommand(system.command("info"), "system.info")
     .option(
       "--include <fields>",
       "Comma-separated extra fields (modules adds the installed module list)",
-      parseSystemInfoIncludeFields
+      parseIncludeFor("system.info")
     )
     .action(async function info(options: SystemInfoOptions) {
       await executeRemoteCommand({
@@ -35,11 +35,11 @@ export function registerSystem({ program, dependencies }: RegistrationContext) {
         dependencies
       });
     });
-  system
-    .command("reload")
-    .addHelpText("after", "\nResult key (--json): .result.reloading.")
-    .description(
-      "Reload the GM browser page. The bridge drops and reconnects on its own; pair it with a setting whose row reports requiresReload"
+  bindProtocolCommand(system.command("reload"), "system.reload")
+    .addHelpText(
+      "after",
+      "\nThe bridge drops and reconnects on its own; pair it with a setting whose row reports requiresReload." +
+        "\nResult key (--json): .result.reloading."
     )
     .action(async function reload() {
       await executeRemoteCommand({

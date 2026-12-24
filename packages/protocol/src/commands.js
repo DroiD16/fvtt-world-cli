@@ -155,6 +155,27 @@ export const CLIENT_LABEL_SCHEMA = {
   pattern: CLIENT_LABEL_PATTERN
 };
 
+const worldIdentitySchema = {
+  type: "object",
+  required: ["id", "title"],
+  properties: {
+    id: { type: "string", minLength: 1 },
+    title: { type: "string", minLength: 1 }
+  },
+  additionalProperties: false
+};
+
+const userIdentitySchema = {
+  type: "object",
+  required: ["id", "name", "isGM"],
+  properties: {
+    id: { type: "string", minLength: 1 },
+    name: { type: "string", minLength: 1 },
+    isGM: { type: "boolean" }
+  },
+  additionalProperties: false
+};
+
 export const HELLO_SCHEMA = {
   type: "object",
   required: ["protocolVersion", "type", "pairingId", "credential", "clientId", "session"],
@@ -170,25 +191,8 @@ export const HELLO_SCHEMA = {
       properties: {
         moduleId: { type: "string", minLength: 1 },
         moduleVersion: { type: "string", minLength: 1 },
-        world: {
-          type: "object",
-          required: ["id", "title"],
-          properties: {
-            id: { type: "string", minLength: 1 },
-            title: { type: "string", minLength: 1 }
-          },
-          additionalProperties: false
-        },
-        user: {
-          type: "object",
-          required: ["id", "name", "isGM"],
-          properties: {
-            id: { type: "string", minLength: 1 },
-            name: { type: "string", minLength: 1 },
-            isGM: { type: "boolean" }
-          },
-          additionalProperties: false
-        },
+        world: worldIdentitySchema,
+        user: userIdentitySchema,
         commands: {
           type: "array",
           items: { type: "string", minLength: 1 },
@@ -237,8 +241,8 @@ export const PAIRING_REQUEST_SCHEMA = {
       properties: {
         moduleId: { type: "string", const: MODULE_ID },
         moduleVersion: { type: "string", minLength: 1 },
-        world: HELLO_SCHEMA.properties.session.properties.world,
-        user: HELLO_SCHEMA.properties.session.properties.user,
+        world: worldIdentitySchema,
+        user: userIdentitySchema,
         client: {
           type: "object",
           required: ["id", "label"],
@@ -291,6 +295,7 @@ export const DAEMON_OPERATIONS = deepFreeze([
   "auth.prune",
   "auth.revoke",
   "auth.rotate-client",
+  "auth.open",
   "bridge.release"
 ]);
 
@@ -345,6 +350,7 @@ export const DAEMON_OPERATION_DEFINITIONS = deepFreeze({
     }
   },
   "auth.rotate-client": { paramsSchema: emptyObjectSchema },
+  "auth.open": { paramsSchema: emptyObjectSchema },
   "bridge.release": { paramsSchema: emptyObjectSchema }
 });
 

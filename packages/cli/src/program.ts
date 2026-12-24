@@ -18,6 +18,7 @@ import { registerGame } from "./commands/game.js";
 import { registerImage } from "./commands/image.js";
 import { registerItem } from "./commands/item.js";
 import { registerJournal } from "./commands/journal.js";
+import { registerMcp } from "./commands/mcp.js";
 import { registerMacro } from "./commands/macro.js";
 import { registerPlaylist } from "./commands/playlist.js";
 import { registerScene } from "./commands/scene.js";
@@ -27,14 +28,9 @@ import { registerSystem } from "./commands/system.js";
 import { registerTable } from "./commands/table.js";
 import { registerUser } from "./commands/user.js";
 import { registerWorld } from "./commands/world.js";
-import {
-  type CliDependencies,
-  applyExitOverride,
-  applyOutputRouting,
-  resolveCliVersion,
-  resolveDependencies
-} from "./deps.js";
+import { type CliDependencies, applyExitOverride, applyOutputRouting, resolveDependencies } from "./deps.js";
 import { parsePositiveInt } from "./parse.js";
+import { resolveCliVersion } from "./version.js";
 
 export function createProgram(partialDependencies: Partial<CliDependencies> = {}) {
   const dependencies = resolveDependencies(partialDependencies);
@@ -79,6 +75,7 @@ export function createProgram(partialDependencies: Partial<CliDependencies> = {}
   registerConfig({ program, dependencies });
   registerAuth({ program, dependencies });
   registerBridge({ program, dependencies });
+  registerMcp({ program, dependencies });
   registerDiscovery({ program, dependencies });
   registerSkill({ program, dependencies });
   registerExec({ program, dependencies });

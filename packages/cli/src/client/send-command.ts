@@ -16,9 +16,14 @@ import WebSocket from "ws";
 import { DEFAULT_CLIENT_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS } from "../bridge/session-store.js";
 import {
   DaemonTransportError,
+  abortedError,
+  daemonClosedError,
   decodeTransportFrame,
   isCommandResponseEnvelope,
-  type CommandResponseEnvelope
+  readDaemonCloseInfo,
+  throwIfAborted,
+  type CommandResponseEnvelope,
+  type DaemonCloseInfo
 } from "../transport-util.js";
 
 export { DaemonTransportError };
@@ -253,13 +258,7 @@ export async function sendCommand({
 
       settled = true;
       cleanup();
-      reject(
-        new DaemonTransportError(
-          ERROR_CODES.DAEMON_UNAVAILABLE,
-          `Daemon connection closed (${code}): ${reason.toString() || "no reason"}`,
-          { reason: "closed", closeCode: code }
-        )
-      );
+      reject(daemonClosedError(readDaemonCloseInfo(code, reason)));
     });
 
     socket.once("error", (error) => {
@@ -294,6 +293,8 @@ export interface PersistentDaemonClient {
     params?: Record<string, unknown>;
     timeoutMs?: number;
   }): Promise<CommandResponseEnvelope>;
+  readonly closeInfo: DaemonCloseInfo | null;
+  onClose(listener: (closeInfo: DaemonCloseInfo) => void): () => void;
   close(): Promise<void>;
 }
 
@@ -307,18 +308,24 @@ export async function connectDaemonClient({
   daemonUrl = DEFAULT_DAEMON_URL,
   deviceCredential,
   timeoutMs = DEFAULT_CLIENT_TIMEOUT_MS,
-  maxPayloadBytes = DEFAULT_WS_MAX_PAYLOAD_BYTES
+  maxPayloadBytes = DEFAULT_WS_MAX_PAYLOAD_BYTES,
+  signal
 }: {
   daemonUrl?: string;
   deviceCredential?: string;
   timeoutMs?: number;
   maxPayloadBytes?: number;
+  signal?: AbortSignal;
 }): Promise<PersistentDaemonClient> {
+  const connecting = "connecting to the daemon";
+  throwIfAborted(signal, connecting);
   warnIfClientTimeoutUnsafe(timeoutMs);
 
   const socket = new WebSocket(daemonUrl, { maxPayload: maxPayloadBytes });
   const pending = new Map<string, PendingRequest>();
   let closedError: DaemonTransportError | null = null;
+  let closeInfo: DaemonCloseInfo | null = null;
+  const closeListeners = new Set<(closeInfo: DaemonCloseInfo) => void>();
 
   function rejectPending(error: DaemonTransportError) {
     for (const [, entry] of pending) {
@@ -336,9 +343,25 @@ export async function connectDaemonClient({
   }
 
   await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      socket.removeAllListeners();
+    };
+    const finish = (error?: DaemonTransportError) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (error) {
+        socket.on("error", () => {});
+        socket.terminate();
+        reject(error);
+      } else resolve();
+    };
+    const onAbort = () => finish(abortedError(connecting));
     const timer = setTimeout(() => {
-      socket.terminate();
-      reject(
+      finish(
         new DaemonTransportError(
           ERROR_CODES.DAEMON_UNAVAILABLE,
           `Timed out connecting to daemon after ${timeoutMs}ms`,
@@ -353,9 +376,7 @@ export async function connectDaemonClient({
     socket.once("message", (data) => {
       const decoded = decodeTransportFrame(data);
       if (!decoded.ok) {
-        clearTimeout(timer);
-        reject(decoded.error);
-        socket.close();
+        finish(decoded.error);
         return;
       }
       const message = decoded.value as {
@@ -364,8 +385,7 @@ export async function connectDaemonClient({
         error?: { code?: string; message?: string; details?: Record<string, unknown> };
       };
       if (message.type !== MESSAGE_TYPES.CLIENT_HELLO_ACK) {
-        clearTimeout(timer);
-        reject(
+        finish(
           new DaemonTransportError(
             ERROR_CODES.INVALID_MESSAGE,
             "Daemon returned an unexpected message type",
@@ -374,27 +394,22 @@ export async function connectDaemonClient({
             }
           )
         );
-        socket.close();
         return;
       }
       if (!message.ok) {
-        clearTimeout(timer);
-        reject(
+        finish(
           new DaemonTransportError(
             message.error?.code ?? ERROR_CODES.UNAUTHORIZED,
             message.error?.message ?? "Daemon rejected client authentication",
             message.error?.details
           )
         );
-        socket.close();
         return;
       }
-      clearTimeout(timer);
-      resolve();
+      finish();
     });
     socket.once("error", (error) => {
-      clearTimeout(timer);
-      reject(
+      finish(
         new DaemonTransportError(
           ERROR_CODES.DAEMON_UNAVAILABLE,
           error instanceof Error ? error.message : String(error),
@@ -404,15 +419,10 @@ export async function connectDaemonClient({
       );
     });
     socket.once("close", (code, reason) => {
-      clearTimeout(timer);
-      reject(
-        new DaemonTransportError(
-          ERROR_CODES.DAEMON_UNAVAILABLE,
-          `Daemon connection closed (${code}): ${reason.toString() || "no reason"}`,
-          { reason: "closed", closeCode: code }
-        )
-      );
+      finish(daemonClosedError(readDaemonCloseInfo(code, reason)));
     });
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
   });
 
   socket.removeAllListeners();
@@ -446,13 +456,10 @@ export async function connectDaemonClient({
   });
 
   socket.on("close", (code, reason) => {
-    failAllPending(
-      new DaemonTransportError(
-        ERROR_CODES.DAEMON_UNAVAILABLE,
-        `Daemon connection closed (${code}): ${reason.toString() || "no reason"}`,
-        { reason: "closed", closeCode: code }
-      )
-    );
+    closeInfo = readDaemonCloseInfo(code, reason);
+    failAllPending(daemonClosedError(closeInfo));
+    for (const listener of closeListeners) listener(closeInfo);
+    closeListeners.clear();
   });
 
   socket.on("error", (error) => {
@@ -568,6 +575,21 @@ export async function connectDaemonClient({
         pending.set(id, { resolve, reject, timer });
         socket.send(JSON.stringify(request));
       });
+    },
+
+    get closeInfo() {
+      return closeInfo;
+    },
+
+    onClose(listener) {
+      if (closeInfo) {
+        listener(closeInfo);
+        return () => {};
+      }
+      closeListeners.add(listener);
+      return () => {
+        closeListeners.delete(listener);
+      };
     },
 
     async close() {

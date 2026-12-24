@@ -142,17 +142,15 @@ export function recordSkillInstalls(
   { remove = false }: { remove?: boolean } = {}
 ): void {
   try {
-    const existing = dependencies.configStore.readConfig();
-    const current = new Set(existing?.skillInstalls ?? []);
-    for (const root of roots) {
-      if (remove) current.delete(root);
-      else current.add(root);
-    }
-    const skillInstalls = [...current].sort();
-    writeCliConfigUpdate(
-      dependencies.configStore,
-      skillInstalls.length > 0 ? { skillInstalls } : { skillInstalls: undefined }
-    );
+    writeCliConfigUpdate(dependencies.configStore, (existing) => {
+      const current = new Set(existing.skillInstalls ?? []);
+      for (const root of roots) {
+        if (remove) current.delete(root);
+        else current.add(root);
+      }
+      const skillInstalls = [...current].sort();
+      return { skillInstalls: skillInstalls.length > 0 ? skillInstalls : undefined };
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     write(dependencies.stderr, `Could not record the skill installation in the CLI config: ${message}\n`);

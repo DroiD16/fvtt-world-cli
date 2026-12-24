@@ -1,7 +1,15 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync
+} from "node:fs";
 import { homedir, platform } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 
 import {
   CLIENT_ID_MAX_LENGTH,
@@ -9,14 +17,39 @@ import {
   CLIENT_ID_PATTERN,
   CLIENT_LABEL_MAX_LENGTH,
   CLIENT_LABEL_PATTERN,
+  DAEMON_IDLE_GRACE_DEFAULT_MS,
   DEFAULT_DAEMON_URL,
   DEFAULT_UPLOAD_SIZE_LIMIT_BYTES,
-  UPLOAD_SIZE_LIMIT_MAX_BYTES
+  DEFAULT_WS_MAX_PAYLOAD_BYTES,
+  UPLOAD_SIZE_LIMIT_MAX_BYTES,
+  resolveEffectiveLimits
 } from "@fvtt-world-cli/protocol";
 import { z } from "zod";
 
-const CONFIG_DIRECTORY_MODE = 0o700;
-const CONFIG_FILE_MODE = 0o600;
+import {
+  defaultIsProcessAlive,
+  parseLockContent,
+  readLockContent,
+  readLockText,
+  reclaimGuardPath,
+  tryPublishLock,
+  tryReclaimLock,
+  type LockContent
+} from "./lock-file.js";
+
+export const STATE_DIRECTORY_MODE = 0o700;
+const STATE_FILE_MODE = 0o600;
+
+export function writeFileAtomically(path: string, text: string) {
+  const directory = dirname(path);
+  const temporaryPath = join(
+    directory,
+    `.${basename(path, extname(path))}-${process.pid}-${randomUUID()}.tmp`
+  );
+  writeFileSync(temporaryPath, text, { encoding: "utf8", mode: STATE_FILE_MODE });
+  chmodSync(temporaryPath, STATE_FILE_MODE);
+  renameSync(temporaryPath, path);
+}
 
 export const CONFIG_VERSION = 3;
 
@@ -51,9 +84,12 @@ export const PairingSchema = z
   .strict();
 
 export class CliConfigError extends Error {
-  constructor(message: string) {
-    super(message);
+  readonly code?: string;
+
+  constructor(message: string, options?: ErrorOptions & { code?: string }) {
+    super(message, options);
     this.name = "CliConfigError";
+    this.code = options?.code;
   }
 }
 
@@ -64,6 +100,17 @@ export const PersistedCliConfigSchema = z
     deviceCredential: z.string().min(43),
     pairings: z.array(PairingSchema),
     skillInstalls: z.array(z.string().min(1)).optional(),
+    fileSourceDirectories: z.array(z.string().min(1)).optional(),
+    pairingConsoleToken: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{43}$/)
+      .optional(),
+    pairingAutoOpen: z.boolean().optional(),
+    daemonIdleGraceMs: z
+      .number()
+      .int({ message: "daemonIdleGraceMs must be a positive integer of milliseconds" })
+      .positive({ message: "daemonIdleGraceMs must be a positive integer of milliseconds" })
+      .optional(),
 
     uploadLimitBytes: z
       .number()
@@ -124,6 +171,26 @@ export function resolveEffectiveUploadLimitBytes({
   return flagUploadLimitBytes ?? persistedConfig?.uploadLimitBytes ?? DEFAULT_UPLOAD_SIZE_LIMIT_BYTES;
 }
 
+export function clientMaxPayloadForConfig(
+  persistedConfig: Pick<PersistedCliConfig, "uploadLimitBytes"> | null
+): { maxPayloadBytes?: number } {
+  const maxPayloadBytes = resolveEffectiveLimits(
+    resolveEffectiveUploadLimitBytes({ persistedConfig })
+  ).wsMaxPayloadBytes;
+  return maxPayloadBytes === DEFAULT_WS_MAX_PAYLOAD_BYTES ? {} : { maxPayloadBytes };
+}
+
+export function resolveEffectiveIdleGraceMs({
+  flagIdleMinutes,
+  persistedConfig
+}: {
+  flagIdleMinutes?: number;
+  persistedConfig: Pick<PersistedCliConfig, "daemonIdleGraceMs"> | null;
+}): number {
+  if (flagIdleMinutes !== undefined) return flagIdleMinutes * 60 * 1000;
+  return persistedConfig?.daemonIdleGraceMs ?? DAEMON_IDLE_GRACE_DEFAULT_MS;
+}
+
 function isWebSocketUrl(value: string, { allowSecure }: { allowSecure: boolean }): boolean {
   try {
     const url = new URL(value);
@@ -164,7 +231,7 @@ export type ResolvedBridgeServeConfig = z.infer<typeof ResolvedBridgeServeConfig
 export interface CliConfigStore {
   getConfigPath(): string;
   readConfig(): PersistedCliConfig | null;
-  writeConfig(config: any): void;
+  update(mutate: (current: PersistedCliConfig | null) => PersistedCliConfig): PersistedCliConfigV3;
 }
 
 export function createEmptyConfig(): PersistedCliConfigV3 {
@@ -199,8 +266,48 @@ function formatConfigError(configPath: string, error: unknown) {
   return `Invalid CLI config at ${configPath}: ${message}`;
 }
 
+const CONFIG_LOCK_WAIT_MS = 5_000;
+const CONFIG_LOCK_POLL_MS = 5;
+
+function pauseSync(ms: number) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function isAbandonedConfigLock(owner: LockContent | null) {
+  return owner !== null && (owner.pid === process.pid || !defaultIsProcessAlive(owner.pid));
+}
+
+function acquireConfigLock(lockPath: string) {
+  const token = randomUUID();
+  const deadline = Date.now() + CONFIG_LOCK_WAIT_MS;
+  for (;;) {
+    if (tryPublishLock(lockPath, { pid: process.pid, token })) return token;
+    const text = readLockText(lockPath);
+    const owner = parseLockContent(text);
+    if (text !== null && isAbandonedConfigLock(owner) && tryReclaimLock(lockPath, text)) continue;
+    if (Date.now() >= deadline) {
+      const holder = owner ? `process ${owner.pid}` : "an unreadable record";
+      const remedy = owner
+        ? "The lock is reclaimed only once its recorded process is gone; retry, or remove the lock file by hand if that process is not fvtt-world-cli"
+        : "A lock without a readable record is never reclaimed automatically; remove the lock file by hand if no fvtt-world-cli process is saving the config";
+      const guard = reclaimGuardPath(lockPath);
+      throw new CliConfigError(
+        `The CLI config lock ${lockPath} stayed held by ${holder} for longer than ${CONFIG_LOCK_WAIT_MS}ms. ${remedy}${existsSync(guard) ? `. The reclaim guard ${guard} was left behind by an interrupted reclaim and also has to be removed by hand` : ""}.`,
+        { code: "CONFIG_LOCK_TIMEOUT" }
+      );
+    }
+    pauseSync(CONFIG_LOCK_POLL_MS);
+  }
+}
+
+function releaseConfigLock(lockPath: string, token: string) {
+  try {
+    if (readLockContent(lockPath)?.token === token) unlinkSync(lockPath);
+  } catch {}
+}
+
 export function createCliConfigStore(configPath = getDefaultCliConfigPath()): CliConfigStore {
-  return {
+  const store: CliConfigStore = {
     getConfigPath() {
       return configPath;
     },
@@ -225,63 +332,62 @@ export function createCliConfigStore(configPath = getDefaultCliConfigPath()): Cl
         throw new CliConfigError(formatConfigError(configPath, error));
       }
     },
-    writeConfig(config) {
-      const validatedConfig = PersistedCliConfigSchema.parse(config);
+    update(mutate) {
       const configDirectory = dirname(configPath);
+      const lockPath = `${configPath}.lock`;
 
       mkdirSync(configDirectory, {
         recursive: true,
-        mode: CONFIG_DIRECTORY_MODE
+        mode: STATE_DIRECTORY_MODE
       });
-      chmodSync(configDirectory, CONFIG_DIRECTORY_MODE);
-      const temporaryPath = join(configDirectory, `.config-${process.pid}-${randomUUID()}.tmp`);
-      writeFileSync(temporaryPath, `${JSON.stringify(validatedConfig, null, 2)}\n`, {
-        encoding: "utf8",
-        mode: CONFIG_FILE_MODE
-      });
-      chmodSync(temporaryPath, CONFIG_FILE_MODE);
-      renameSync(temporaryPath, configPath);
-      chmodSync(configPath, CONFIG_FILE_MODE);
+      chmodSync(configDirectory, STATE_DIRECTORY_MODE);
+      const token = acquireConfigLock(lockPath);
+      try {
+        const validatedConfig = PersistedCliConfigSchema.parse(mutate(store.readConfig()));
+        writeFileAtomically(configPath, `${JSON.stringify(validatedConfig, null, 2)}\n`);
+        chmodSync(configPath, STATE_FILE_MODE);
+        return validatedConfig;
+      } finally {
+        releaseConfigLock(lockPath, token);
+      }
     }
   };
+  return store;
 }
 
-const DAEMON_OWNED_CONFIG_KEYS = ["version", "daemonUrl", "deviceCredential", "pairings"] as const;
-
-export function withDaemonOwnedKeys(config: PersistedCliConfig, owner: PersistedCliConfig) {
-  const merged: Record<string, unknown> = { ...config };
-  for (const key of DAEMON_OWNED_CONFIG_KEYS) {
-    if (owner[key] === undefined) delete merged[key];
-    else merged[key] = owner[key];
-  }
-  return merged;
+export function readOrCreateConfig(configStore: CliConfigStore): PersistedCliConfig {
+  return configStore.readConfig() ?? configStore.update((current) => current ?? createEmptyConfig());
 }
 
-export function writeCliConfigUpdate(configStore: CliConfigStore, updates: PersistedCliConfig) {
-  configStore.writeConfig(
-    PersistedCliConfigSchema.parse({
-      ...(configStore.readConfig() ?? createEmptyConfig()),
-      ...updates
-    })
-  );
+export function writeCliConfigUpdate(
+  configStore: CliConfigStore,
+  deriveUpdates: (current: PersistedCliConfig) => PersistedCliConfig
+) {
+  configStore.update((current) => {
+    const base = current ?? createEmptyConfig();
+    return { ...base, ...deriveUpdates(base) };
+  });
 }
 
-export function resolveRemoteCommandConfig({
-  flagDaemonUrl,
-  env,
-  persistedConfig
-}: {
+interface RemoteCommandOptions {
   flagDaemonUrl?: string;
   env: NodeJS.ProcessEnv;
   persistedConfig: PersistedCliConfig | null;
-}) {
+}
+
+export function selectClientDaemonUrl({ flagDaemonUrl, env, persistedConfig }: RemoteCommandOptions) {
+  return (
+    flagDaemonUrl ??
+    env.FVTT_WORLD_CLI_DAEMON_URL ??
+    persistedConfig?.daemonUrl ??
+    new URL(DEFAULT_DAEMON_URL).toString()
+  );
+}
+
+export function resolveRemoteCommandConfig(options: RemoteCommandOptions) {
   return ResolvedRemoteCommandConfigSchema.parse({
-    daemonUrl:
-      flagDaemonUrl ??
-      env.FVTT_WORLD_CLI_DAEMON_URL ??
-      persistedConfig?.daemonUrl ??
-      new URL(DEFAULT_DAEMON_URL).toString(),
-    deviceCredential: persistedConfig?.deviceCredential
+    daemonUrl: selectClientDaemonUrl(options),
+    deviceCredential: options.persistedConfig?.deviceCredential
   });
 }
 

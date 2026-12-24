@@ -7,6 +7,7 @@ a running daemon and an open, paired GM session; see [Getting started](getting-s
 
 ```bash
 fvtt-world-cli commands --json
+fvtt-world-cli commands --query "move file" --json
 fvtt-world-cli schema actor.update
 fvtt-world-cli actor update --help
 ```
@@ -254,8 +255,9 @@ or after clicking *Pair* in Foundry. `y` or `yes` approves; any other answer den
 Ctrl+C or ended input during the prompt leaves it pending.
 
 The wait has no overall deadline; `--timeout-ms` does not set one. If the daemon becomes unavailable,
-restart `auth` after restoring it. Bare `auth` requires an interactive terminal. Scripts should
-inspect `auth pending`, then use `auth approve <code> --yes` for the selected request.
+the wait ends, and `auth` can be started again once the daemon is back. Bare `auth` requires an
+interactive terminal; a script reads `auth pending` and then runs `auth approve <code> --yes` for
+the selected request.
 
 ### Manage pairings and connections
 
@@ -265,6 +267,7 @@ inspect `auth pending`, then use `auth approve <code> --yes` for the selected re
 | `auth pending` | List pending codes, expiry, and browser/world/GM identity |
 | `auth approve [code] [--yes]` | Approve a selected request; omit the code only when exactly one is pending |
 | `auth deny <code>` | Reject a pending request |
+| `auth open` | Open the local pairing approval page in the default browser |
 | `auth list` | List paired browsers and their last-seen times |
 | `auth prune [--older-than <days>] [--yes]` | Remove idle pairings, defaulting to 30 days |
 | `auth revoke <pairingId>` | Delete a pairing and disconnect it if active |
@@ -273,12 +276,28 @@ inspect `auth pending`, then use `auth approve <code> --yes` for the selected re
 
 Interactive `auth approve` always acts on the request it displayed. If that request expires,
 it fails without choosing another. A negative answer leaves the request pending, unlike bare
-`auth`, which denies it. Scripts must pass `--yes`.
+`auth`, which denies it. Without an interactive terminal, `auth approve` requires `--yes`.
 
 Browser labels need not be unique; use client ids to distinguish them. To rename a browser,
 unpair and pair again. *Disconnect* preserves its pairing. *Unpair* revokes it, while *Forget local*
 only deletes the browser's credential. After `bridge release`, the released browser stays stopped
 until its operator chooses *Connect*.
+
+### Pairing approval page
+
+The daemon also serves a pairing approval page on its own loopback address, with *Approve* and
+*Deny* for each pending request. [Pair the Foundry GM client](getting-started.md#pair-the-foundry-gm-client)
+walks through it, and [Known risks](security.md#known-risks) explains why the Foundry address, not
+the code alone, identifies the GM's Foundry.
+
+When Foundry sends a pairing request, the daemon opens the page in the default browser, at most
+once a minute; a request that a waiting bare `auth` answers opens no page.
+`bridge serve --no-auto-open-pairing` or `"pairingAutoOpen": false` turns this off; `auth open`
+opens it at any time.
+
+The page address contains a secret token from the local config file. Neither command output nor
+logs include it. `auth rotate-client` discards the token, which cuts off any page that is still
+open; the next opening creates a new one.
 
 ### Pruning idle pairings
 
@@ -292,13 +311,95 @@ There is no dry run. `--older-than 0` selects all idle pairings, subject to acti
 lease protection. An empty initial listing skips the prompt but still runs the prune operation.
 For scripts and JSON output, pass `--yes` to skip the listing and prompt.
 
+## Daemon lifecycle
+
+`bridge serve` runs the daemon in the foreground until Ctrl+C or a termination signal. It never
+exits on its own and refuses stop requests from other processes, so a daemon started this way
+belongs to the terminal that started it.
+
+`bridge serve --managed` is the form that other programs start on the user's behalf. A managed
+daemon accepts authenticated stop requests over its control routes and exits by itself once
+nothing [holds it](architecture.md#daemon-lifecycle) for one idle grace, ten minutes by default. A
+connected GM browser alone does not hold it. `--idle-minutes <n>` sets the grace for one run; the
+`daemonIdleGraceMs` config key sets it for every managed run. An idle exit closes the bridge; the
+next daemon start needs *Connect* in the GM client, as after any other daemon restart.
+
+| Command | Effect |
+|---|---|
+| `bridge status [--json]` | Report the running daemon: version, instance id, pid, uptime, clients, bridge session, pending work, and the idle exit time |
+| `bridge stop [--json]` | Ask a managed daemon to stop and wait until its address is free |
+
+Both commands use the daemon's HTTP control routes, which keep one contract across releases, so
+`bridge status` also reports a daemon from another release. `bridge stop` stops only a managed
+daemon. It cancels open GM decisions, gives in-flight requests a few seconds to finish, and reports
+any it could not settle as indeterminate; [Protocol](protocol.md#process-control-routes) lists its
+outcomes.
+
 ## Local configuration
 
 `config get` shows the config path and non-secret settings. `config set-upload-limit <size>`
-changes the raw byte limit for uploads and file reads; it takes effect after a daemon restart.
+changes the raw byte limit for uploads and file reads; it takes effect after a daemon restart. `daemonIdleGraceMs`,
+`fileSourceDirectories`, and `pairingAutoOpen` have no dedicated commands and are edited in the
+config file. `pairingAutoOpen: false` stops the daemon from opening the pairing page on its own.
+The daemon reads `pairingAutoOpen` only when it starts, so a running daemon, including one that
+`mcp serve` started, keeps its old setting until it restarts. `config get` shows the stored value.
+The daemon adds `pairingConsoleToken`, the secret of the pairing page address, the first time it
+opens that page; `config get` does not show it.
+`fileSourceDirectories` is an array of directory path strings used by `mcp serve` when no
+`--allow-dir` flags are supplied.
 
 If set, `XDG_CONFIG_HOME` places configuration under `$XDG_CONFIG_HOME/fvtt-world-cli`. Otherwise:
 
 - Linux: `~/.config/fvtt-world-cli`.
 - macOS: `~/Library/Application Support/fvtt-world-cli`.
 - Windows: `%APPDATA%\fvtt-world-cli`.
+
+The same directory holds the daemon's start lock, last shutdown record, and `logs/daemon.log`;
+none contains a credential.
+
+## MCP access
+
+`fvtt-world-cli mcp serve` serves MCP over stdio and starts or reuses the local managed daemon.
+The MCP process holds its daemon connection until the host disconnects. Restarting the connection
+after an upgrade loads the new package. The Foundry module and daemon must match the client
+release. [Connect an MCP app](getting-started.md#connect-an-mcp-app) shows the client entry.
+
+`--allow-dir <path>` is repeatable and grants local file access beneath each selected directory.
+Each path must contain a non-whitespace character. Explicit flags replace the optional
+`fileSourceDirectories` array in the local config. No directories means no local listing, upload,
+or download tools. `--inline-result-bytes <bytes>` sets
+the inline JSON budget, 32 KiB by default. `--idle-minutes <minutes>` sets the
+managed daemon's idle grace when starting it.
+
+`scene.snapshot` and `canvas.capture` return an MCP image block alongside the JSON metadata.
+`scene.thumbnail.generate` includes the image when you set `includeThumb: true` on a real write.
+Read the metadata from the first text block of an image response. These images have separate
+[size limits](protocol.md#mcp-adapter) and need no local directory. If a capture returns
+`MCP_IMAGE_TOO_LARGE`, reduce `size` or request WebP.
+
+The tools are:
+
+| Tool | Use |
+|---|---|
+| `bridge_status` | Inspect daemon, world readiness, policy availability, and allowed local directories |
+| `command_list({family?, query?})` | Discover or search commands and their current policy when a bridge is connected |
+| `command_describe({name})` | Read the exact registry request schema and command metadata |
+| `command_read({name, params})` | Run a discoverable read-only command |
+| `command_write({name, params})` | Run a discoverable mutation or other effect |
+| `approval_await({approvalId, waitMs?})` | Continue a pending operation, including a local download save |
+| `approval_cancel({approvalId})` | Request cancellation and inspect the resulting state |
+| `result_fetch({resultId, pointer?, offset?, length?})` | Read a bounded UTF-8 fragment of a cached result |
+| `workflow_guide({section?})` | List or read sections of the shared agent workflow |
+| `pairing_open` | Ask the daemon to open the human's pairing approval page in the browser |
+| `bridge_stop` | Stop the daemon only on the user's explicit request |
+| `local_file_list({directory?, cursor?, limit?})` | List allowed roots or one directory, without recursion |
+| `file_upload` | Upload a permitted local source into Foundry's managed world tree |
+| `file_download` | Read a permitted managed asset and save to a permitted local destination |
+
+The three local file tools appear only when directories are configured. Tool calls go through
+the same validation and world command policy as the CLI; a host's remembered tool permission does
+not override that policy. Results that exceed the inline budget return a summary and `resultId`
+for `result_fetch`. [Protocol](protocol.md#mcp-adapter) defines the response envelope, pending
+operations, and error codes; [Agent workflow](agent-workflow.md) describes how agents use them.
+Pairing approval stays with the human: `pairing_open` reopens the
+[pairing approval page](#pairing-approval-page) and no tool approves a request.

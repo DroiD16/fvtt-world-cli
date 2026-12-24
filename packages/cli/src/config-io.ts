@@ -1,26 +1,17 @@
-import {
-  DEFAULT_DAEMON_URL,
-  DEFAULT_UPLOAD_SIZE_LIMIT_BYTES,
-  DEFAULT_WS_MAX_PAYLOAD_BYTES,
-  resolveEffectiveLimits
-} from "@fvtt-world-cli/protocol";
+import { DEFAULT_DAEMON_URL, DEFAULT_UPLOAD_SIZE_LIMIT_BYTES } from "@fvtt-world-cli/protocol";
 import { Command } from "commander";
 
 import {
   type CliConfigStore,
-  createEmptyConfig,
-  resolveBridgeServeConfig,
+  clientMaxPayloadForConfig,
+  readOrCreateConfig,
   resolveEffectiveUploadLimitBytes,
   resolveRemoteCommandConfig
 } from "./config.js";
 import type { CliDependencies } from "./deps.js";
 
 export function getStoredConfig(dependencies: CliDependencies) {
-  const existing = dependencies.configStore.readConfig();
-  if (existing) return existing;
-  const created = createEmptyConfig();
-  dependencies.configStore.writeConfig(created);
-  return created;
+  return readOrCreateConfig(dependencies.configStore);
 }
 
 export function getEffectiveUploadLimitBytes(dependencies: CliDependencies): number {
@@ -28,10 +19,7 @@ export function getEffectiveUploadLimitBytes(dependencies: CliDependencies): num
 }
 
 export function clientMaxPayloadOption(dependencies: CliDependencies): { maxPayloadBytes?: number } {
-  const maxPayloadBytes = resolveEffectiveLimits(
-    getEffectiveUploadLimitBytes(dependencies)
-  ).wsMaxPayloadBytes;
-  return maxPayloadBytes === DEFAULT_WS_MAX_PAYLOAD_BYTES ? {} : { maxPayloadBytes };
+  return clientMaxPayloadForConfig(getStoredConfig(dependencies));
 }
 
 export function getCommandConfig(command: Command, dependencies: CliDependencies) {
@@ -46,24 +34,13 @@ export function getCommandConfig(command: Command, dependencies: CliDependencies
   });
 }
 
-export function getBridgeDaemonConfig(command: Command, _options: object, dependencies: CliDependencies) {
-  const globalOptions = command.optsWithGlobals() as {
-    daemonUrl?: string;
-  };
-
-  return resolveBridgeServeConfig({
-    flagDaemonUrl: globalOptions.daemonUrl,
-
-    env: dependencies.env,
-    persistedConfig: getStoredConfig(dependencies)
-  });
-}
-
 interface DisplayConfig {
   version?: number;
   daemonUrl?: string;
   uploadLimitBytes?: number;
   pairingCount: number;
+  fileSourceDirectories?: string[];
+  pairingAutoOpen?: boolean;
 }
 
 export function maskConfigForOutput(config: ReturnType<CliConfigStore["readConfig"]>): DisplayConfig | null {
@@ -75,6 +52,8 @@ export function maskConfigForOutput(config: ReturnType<CliConfigStore["readConfi
     version: config.version,
     daemonUrl: config.daemonUrl,
     uploadLimitBytes: config.uploadLimitBytes,
+    fileSourceDirectories: config.fileSourceDirectories,
+    pairingAutoOpen: config.pairingAutoOpen,
     pairingCount: config.pairings?.length ?? 0
   };
 }
@@ -93,6 +72,8 @@ export function renderConfigGetHumanOutput(configPath: string, displayConfig: Di
         ? `${displayConfig.uploadLimitBytes} bytes`
         : `${DEFAULT_UPLOAD_SIZE_LIMIT_BYTES} bytes (default)`
     }`,
-    `Pairings: ${displayConfig.pairingCount}`
+    `Pairings: ${displayConfig.pairingCount}`,
+    `MCP file directories: ${JSON.stringify(displayConfig.fileSourceDirectories ?? [])}`,
+    `Pairing page auto-open: ${displayConfig.pairingAutoOpen === false ? "off" : "on"}`
   ].join("\n");
 }

@@ -1,9 +1,22 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import fs, {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync
+} from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Writable } from "node:stream";
+import { fileURLToPath } from "node:url";
 
-import { afterEach, describe, expect, it } from "vitest";
+import pino from "pino";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   CLIENT_LABEL_SCHEMA,
@@ -20,8 +33,11 @@ import {
   parseUploadLimitBytes,
   resolveEffectiveUploadLimitBytes
 } from "../src/config.js";
-import { recordSkillInstalls } from "../src/skill.js";
-import { runCommandWithBaseArgs } from "./helpers/cli-harness.js";
+import { createBridgeDaemon } from "../src/bridge/daemon.js";
+import { tryPublishLock, tryReclaimLock } from "../src/lock-file.js";
+import { freePort } from "./helpers/daemon-harness.js";
+
+const UPDATE_CHILD = fileURLToPath(new URL("./fixtures/config-update-child.mjs", import.meta.url));
 
 const tempDirectories: string[] = [];
 
@@ -52,7 +68,7 @@ describe("CLI config store", () => {
       ...createEmptyConfig(),
       daemonUrl: "ws://127.0.0.1:49001"
     };
-    configStore.writeConfig(config);
+    configStore.update(() => config);
 
     expect(configStore.readConfig()).toEqual(config);
     expect(statSync(configPath).mode & 0o777).toBe(0o600);
@@ -76,7 +92,7 @@ describe("CLI config store", () => {
     const configStore = createCliConfigStore(configPath);
 
     const config = { ...createEmptyConfig(), uploadLimitBytes: 200 * 1024 * 1024 };
-    configStore.writeConfig(config);
+    configStore.update(() => config);
 
     expect(configStore.readConfig()).toEqual(config);
   });
@@ -172,7 +188,7 @@ describe("CLI config store", () => {
       ]
     };
 
-    configStore.writeConfig(config);
+    configStore.update(() => config);
 
     expect(configStore.readConfig()).toEqual(config);
   });
@@ -195,7 +211,7 @@ describe("CLI config store", () => {
 
     for (const clientId of ["abcdef0", "a".repeat(65), "client id", "zzzzzzzz", ""]) {
       expect(() =>
-        configStore.writeConfig({ ...createEmptyConfig(), pairings: [{ ...pairing, clientId }] })
+        configStore.update(() => ({ ...createEmptyConfig(), pairings: [{ ...pairing, clientId }] }))
       ).toThrowError();
     }
   });
@@ -224,7 +240,7 @@ describe("CLI config store", () => {
       String.fromCodePoint(0x00a0)
     ]) {
       expect(() =>
-        configStore.writeConfig({ ...createEmptyConfig(), pairings: [{ ...pairing, label }] })
+        configStore.update(() => ({ ...createEmptyConfig(), pairings: [{ ...pairing, label }] }))
       ).toThrowError();
     }
   });
@@ -253,7 +269,7 @@ describe("CLI config store", () => {
     };
 
     expect(validateSchema(CLIENT_LABEL_SCHEMA, label, "$.label")).toEqual([]);
-    configStore.writeConfig(config);
+    configStore.update(() => config);
 
     expect(configStore.readConfig()).toEqual(config);
   });
@@ -294,59 +310,6 @@ describe("CLI config store", () => {
   });
 });
 
-describe("CLI config writers", () => {
-  function storeWithDaemonRotation(path: string) {
-    const inner = createCliConfigStore(path);
-    const initial = createEmptyConfig();
-    inner.writeConfig(initial);
-    const rotated = { ...initial, deviceCredential: "r".repeat(43) };
-    let pending = true;
-    const store = {
-      ...inner,
-      readConfig() {
-        const config = inner.readConfig();
-        if (pending) {
-          pending = false;
-          inner.writeConfig(rotated);
-        }
-        return config;
-      }
-    };
-    return { inner, store, rotated };
-  }
-
-  it("keeps a credential the daemon rotated before config set-upload-limit writes", async () => {
-    const inner = createCliConfigStore(createTempConfigPath());
-    inner.writeConfig(createEmptyConfig());
-    const rotated = { ...createEmptyConfig(), deviceCredential: "r".repeat(43) };
-    inner.writeConfig(rotated);
-
-    const result = await runCommandWithBaseArgs(
-      ["node", "fvtt-world-cli", "config", "set-upload-limit", "1234"],
-      undefined,
-      { configStore: inner }
-    );
-
-    expect(result.error).toBeNull();
-    expect(inner.readConfig()).toMatchObject({
-      deviceCredential: rotated.deviceCredential,
-      uploadLimitBytes: 1234
-    });
-  });
-
-  it("keeps a credential the daemon rotates while a skill install is recorded", () => {
-    const { inner, store, rotated } = storeWithDaemonRotation(createTempConfigPath());
-    const stderr = new Writable({ write: (_chunk, _encoding, callback) => callback() });
-
-    recordSkillInstalls({ stderr, configStore: store }, ["/skills/b"]);
-
-    expect(inner.readConfig()).toMatchObject({
-      deviceCredential: rotated.deviceCredential,
-      skillInstalls: ["/skills/b"]
-    });
-  });
-});
-
 describe("parseUploadLimitBytes", () => {
   it("parses a plain byte count", () => {
     expect(parseUploadLimitBytes("104857600")).toBe(100 * 1024 * 1024);
@@ -384,5 +347,210 @@ describe("resolveEffectiveUploadLimitBytes", () => {
     expect(resolveEffectiveUploadLimitBytes({ persistedConfig: { uploadLimitBytes: 9 } })).toBe(9);
     expect(resolveEffectiveUploadLimitBytes({ persistedConfig: null })).toBe(DEFAULT_UPLOAD_SIZE_LIMIT_BYTES);
     expect(resolveEffectiveUploadLimitBytes({ persistedConfig: {} })).toBe(DEFAULT_UPLOAD_SIZE_LIMIT_BYTES);
+  });
+});
+
+describe("CLI config updates", () => {
+  it("makes a daemon write wait for a CLI update that already read the config and keeps both changes", async () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => ({ ...createEmptyConfig(), pairingConsoleToken: "t".repeat(43) }));
+    const daemon = createBridgeDaemon({
+      daemonUrl: `ws://127.0.0.1:${await freePort()}`,
+      configStore: store,
+      logger: pino({ level: "silent" })
+    });
+    await daemon.start();
+    const oldCredential = daemon.config.deviceCredential;
+    const readyPath = join(dirname(configPath), "child-read");
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx/esm", UPDATE_CHILD, configPath, readyPath, "400"],
+      {
+        stdio: "ignore"
+      }
+    );
+    const exited = new Promise<number | null>((resolve) => child.on("exit", resolve));
+
+    try {
+      await vi.waitFor(() => expect(existsSync(readyPath)).toBe(true), { timeout: 10_000 });
+      daemon.daemonOperations["auth.rotate-client"](
+        {},
+        () => {},
+        () => {},
+        null
+      );
+      expect(await exited).toBe(0);
+    } finally {
+      await daemon.stop();
+    }
+
+    const onDisk = store.readConfig();
+    expect(onDisk?.uploadLimitBytes).toBe(1234);
+    expect(onDisk?.deviceCredential).toBe(daemon.config.deviceCredential);
+    expect(onDisk?.deviceCredential).not.toBe(oldCredential);
+    expect(onDisk?.pairingConsoleToken).toBeUndefined();
+    expect(existsSync(`${configPath}.lock`)).toBe(false);
+  }, 30_000);
+
+  it("waits for a live holder however old its lock is and fails after the bounded wait", () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => createEmptyConfig());
+    const lockPath = `${configPath}.lock`;
+    const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    try {
+      const record = JSON.stringify({ pid: holder.pid, token: "foreign" });
+      writeFileSync(lockPath, record);
+      const past = new Date(Date.now() - 60_000);
+      utimesSync(lockPath, past, past);
+      const started = Date.now();
+
+      expect(() => store.update((current) => ({ ...current, uploadLimitBytes: 4321 }))).toThrow(
+        expect.objectContaining({ name: "CliConfigError", message: expect.stringContaining(lockPath) })
+      );
+      expect(Date.now() - started).toBeGreaterThanOrEqual(4_900);
+      expect(readFileSync(lockPath, "utf8")).toBe(record);
+      expect(store.readConfig()?.uploadLimitBytes).toBeUndefined();
+    } finally {
+      holder.kill();
+    }
+  }, 20_000);
+
+  it("reclaims a lock whose recorded process has exited", () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => createEmptyConfig());
+    const lockPath = `${configPath}.lock`;
+    const { pid } = spawnSync(process.execPath, ["-e", ""]);
+    writeFileSync(lockPath, JSON.stringify({ pid, token: "crashed" }));
+
+    expect(store.update((current) => ({ ...current, uploadLimitBytes: 4321 })).uploadLimitBytes).toBe(4321);
+    expect(existsSync(lockPath)).toBe(false);
+  });
+
+  it("keeps a lock without a readable record and fails after the bounded wait", () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => createEmptyConfig());
+    const lockPath = `${configPath}.lock`;
+    writeFileSync(lockPath, "12345");
+
+    expect(() => store.update((current) => ({ ...current, uploadLimitBytes: 4321 }))).toThrow(
+      expect.objectContaining({
+        name: "CliConfigError",
+        message: expect.stringContaining("unreadable record")
+      })
+    );
+    expect(readFileSync(lockPath, "utf8")).toBe("12345");
+    expect(store.readConfig()?.uploadLimitBytes).toBeUndefined();
+  }, 20_000);
+
+  it("fails at once with the file system error when the lock cannot be published", () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => createEmptyConfig());
+    const linkSync = fs.linkSync;
+    fs.linkSync = () => {
+      throw Object.assign(new Error("EPERM: operation not permitted, link"), { code: "EPERM" });
+    };
+    syncBuiltinESMExports();
+    try {
+      const started = Date.now();
+      expect(() => store.update((current) => ({ ...current, uploadLimitBytes: 4321 }))).toThrow(
+        expect.objectContaining({ code: "EPERM" })
+      );
+      expect(Date.now() - started).toBeLessThan(1_000);
+    } finally {
+      fs.linkSync = linkSync;
+      syncBuiltinESMExports();
+    }
+    expect(readdirSync(dirname(configPath)).sort()).toEqual(["config.json"]);
+  });
+
+  it("keeps a lock published after the inspected stale record when reclaiming", () => {
+    const configPath = createTempConfigPath();
+    mkdirSync(dirname(configPath), { recursive: true });
+    const lockPath = `${configPath}.lock`;
+    const { pid } = spawnSync(process.execPath, ["-e", ""]);
+    writeFileSync(lockPath, JSON.stringify({ pid, token: "crashed" }));
+    const staleText = readFileSync(lockPath, "utf8");
+    expect(tryReclaimLock(lockPath, staleText)).toBe(true);
+    expect(tryPublishLock(lockPath, { pid: process.pid, token: "fresh" })).toBe(true);
+    const freshText = readFileSync(lockPath, "utf8");
+
+    expect(tryReclaimLock(lockPath, staleText)).toBe(false);
+    expect(readFileSync(lockPath, "utf8")).toBe(freshText);
+    expect(existsSync(`${lockPath}.reclaim`)).toBe(false);
+  });
+
+  it("lets two writers that find the same dead lock both apply their updates", async () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => createEmptyConfig());
+    const lockPath = `${configPath}.lock`;
+    const { pid } = spawnSync(process.execPath, ["-e", ""]);
+    writeFileSync(lockPath, JSON.stringify({ pid, token: "crashed" }));
+    const writers = [{ uploadLimitBytes: 1111 }, { daemonIdleGraceMs: 2222 }].map((updates, index) => {
+      const child = spawn(
+        process.execPath,
+        [
+          "--import",
+          "tsx/esm",
+          UPDATE_CHILD,
+          configPath,
+          join(dirname(configPath), `writer-${index}`),
+          "1000",
+          JSON.stringify(updates)
+        ],
+        { stdio: "ignore" }
+      );
+      return new Promise<number | null>((resolve) => child.on("exit", resolve));
+    });
+
+    expect(await Promise.all(writers)).toEqual([0, 0]);
+    expect(store.readConfig()).toMatchObject({ uploadLimitBytes: 1111, daemonIdleGraceMs: 2222 });
+    expect(existsSync(lockPath)).toBe(false);
+    expect(existsSync(`${lockPath}.reclaim`)).toBe(false);
+  }, 30_000);
+
+  it("leaves a lock it does not own in place on release", () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => createEmptyConfig());
+    const lockPath = `${configPath}.lock`;
+    const foreign = JSON.stringify({ pid: process.pid, token: "foreign" });
+
+    store.update((current) => {
+      writeFileSync(lockPath, foreign);
+      return { ...current, uploadLimitBytes: 99 };
+    });
+    expect(readFileSync(lockPath, "utf8")).toBe(foreign);
+    expect(store.readConfig()?.uploadLimitBytes).toBe(99);
+  });
+
+  it("reclaims a lock its own process left behind", () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => createEmptyConfig());
+    const lockPath = `${configPath}.lock`;
+    writeFileSync(lockPath, JSON.stringify({ pid: process.pid, token: "earlier" }));
+
+    expect(store.update((current) => ({ ...current, uploadLimitBytes: 77 })).uploadLimitBytes).toBe(77);
+    expect(existsSync(lockPath)).toBe(false);
+  });
+
+  it("releases the lock when the update fails", () => {
+    const configPath = createTempConfigPath();
+    const store = createCliConfigStore(configPath);
+    store.update(() => createEmptyConfig());
+
+    expect(() =>
+      store.update(() => {
+        throw new CliConfigError("refused");
+      })
+    ).toThrow("refused");
+    expect(existsSync(`${configPath}.lock`)).toBe(false);
+    expect(store.update((current) => ({ ...current, uploadLimitBytes: 99 })).uploadLimitBytes).toBe(99);
   });
 });

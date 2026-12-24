@@ -440,27 +440,33 @@ export const levelCreateSchema = {
 const levelPatchSchema = patchFrom(levelCreateSchema);
 
 export const sceneEmbeddedCommands = {
-  "scene.token.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties,
-      ...tokenDeltaIncludeProperty
+  "scene.token.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties,
+        ...tokenDeltaIncludeProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.token.get": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      ...tokenIncludeProperty
+    { description: "List the tokens placed on a scene." }
+  ),
+  "scene.token.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        ...tokenIncludeProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one token of a scene." }
+  ),
   "scene.token.create": cmd(
     {
       type: "object",
@@ -475,7 +481,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Place a token on a scene.", mutation: true }
   ),
   "scene.token.update": cmd(
     {
@@ -490,7 +496,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a token on a scene.", mutation: true }
   ),
   "scene.token.delete": cmd(
     {
@@ -503,7 +509,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a token from a scene.", mutation: true }
   ),
   "scene.token.clone": cmd(
     {
@@ -519,7 +525,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a token on its scene, optionally with field overrides.", mutation: true }
   ),
   "scene.token.restore-delta": cmd(
     {
@@ -532,36 +538,47 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description:
+        "Discard every token-level override of an unlinked scene token so it follows its world actor again.",
+      mutation: true
+    }
   ),
   ...batchWriteCommands("scene.token", {
+    noun: "token",
     scopeProperties: sceneScopeProperties,
     createSchema: tokenCreateSchema,
     patchSchema: tokenPatchSchema,
     extraProperties: { "create-many": tokenPlacementProperty }
   }),
-  "scene.token.item.list": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "scene.token.item.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.token.item.get": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId", "itemId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      itemId: { type: "string", minLength: 1 },
-      ...itemGetIncludeProperty
+    { description: "List the items of the actor behind a scene token." }
+  ),
+  "scene.token.item.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId", "itemId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        itemId: { type: "string", minLength: 1 },
+        ...itemGetIncludeProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one item of the actor behind a scene token." }
+  ),
   "scene.token.item.create": cmd(
     {
       type: "object",
@@ -576,7 +593,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create an item on the actor behind a scene token.", mutation: true }
   ),
   "scene.token.item.update": cmd(
     {
@@ -592,7 +609,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch an item of the actor behind a scene token.", mutation: true }
   ),
   "scene.token.item.delete": cmd(
     {
@@ -606,7 +623,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete an item of the actor behind a scene token.", mutation: true }
   ),
   "scene.token.item.clone": cmd(
     {
@@ -622,31 +639,37 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate an item of the actor behind a scene token.", mutation: true }
   ),
-  "scene.token.item.effect.list": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId", "itemId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      itemId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "scene.token.item.effect.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId", "itemId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        itemId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.token.item.effect.get": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId", "itemId", "effectId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      itemId: { type: "string", minLength: 1 },
-      effectId: { type: "string", minLength: 1 }
+    { description: "List the active effects of an item on a scene token's actor." }
+  ),
+  "scene.token.item.effect.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId", "itemId", "effectId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        itemId: { type: "string", minLength: 1 },
+        effectId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one active effect of an item on a scene token's actor." }
+  ),
   "scene.token.item.effect.create": cmd(
     {
       type: "object",
@@ -661,7 +684,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create an active effect on an item of a scene token's actor.", mutation: true }
   ),
   "scene.token.item.effect.update": cmd(
     {
@@ -677,7 +700,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch an active effect of an item on a scene token's actor.", mutation: true }
   ),
   "scene.token.item.effect.delete": cmd(
     {
@@ -692,7 +715,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete an active effect of an item on a scene token's actor.", mutation: true }
   ),
   "scene.token.item.effect.clone": cmd(
     {
@@ -709,9 +732,10 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate an active effect of an item on a scene token's actor.", mutation: true }
   ),
   ...batchWriteCommands("scene.token.item.effect", {
+    noun: "token item effect",
     scopeProperties: sceneTokenItemScopeProperties,
     createSchema: effectCreateSchema,
     patchSchema: effectPatchSchema
@@ -727,39 +751,55 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description:
+        "Turn one configured status effect on or off for the actor behind a scene token, as the token HUD does.",
+      mutation: true
+    }
   ),
-  "scene.token.effect.list": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "scene.token.effect.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.token.effect.applied": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      ...paginationProperties
+    { description: "List the active effects stored on the actor behind a scene token." }
+  ),
+  "scene.token.effect.applied": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.token.effect.get": cmd({
-    type: "object",
-    required: ["sceneId", "tokenId", "effectId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tokenId: { type: "string", minLength: 1 },
-      effectId: { type: "string", minLength: 1 }
+    {
+      description:
+        "List the effects currently applied to the actor behind a scene token, including transferred item effects."
+    }
+  ),
+  "scene.token.effect.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tokenId", "effectId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tokenId: { type: "string", minLength: 1 },
+        effectId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one active effect of the actor behind a scene token." }
+  ),
   "scene.token.effect.create": cmd(
     {
       type: "object",
@@ -773,7 +813,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create an active effect on the actor behind a scene token.", mutation: true }
   ),
   "scene.token.effect.update": cmd(
     {
@@ -788,7 +828,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch an active effect of the actor behind a scene token.", mutation: true }
   ),
   "scene.token.effect.delete": cmd(
     {
@@ -802,7 +842,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete an active effect of the actor behind a scene token.", mutation: true }
   ),
   "scene.token.effect.clone": cmd(
     {
@@ -818,31 +858,38 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate an active effect of the actor behind a scene token.", mutation: true }
   ),
   ...batchWriteCommands("scene.token.effect", {
+    noun: "token effect",
     scopeProperties: sceneTokenScopeProperties,
     createSchema: effectCreateSchema,
     patchSchema: effectPatchSchema
   }),
-  "scene.tile.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...paginationProperties
+  "scene.tile.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.tile.get": cmd({
-    type: "object",
-    required: ["sceneId", "tileId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      tileId: { type: "string", minLength: 1 }
+    { description: "List the tiles of a scene." }
+  ),
+  "scene.tile.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "tileId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        tileId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one tile of a scene." }
+  ),
   "scene.tile.create": cmd(
     {
       type: "object",
@@ -855,7 +902,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Place a tile on a scene.", mutation: true }
   ),
   "scene.tile.update": cmd(
     {
@@ -869,7 +916,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a tile.", mutation: true }
   ),
   "scene.tile.delete": cmd(
     {
@@ -882,7 +929,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a tile from a scene.", mutation: true }
   ),
   "scene.tile.clone": cmd(
     {
@@ -897,31 +944,38 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a tile on its scene, optionally with field overrides.", mutation: true }
   ),
   ...batchWriteCommands("scene.tile", {
+    noun: "tile",
     scopeProperties: sceneScopeProperties,
     createSchema: tileCreateSchema,
     patchSchema: tilePatchSchema
   }),
-  "scene.sound.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...paginationProperties
+  "scene.sound.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.sound.get": cmd({
-    type: "object",
-    required: ["sceneId", "soundId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      soundId: { type: "string", minLength: 1 }
+    { description: "List the ambient sounds of a scene." }
+  ),
+  "scene.sound.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "soundId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        soundId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one ambient sound of a scene." }
+  ),
   "scene.sound.create": cmd(
     {
       type: "object",
@@ -934,7 +988,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Place an ambient sound on a scene.", mutation: true }
   ),
   "scene.sound.update": cmd(
     {
@@ -948,7 +1002,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of an ambient sound.", mutation: true }
   ),
   "scene.sound.delete": cmd(
     {
@@ -961,7 +1015,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove an ambient sound from a scene.", mutation: true }
   ),
   "scene.sound.clone": cmd(
     {
@@ -976,33 +1030,43 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Duplicate an ambient sound on its scene, optionally with field overrides.",
+      mutation: true
+    }
   ),
   ...batchWriteCommands("scene.sound", {
+    noun: "ambient sound",
     scopeProperties: sceneScopeProperties,
     createSchema: soundCreateSchema,
     patchSchema: soundPatchSchema
   }),
-  "scene.wall.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
+  "scene.wall.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
 
-      door: { type: "boolean" },
-      ...paginationProperties
+        door: { type: "boolean" },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.wall.get": cmd({
-    type: "object",
-    required: ["sceneId", "wallId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      wallId: { type: "string", minLength: 1 }
+    { description: "List the walls of a scene." }
+  ),
+  "scene.wall.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "wallId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        wallId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one wall of a scene." }
+  ),
   "scene.wall.create": cmd(
     {
       type: "object",
@@ -1015,7 +1079,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a wall segment to a scene.", mutation: true }
   ),
   "scene.wall.update": cmd(
     {
@@ -1029,7 +1093,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a wall.", mutation: true }
   ),
   "scene.wall.delete": cmd(
     {
@@ -1042,7 +1106,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a wall from a scene.", mutation: true }
   ),
   "scene.wall.clone": cmd(
     {
@@ -1057,31 +1121,38 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a wall on its scene, optionally with field overrides.", mutation: true }
   ),
   ...batchWriteCommands("scene.wall", {
+    noun: "wall",
     scopeProperties: sceneScopeProperties,
     createSchema: wallCreateSchema,
     patchSchema: wallPatchSchema
   }),
-  "scene.level.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...paginationProperties
+  "scene.level.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.level.get": cmd({
-    type: "object",
-    required: ["sceneId", "levelId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      levelId: { type: "string", minLength: 1 }
+    { description: "List the levels of a Foundry v14 scene." }
+  ),
+  "scene.level.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "levelId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        levelId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one level of a Foundry v14 scene." }
+  ),
   "scene.level.create": cmd(
     {
       type: "object",
@@ -1094,7 +1165,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a level to a Foundry v14 scene.", mutation: true }
   ),
   "scene.level.update": cmd(
     {
@@ -1108,7 +1179,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a scene level.", mutation: true }
   ),
   "scene.level.delete": cmd(
     {
@@ -1121,7 +1192,11 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description:
+        "Remove a level from a scene, together with the tokens on it and the placeables that belong only to it.",
+      mutation: true
+    }
   ),
   "scene.level.clone": cmd(
     {
@@ -1136,31 +1211,38 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a level on its scene, optionally with field overrides.", mutation: true }
   ),
   ...batchWriteCommands("scene.level", {
+    noun: "scene level",
     scopeProperties: sceneScopeProperties,
     createSchema: levelCreateSchema,
     patchSchema: levelPatchSchema
   }),
-  "scene.note.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      ...paginationProperties
+  "scene.note.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.note.get": cmd({
-    type: "object",
-    required: ["sceneId", "noteId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      noteId: { type: "string", minLength: 1 }
+    { description: "List the map notes of a scene." }
+  ),
+  "scene.note.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "noteId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        noteId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one map note of a scene." }
+  ),
   "scene.note.create": cmd(
     {
       type: "object",
@@ -1173,7 +1255,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Place a map note on a scene.", mutation: true }
   ),
   "scene.note.update": cmd(
     {
@@ -1187,7 +1269,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a map note.", mutation: true }
   ),
   "scene.note.delete": cmd(
     {
@@ -1200,7 +1282,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a map note from a scene.", mutation: true }
   ),
   "scene.note.clone": cmd(
     {
@@ -1215,32 +1297,39 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a map note on its scene, optionally with field overrides.", mutation: true }
   ),
   ...batchWriteCommands("scene.note", {
+    noun: "map note",
     scopeProperties: sceneScopeProperties,
     createSchema: noteCreateSchema,
     patchSchema: notePatchSchema
   }),
-  "scene.drawing.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
+  "scene.drawing.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
 
-      ...paginationProperties
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.drawing.get": cmd({
-    type: "object",
-    required: ["sceneId", "drawingId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      drawingId: { type: "string", minLength: 1 }
+    { description: "List the drawings of a scene." }
+  ),
+  "scene.drawing.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "drawingId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        drawingId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one drawing of a scene." }
+  ),
   "scene.drawing.create": cmd(
     {
       type: "object",
@@ -1253,7 +1342,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a drawing to a scene.", mutation: true }
   ),
   "scene.drawing.update": cmd(
     {
@@ -1267,7 +1356,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a drawing.", mutation: true }
   ),
   "scene.drawing.delete": cmd(
     {
@@ -1280,7 +1369,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a drawing from a scene.", mutation: true }
   ),
   "scene.drawing.clone": cmd(
     {
@@ -1295,32 +1384,39 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a drawing on its scene, optionally with field overrides.", mutation: true }
   ),
   ...batchWriteCommands("scene.drawing", {
+    noun: "drawing",
     scopeProperties: sceneScopeProperties,
     createSchema: drawingCreateSchema,
     patchSchema: drawingPatchSchema
   }),
-  "scene.light.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
+  "scene.light.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
 
-      ...paginationProperties
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.light.get": cmd({
-    type: "object",
-    required: ["sceneId", "lightId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      lightId: { type: "string", minLength: 1 }
+    { description: "List the light sources of a scene." }
+  ),
+  "scene.light.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "lightId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        lightId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one light source of a scene." }
+  ),
   "scene.light.create": cmd(
     {
       type: "object",
@@ -1333,7 +1429,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Place a light source on a scene.", mutation: true }
   ),
   "scene.light.update": cmd(
     {
@@ -1347,7 +1443,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a light source.", mutation: true }
   ),
   "scene.light.delete": cmd(
     {
@@ -1360,7 +1456,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a light source from a scene.", mutation: true }
   ),
   "scene.light.clone": cmd(
     {
@@ -1375,32 +1471,39 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a light source on its scene, optionally with field overrides.", mutation: true }
   ),
   ...batchWriteCommands("scene.light", {
+    noun: "light",
     scopeProperties: sceneScopeProperties,
     createSchema: lightCreateSchema,
     patchSchema: lightPatchSchema
   }),
-  "scene.template.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
+  "scene.template.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
 
-      ...paginationProperties
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.template.get": cmd({
-    type: "object",
-    required: ["sceneId", "templateId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      templateId: { type: "string", minLength: 1 }
+    { description: "List the measured templates of a scene." }
+  ),
+  "scene.template.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "templateId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        templateId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one measured template of a scene." }
+  ),
   "scene.template.create": cmd(
     {
       type: "object",
@@ -1413,7 +1516,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Place a measured template on a scene.", mutation: true }
   ),
   "scene.template.update": cmd(
     {
@@ -1427,7 +1530,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a measured template.", mutation: true }
   ),
   "scene.template.delete": cmd(
     {
@@ -1440,7 +1543,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a measured template from a scene.", mutation: true }
   ),
   "scene.template.clone": cmd(
     {
@@ -1455,33 +1558,43 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    {
+      description: "Duplicate a measured template on its scene, optionally with field overrides.",
+      mutation: true
+    }
   ),
   ...batchWriteCommands("scene.template", {
+    noun: "measured template",
     scopeProperties: sceneScopeProperties,
     createSchema: templateCreateSchema,
     patchSchema: templatePatchSchema
   }),
-  "scene.region.list": cmd({
-    type: "object",
-    required: ["sceneId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
+  "scene.region.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
 
-      ...nameFilterProperty,
-      ...paginationProperties
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.region.get": cmd({
-    type: "object",
-    required: ["sceneId", "regionId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      regionId: { type: "string", minLength: 1 }
+    { description: "List the regions of a scene." }
+  ),
+  "scene.region.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "regionId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        regionId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one region of a scene." }
+  ),
   "scene.region.create": cmd(
     {
       type: "object",
@@ -1494,7 +1607,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a region to a scene.", mutation: true }
   ),
   "scene.region.update": cmd(
     {
@@ -1508,7 +1621,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a region.", mutation: true }
   ),
   "scene.region.delete": cmd(
     {
@@ -1521,7 +1634,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a region from a scene.", mutation: true }
   ),
   "scene.region.clone": cmd(
     {
@@ -1536,35 +1649,42 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a region on its scene, optionally with field overrides.", mutation: true }
   ),
   ...batchWriteCommands("scene.region", {
+    noun: "region",
     scopeProperties: sceneScopeProperties,
     createSchema: regionCreateSchema,
     patchSchema: regionPatchSchema
   }),
-  "scene.region.behavior.list": cmd({
-    type: "object",
-    required: ["sceneId", "regionId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      regionId: { type: "string", minLength: 1 },
+  "scene.region.behavior.list": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "regionId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        regionId: { type: "string", minLength: 1 },
 
-      ...nameFilterProperty,
-      ...paginationProperties
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "scene.region.behavior.get": cmd({
-    type: "object",
-    required: ["sceneId", "regionId", "behaviorId"],
-    properties: {
-      sceneId: { type: "string", minLength: 1 },
-      regionId: { type: "string", minLength: 1 },
-      behaviorId: { type: "string", minLength: 1 }
+    { description: "List the behaviors of a scene region." }
+  ),
+  "scene.region.behavior.get": cmd(
+    {
+      type: "object",
+      required: ["sceneId", "regionId", "behaviorId"],
+      properties: {
+        sceneId: { type: "string", minLength: 1 },
+        regionId: { type: "string", minLength: 1 },
+        behaviorId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one behavior of a scene region." }
+  ),
   "scene.region.behavior.create": cmd(
     {
       type: "object",
@@ -1578,7 +1698,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a non-executable behavior to a scene region.", mutation: true }
   ),
   "scene.region.behavior.update": cmd(
     {
@@ -1593,7 +1713,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch a non-executable behavior of a scene region.", mutation: true }
   ),
   "scene.region.behavior.delete": cmd(
     {
@@ -1607,7 +1727,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Remove a behavior from a scene region.", mutation: true }
   ),
   "scene.region.behavior.clone": cmd(
     {
@@ -1624,7 +1744,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a non-executable behavior of a scene region.", mutation: true }
   ),
   "scene.region.behavior.executable.create": cmd(
     {
@@ -1639,7 +1759,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Add a region behavior that runs a macro when the region fires.", mutation: true }
   ),
   "scene.region.behavior.executable.update": cmd(
     {
@@ -1654,7 +1774,7 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Edit a macro-running region behavior.", mutation: true }
   ),
   "scene.region.behavior.executable.clone": cmd(
     {
@@ -1670,6 +1790,6 @@ export const sceneEmbeddedCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a macro-running region behavior.", mutation: true }
   )
 };

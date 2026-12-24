@@ -18,22 +18,30 @@ import {
 } from "./shared.js";
 
 export const itemCommands = {
-  "item.list": cmd(folderFilteredListSchema),
-  "item.get": cmd({
-    type: "object",
-    required: ["itemId"],
-    properties: {
-      itemId: { type: "string", minLength: 1 },
-      ...itemGetIncludeProperty
+  "item.list": cmd(folderFilteredListSchema, {
+    description: "List the world items with optional name and folder filters and pagination."
+  }),
+  "item.get": cmd(
+    {
+      type: "object",
+      required: ["itemId"],
+      properties: {
+        itemId: { type: "string", minLength: 1 },
+        ...itemGetIncludeProperty
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "item.get-many": cmd({
-    type: "object",
-    required: ["ids"],
-    properties: { ...batchIdsProperty, ...itemGetIncludeProperty },
-    additionalProperties: false
-  }),
+    { description: "Read one world item by id." }
+  ),
+  "item.get-many": cmd(
+    {
+      type: "object",
+      required: ["ids"],
+      properties: { ...batchIdsProperty, ...itemGetIncludeProperty },
+      additionalProperties: false
+    },
+    { description: "Read several world items by id in one request." }
+  ),
   "item.create": cmd(
     {
       type: "object",
@@ -46,7 +54,7 @@ export const itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create a world item.", mutation: true }
   ),
   "item.update": cmd(
     {
@@ -60,7 +68,7 @@ export const itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch the stored fields of a world item.", mutation: true }
   ),
   "item.delete": cmd(
     {
@@ -72,7 +80,7 @@ export const itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete a world item.", mutation: true }
   ),
   "item.clone": cmd(
     {
@@ -86,36 +94,47 @@ export const itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate a world item, optionally with field overrides.", mutation: true }
   ),
-  "item.import-from-compendium": cmd(compendiumImportSchema(itemPatchSchema), { mutation: true }),
+  "item.import-from-compendium": cmd(compendiumImportSchema(itemPatchSchema), {
+    description: "Import an item from a compendium pack into the world.",
+    mutation: true
+  }),
   "item.ownership.set": cmd(ownershipSetSchema("itemId", { levelSchema: ownershipLevelSchema }), {
+    description: "Set the default and per-user ownership levels of a world item.",
     mutation: true
   }),
   ...batchWriteCommands("item", {
+    noun: "item",
     scopeProperties: emptyScopeProperties,
     patchSchema: itemPatchSchema,
     verbs: ["update-many", "delete-many"]
   }),
-  "item.effect.list": cmd({
-    type: "object",
-    required: ["itemId"],
-    properties: {
-      itemId: { type: "string", minLength: 1 },
-      ...nameFilterProperty,
-      ...paginationProperties
+  "item.effect.list": cmd(
+    {
+      type: "object",
+      required: ["itemId"],
+      properties: {
+        itemId: { type: "string", minLength: 1 },
+        ...nameFilterProperty,
+        ...paginationProperties
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
-  "item.effect.get": cmd({
-    type: "object",
-    required: ["itemId", "effectId"],
-    properties: {
-      itemId: { type: "string", minLength: 1 },
-      effectId: { type: "string", minLength: 1 }
+    { description: "List the active effects of a world item." }
+  ),
+  "item.effect.get": cmd(
+    {
+      type: "object",
+      required: ["itemId", "effectId"],
+      properties: {
+        itemId: { type: "string", minLength: 1 },
+        effectId: { type: "string", minLength: 1 }
+      },
+      additionalProperties: false
     },
-    additionalProperties: false
-  }),
+    { description: "Read one active effect of a world item." }
+  ),
   "item.effect.create": cmd(
     {
       type: "object",
@@ -128,7 +147,7 @@ export const itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Create an active effect on a world item.", mutation: true }
   ),
   "item.effect.update": cmd(
     {
@@ -142,7 +161,7 @@ export const itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Patch an active effect of a world item.", mutation: true }
   ),
   "item.effect.delete": cmd(
     {
@@ -155,7 +174,7 @@ export const itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Delete an active effect of a world item.", mutation: true }
   ),
   "item.effect.clone": cmd(
     {
@@ -170,9 +189,10 @@ export const itemCommands = {
       },
       additionalProperties: false
     },
-    { mutation: true }
+    { description: "Duplicate an active effect of a world item.", mutation: true }
   ),
   ...batchWriteCommands("item.effect", {
+    noun: "item effect",
     scopeProperties: itemScopeProperties,
     createSchema: effectCreateSchema,
     patchSchema: effectPatchSchema

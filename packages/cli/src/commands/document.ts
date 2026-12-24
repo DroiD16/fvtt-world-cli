@@ -2,7 +2,7 @@ import { Command } from "commander";
 
 import { executeRemoteCommand, printRemoteResponse, sendRemoteCommand } from "../exec.js";
 import { parseCsvList } from "../parse.js";
-import type { RegistrationContext } from "./shared.js";
+import { type RegistrationContext, bindProtocolCommand } from "./shared.js";
 
 interface DocumentUuidOptions {
   uuid: string;
@@ -16,9 +16,7 @@ export function registerDocument({ program, dependencies }: RegistrationContext)
     "\nResult key (--json): .result.command and .result.params (resolve); get prints the result of the resolved family command."
   );
 
-  document
-    .command("resolve")
-    .description("Map a UUID to its canonical form and the family get command and parameters that read it")
+  bindProtocolCommand(document.command("resolve"), "document.resolve")
     .requiredOption("--uuid <uuid>", "Document UUID, such as Actor.<id> or Compendium.<pack>.<Type>.<id>")
     .action(async function resolveDocument(this: Command, options: DocumentUuidOptions) {
       await executeRemoteCommand({

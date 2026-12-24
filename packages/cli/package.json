@@ -35,6 +35,13 @@
     "fvtt-world-cli": "bin/fvtt-world-cli.js",
     "worldctl": "bin/fvtt-world-cli.js"
   },
+  "exports": {
+    ".": "./dist/index.js",
+    "./lib": {
+      "fvtt-source": "./src/lib.ts"
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
     "bin/",
     "dist/",
@@ -43,10 +50,11 @@
   ],
   "scripts": {
     "test": "vitest run packages/cli/tests",
-    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node20 --external:commander --external:pino --external:tsx --external:ws --external:zod --outfile=dist/index.js",
+    "build": "npm run build --workspace @fvtt-world-cli/mcp-server && npm run build:app",
     "typecheck": "tsc --project ../../tsconfig.json",
     "prepack": "npm run build && node ./bin/prepare-package-assets.mjs",
-    "postpack": "node ./bin/prepare-package-assets.mjs --clean"
+    "postpack": "node ./bin/prepare-package-assets.mjs --clean",
+    "build:app": "node ./bin/build-app.mjs"
   },
   "dependencies": {
     "commander": "^13.1.0",
@@ -56,6 +64,8 @@
   },
   "devDependencies": {
     "@fvtt-world-cli/protocol": "1.5.1",
+    "@fvtt-world-cli/mcp-server": "1.5.1",
+    "@types/ws": "^8.18.1",
     "tsx": "^4.23.12"
   }
 }
