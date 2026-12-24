@@ -1,5 +1,3 @@
-import { join } from "node:path";
-
 import { COMBAT_ROLL_MODES } from "@fvtt-world-cli/protocol";
 import { Option } from "commander";
 
@@ -30,7 +28,6 @@ import {
   bindProtocolCommand,
   DELETE_RESULT_KEY_HELP
 } from "./shared.js";
-import { write } from "../deps.js";
 
 interface CombatScopeOptions {
   combatId: string;

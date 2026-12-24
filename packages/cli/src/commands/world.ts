@@ -1,5 +1,3 @@
-import { join } from "node:path";
-
 import {
   AUDIT_FILE_SCOPES,
   REFERENCE_DEFAULT_SCOPES,

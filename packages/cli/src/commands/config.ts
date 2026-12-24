@@ -1,5 +1,3 @@
-import { join } from "node:path";
-
 import { Command } from "commander";
 
 import type { RegistrationContext } from "./shared.js";

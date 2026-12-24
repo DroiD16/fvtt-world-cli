@@ -27,7 +27,6 @@ import {
   worldListParams,
   DELETE_RESULT_KEY_HELP
 } from "./shared.js";
-import { write } from "../deps.js";
 
 interface MacroScopeOptions {
   macroId: string;
