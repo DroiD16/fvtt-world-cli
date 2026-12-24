@@ -3102,7 +3102,7 @@ describe("command router", () => {
         type: "hand",
         cards: [{ id: "pass-collide-c1", name: "Borrowed", drawn: true, origin: "pass-collide-origin" }]
       });
-      const pile = seedStack("pass-collide-pile", {
+      seedStack("pass-collide-pile", {
         type: "pile",
         cards: [{ id: "pass-collide-c1", name: "Squatter" }]
       });
@@ -3354,7 +3354,7 @@ describe("command router", () => {
     });
 
     it("cards.deal reports a PARTIAL destination refusal as INTERNAL_ERROR naming what did arrive", async () => {
-      const deck = deckOf("deal-partial", 2);
+      deckOf("deal-partial", 2);
       const good = seedStack("deal-partial-good", { type: "hand" });
       const bad = seedStack("deal-partial-bad", { type: "hand" });
       bad.vetoRowCreates = true;
@@ -3415,7 +3415,7 @@ describe("command router", () => {
     });
 
     it("an arrival the SOURCE NEVER HELD is not credited — a refused deal is not `committed`", async () => {
-      const deck = deckOf("dest-outsider-deck", 2);
+      deckOf("dest-outsider-deck", 2);
       const hand = seedStack("dest-outsider-hand", { type: "hand" });
       const created = hand.createEmbeddedDocuments;
       hand.createEmbeddedDocuments = vi.fn(async () => {
@@ -3474,7 +3474,7 @@ describe("command router", () => {
     });
 
     it("`cards.deal` can take NO return credit — a foreign `drawn` clear in the destination is not a return", async () => {
-      const deck = deckOf("dest-cleared-deck", 2);
+      deckOf("dest-cleared-deck", 2);
       const pile = seedStack("dest-cleared-pile", {
         type: "pile",
         cards: [{ id: "dest-cleared-pile-c1", name: "Held", sort: 100, drawn: true }]
@@ -4243,7 +4243,7 @@ describe("command router", () => {
     });
 
     it("a weak return is credited to the card the SOURCE witnessed, and an unmoved candidate is not eligible at all", async () => {
-      const deck = deckOf("weak-order-deck", 2);
+      deckOf("weak-order-deck", 2);
       const hand = seedStack("weak-order-hand", {
         type: "hand",
         cards: [

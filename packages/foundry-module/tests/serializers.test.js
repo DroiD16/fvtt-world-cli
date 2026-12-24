@@ -73,17 +73,6 @@ import {
 } from "../scripts/lib/serializers.js";
 import * as serializers from "../scripts/lib/serializers.js";
 
-class PreparedSystem {
-  constructor() {
-    this.quantity = 1;
-    this.derived = { computed: true };
-  }
-
-  prepareDerivedData() {
-    return this;
-  }
-}
-
 function assertStructuredCloneable(value) {
   expect(() => structuredClone(value)).not.toThrow();
 }
@@ -94,17 +83,6 @@ afterEach(() => {
 
 describe("serializeScene", () => {
   it("prefers the plain source grid from toObject() over a runtime grid object", () => {
-    class RuntimeGrid {
-      constructor() {
-        this.type = 1;
-        this.size = 100;
-      }
-
-      getOffset() {
-        return { i: 0, j: 0 };
-      }
-    }
-
     const scene = {
       id: "scene-1",
       name: "Dungeon",

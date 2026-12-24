@@ -205,7 +205,7 @@ function closed(socket: WebSocket) {
   );
 }
 
-function unsavableConfigStore(config: ReturnType<typeof createEmptyConfig>) {
+function memoryConfigStore(config: ReturnType<typeof createEmptyConfig>) {
   let persisted = structuredClone(config);
   let failing = false;
   const configStore = {
@@ -1816,7 +1816,7 @@ describe("authorization daemon", () => {
       credential: "b".repeat(43),
       lastSeenAt: "2020-01-01T00:00:00.000Z"
     });
-    const store = unsavableConfigStore(config);
+    const store = memoryConfigStore(config);
     const daemon = createBridgeDaemon({
       daemonUrl: `ws://127.0.0.1:${await freePort()}`,
       config,
@@ -1845,7 +1845,7 @@ describe("authorization daemon", () => {
     const credential = "b".repeat(43);
     const config = createEmptyConfig();
     addPairing(config, { pairingId: "pair-1", credential, lastSeenAt: "2020-01-01T00:00:00.000Z" });
-    const store = unsavableConfigStore(config);
+    const store = memoryConfigStore(config);
     const daemon = createBridgeDaemon({
       daemonUrl: `ws://127.0.0.1:${await freePort()}`,
       config,
@@ -1873,15 +1873,7 @@ describe("authorization daemon", () => {
   it("persists the bound URL through later daemon writes", async () => {
     const config = { ...createEmptyConfig(), daemonUrl: "ws://127.0.0.1:0" };
     addPairing(config, { pairingId: "pair-1", credential: "b".repeat(43) });
-    let persisted = structuredClone(config);
-    const configStore = {
-      getConfigPath: () => "/tmp/fvtt-world-cli-test-config.json",
-      readConfig: () => structuredClone(persisted),
-      update: (mutate) => {
-        persisted = PersistedCliConfigSchema.parse(mutate(structuredClone(persisted))) as typeof persisted;
-        return structuredClone(persisted);
-      }
-    } satisfies CliConfigStore;
+    const { configStore, persisted } = memoryConfigStore(config);
     const daemon = createBridgeDaemon({
       daemonUrl: config.daemonUrl,
       config,
@@ -1892,26 +1884,18 @@ describe("authorization daemon", () => {
     await daemon.start();
     const boundUrl = daemon.daemonUrl;
     expect(boundUrl).not.toContain(":0");
-    expect(persisted).toMatchObject({ daemonUrl: boundUrl });
+    expect(persisted()).toMatchObject({ daemonUrl: boundUrl });
 
     const cli = await connectCli(daemon, config.deviceCredential);
     expect((await control(cli, "revoke-1", "auth.revoke", { pairingId: "pair-1" })).ok).toBe(true);
-    expect(persisted).toMatchObject({ daemonUrl: boundUrl });
+    expect(persisted()).toMatchObject({ daemonUrl: boundUrl });
   });
 
   it("preserves an upload limit written while the daemon is running", async () => {
     const credential = "b".repeat(43);
     const config = createEmptyConfig();
     addPairing(config, { pairingId: "pair-1", credential });
-    let persisted = structuredClone(config);
-    const configStore = {
-      getConfigPath: () => "/tmp/fvtt-world-cli-test-config.json",
-      readConfig: () => structuredClone(persisted),
-      update: (mutate) => {
-        persisted = PersistedCliConfigSchema.parse(mutate(structuredClone(persisted))) as typeof persisted;
-        return structuredClone(persisted);
-      }
-    } satisfies CliConfigStore;
+    const { configStore, persisted } = memoryConfigStore(config);
     const daemon = createBridgeDaemon({
       daemonUrl: `ws://127.0.0.1:${await freePort()}`,
       config,
@@ -1921,10 +1905,10 @@ describe("authorization daemon", () => {
     daemons.push(daemon);
     await daemon.start();
 
-    configStore.update(() => ({ ...persisted, uploadLimitBytes: 200 * 1024 * 1024 }));
+    configStore.update(() => ({ ...persisted(), uploadLimitBytes: 200 * 1024 * 1024 }));
     await connectBridge(daemon, { pairingId: "pair-1", credential });
 
-    expect(persisted.uploadLimitBytes).toBe(200 * 1024 * 1024);
+    expect(persisted().uploadLimitBytes).toBe(200 * 1024 * 1024);
     expect(daemon.config.uploadLimitBytes).toBe(200 * 1024 * 1024);
   });
 
@@ -1932,15 +1916,7 @@ describe("authorization daemon", () => {
     const credential = "k".repeat(43);
     const config = createEmptyConfig();
     addPairing(config, { pairingId: "pair-1", credential });
-    let persisted = structuredClone(config);
-    const configStore = {
-      getConfigPath: () => "/tmp/fvtt-world-cli-test-config.json",
-      readConfig: () => structuredClone(persisted),
-      update: (mutate) => {
-        persisted = PersistedCliConfigSchema.parse(mutate(structuredClone(persisted))) as typeof persisted;
-        return structuredClone(persisted);
-      }
-    } satisfies CliConfigStore;
+    const { configStore, persisted } = memoryConfigStore(config);
     const daemon = createBridgeDaemon({
       daemonUrl: `ws://127.0.0.1:${await freePort()}`,
       config,
@@ -1950,32 +1926,24 @@ describe("authorization daemon", () => {
     daemons.push(daemon);
     await daemon.start();
 
-    configStore.update(() => ({ ...persisted, daemonIdleGraceMs: 4_242 }));
+    configStore.update(() => ({ ...persisted(), daemonIdleGraceMs: 4_242 }));
     await connectBridge(daemon, { pairingId: "pair-1", credential });
-    expect(persisted.daemonIdleGraceMs).toBe(4_242);
+    expect(persisted().daemonIdleGraceMs).toBe(4_242);
     expect(daemon.config.daemonIdleGraceMs).toBe(4_242);
 
-    const { daemonIdleGraceMs: _removed, ...withoutGrace } = persisted;
+    const { daemonIdleGraceMs: _removed, ...withoutGrace } = persisted();
     configStore.update(() => withoutGrace);
     await connectBridge(daemon, { pairingId: "pair-1", credential });
-    expect(persisted.daemonIdleGraceMs).toBeUndefined();
+    expect(persisted().daemonIdleGraceMs).toBeUndefined();
     expect(daemon.config.daemonIdleGraceMs).toBeUndefined();
-    expect(persisted.pairings.map((entry) => entry.pairingId)).toEqual(["pair-1"]);
+    expect(persisted().pairings.map((entry) => entry.pairingId)).toEqual(["pair-1"]);
   });
 
   it("preserves a fileSourceDirectories edit, including its removal, when the daemon persists its config", async () => {
     const credential = "f".repeat(43);
     const config = createEmptyConfig();
     addPairing(config, { pairingId: "pair-1", credential });
-    let persisted = structuredClone(config);
-    const configStore = {
-      getConfigPath: () => "/tmp/fvtt-world-cli-test-config.json",
-      readConfig: () => structuredClone(persisted),
-      update: (mutate) => {
-        persisted = PersistedCliConfigSchema.parse(mutate(structuredClone(persisted))) as typeof persisted;
-        return structuredClone(persisted);
-      }
-    } satisfies CliConfigStore;
+    const { configStore, persisted } = memoryConfigStore(config);
     const daemon = createBridgeDaemon({
       daemonUrl: `ws://127.0.0.1:${await freePort()}`,
       config,
@@ -1985,18 +1953,18 @@ describe("authorization daemon", () => {
     daemons.push(daemon);
     await daemon.start();
 
-    configStore.update(() => ({ ...persisted, fileSourceDirectories: ["/srv/maps", "/srv/tokens"] }));
+    configStore.update(() => ({ ...persisted(), fileSourceDirectories: ["/srv/maps", "/srv/tokens"] }));
     await connectBridge(daemon, { pairingId: "pair-1", credential });
-    expect(persisted.fileSourceDirectories).toEqual(["/srv/maps", "/srv/tokens"]);
+    expect(persisted().fileSourceDirectories).toEqual(["/srv/maps", "/srv/tokens"]);
     expect(daemon.config.fileSourceDirectories).toEqual(["/srv/maps", "/srv/tokens"]);
 
-    const { fileSourceDirectories: _removed, ...withoutDirectories } = persisted;
+    const { fileSourceDirectories: _removed, ...withoutDirectories } = persisted();
     configStore.update(() => withoutDirectories);
     const cli = await connectCli(daemon, config.deviceCredential);
     expect((await control(cli, "revoke-1", "auth.revoke", { pairingId: "pair-1" })).ok).toBe(true);
-    expect(persisted.fileSourceDirectories).toBeUndefined();
+    expect(persisted().fileSourceDirectories).toBeUndefined();
     expect(daemon.config.fileSourceDirectories).toBeUndefined();
-    expect(persisted.pairings).toEqual([]);
+    expect(persisted().pairings).toEqual([]);
   });
 
   it("returns an error envelope for malformed daemon requests without closing the CLI connection", async () => {
