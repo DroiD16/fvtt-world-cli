@@ -8,7 +8,8 @@ import {
   findCommands,
   getCommandDefinition,
   isReadOnlyCommand,
-  validateDaemonInfo
+  validateDaemonInfo,
+  validateSchema
 } from "@fvtt-world-cli/protocol";
 import { DaemonTransportError, localErrorEnvelope, localSuccessEnvelope } from "fvtt-world-cli/lib";
 import { createSystemHandlers } from "../../foundry-module/scripts/handlers/system.js";
@@ -396,6 +397,16 @@ describe("MCP tools", () => {
     }
     expect(info).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
+  });
+  it("publishes command examples that match their parameter schemas", async () => {
+    const { client } = await harness();
+    const { tools } = await client.listTools();
+    for (const tool of ["command_read", "command_write"]) {
+      const description = tools.find((entry) => entry.name === tool)!.description!;
+      const { name, params } = JSON.parse(description.match(/\{.*\}/)![0]);
+      expect(isReadOnlyCommand(name)).toBe(tool === "command_read");
+      expect(validateSchema(getCommandDefinition(name)!.paramsSchema, params)).toEqual([]);
+    }
   });
   it("partitions every discoverable command by actual effects before dispatch", async () => {
     const { call, send } = await harness();

@@ -124,7 +124,7 @@ export function registerCommandTools(registry: ToolRegistry) {
       tool,
       readOnly
         ? 'Run a discoverable command without effects. Inspect its schema first. Example: {"name":"actor.get","params":{"actorId":"known-id"}}. For Foundry files use file.list or file.read.'
-        : 'Run a discoverable command that changes content or has effects, including reloads and displays. Its actual effects appear in command_describe. Example: {"name":"actor.update","params":{"actorId":"known-id","changes":{"name":"New name"},"dryRun":true}}. Use dryRun and idempotencyKey only where the command schema supports them.',
+        : 'Run a discoverable command that changes content or has effects, including reloads and displays. Its actual effects appear in command_describe. Example: {"name":"actor.update","params":{"actorId":"known-id","patch":{"name":"New name"},"dryRun":true}}. Use dryRun and idempotencyKey only where the command schema supports them.',
       z.object({ name: z.string(), params: z.record(z.string(), z.unknown()) }).strict(),
       { readOnly },
       async (args, scope) => {
