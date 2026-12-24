@@ -2,6 +2,12 @@
 
 All notable user-visible changes to fvtt-world-cli will be recorded in this file.
 
+## [2.0.1] - 2026-12-24
+
+This maintenance release removes support for Foundry VTT v13 and simplifies the codebase for v14.
+
+If you're still using Foundry VTT v13, stay on version 2.0.0.
+
 ## [2.0.0] - 2026-12-24
 
 ### MCP support

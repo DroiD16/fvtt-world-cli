@@ -1,6 +1,6 @@
 {
   "name": "fvtt-world-cli",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Safe local CLI and authenticated bridge for automating live Foundry VTT worlds.",
   "keywords": [
     "foundry-vtt",
@@ -63,8 +63,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@fvtt-world-cli/protocol": "2.0.0",
-    "@fvtt-world-cli/mcp-server": "2.0.0",
+    "@fvtt-world-cli/protocol": "2.0.1",
+    "@fvtt-world-cli/mcp-server": "2.0.1",
     "@types/ws": "^8.18.2",
     "tsx": "^4.23.16"
   }

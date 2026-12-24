@@ -1,6 +1,6 @@
 {
   "name": "@fvtt-world-cli/mcp-server",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -23,8 +23,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@fvtt-world-cli/protocol": "2.0.0",
-    "fvtt-world-cli": "2.0.0",
+    "@fvtt-world-cli/protocol": "2.0.1",
+    "fvtt-world-cli": "2.0.1",
     "@modelcontextprotocol/client": "2.6.0"
   }
 }
