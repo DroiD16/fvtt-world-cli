@@ -10,7 +10,6 @@ import {
   serializeActorSummary,
   serializeDrawing,
   serializeDrawingSummary,
-  serializeCompendiumEffect,
   serializeCompendiumIndexEntry,
   serializeCompendiumPack,
   serializeSettingMetadata,
@@ -427,8 +426,7 @@ describe("serializeItem", () => {
       name: "Burning",
       disabled: false,
       transfer: true,
-      changes: [{ key: "system.hp", mode: 2, value: "-1" }],
-      system: { level: 3 },
+      system: { level: 3, changes: [{ key: "system.hp", type: "add", value: "-1" }] },
       flags: { dae: { specialDuration: [] } }
     };
     const item = {
@@ -447,8 +445,8 @@ describe("serializeItem", () => {
     expect(result.effects).toHaveLength(1);
     const [serialized] = result.effects;
 
-    expect(serialized.changes).toEqual([{ key: "system.hp", mode: 2, value: "-1" }]);
-    expect(serialized.system).toEqual({ level: 3 });
+    expect(serialized.changes).toEqual([{ key: "system.hp", type: "add", value: "-1" }]);
+    expect(serialized.system).toEqual({ level: 3, changes: serialized.changes });
     expect(serialized.flags).toEqual({ dae: { specialDuration: [] } });
     expect(serialized.disabled).toBe(false);
     expect(serialized.transfer).toBe(true);
@@ -473,7 +471,7 @@ describe("serializeItem", () => {
     const effect = {
       _id: "effect-1",
       name: "Burning",
-      changes: [{ key: "system.hp", mode: 2, value: "-1" }]
+      system: { changes: [{ key: "system.hp", type: "add", value: "-1" }] }
     };
     const item = {
       id: "item-1",
@@ -702,8 +700,7 @@ describe("serializeItemSummary", () => {
     const effect = {
       _id: "effect-1",
       name: "Bless",
-      changes: [{ key: "system.ac", mode: 2, value: "1" }],
-      system: {},
+      system: { changes: [{ key: "system.ac", type: "add", value: "1" }] },
       flags: {}
     };
     const item = {
@@ -739,7 +736,7 @@ describe("serializeItemSummary", () => {
 
     const withEffects = serializeItemSummary(item, { include: ["effects"] });
     expect(withEffects.effects).toHaveLength(1);
-    expect(withEffects.effects[0].changes).toEqual([{ key: "system.ac", mode: 2, value: "1" }]);
+    expect(withEffects.effects[0].changes).toEqual([{ key: "system.ac", type: "add", value: "1" }]);
     expect("flags" in withEffects).toBe(false);
     expect("system" in withEffects).toBe(false);
     expect(withEffects.effectCount).toBe(1);
@@ -1524,8 +1521,7 @@ describe("serializeActor", () => {
     const actorEffect = {
       _id: "aeffect-1",
       name: "Rage",
-      changes: [{ key: "system.bonuses.mwak.damage", mode: 2, value: "2" }],
-      system: {},
+      system: { changes: [{ key: "system.bonuses.mwak.damage", type: "add", value: "2" }] },
       flags: {}
     };
     const childItem = {
@@ -1533,14 +1529,14 @@ describe("serializeActor", () => {
       name: "Sword",
       type: "weapon",
 
-      effects: [{ _id: "ieffect-1", name: "Flaming", changes: [], system: {}, flags: {} }],
+      effects: [{ _id: "ieffect-1", name: "Flaming", system: { changes: [] }, flags: {} }],
       toObject() {
         return {
           _id: "item-1",
           name: "Sword",
           type: "weapon",
           system: { damage: "1d8" },
-          effects: [{ _id: "ieffect-1", name: "Flaming", changes: [], system: {}, flags: {} }]
+          effects: [{ _id: "ieffect-1", name: "Flaming", system: { changes: [] }, flags: {} }]
         };
       }
     };
@@ -1565,7 +1561,9 @@ describe("serializeActor", () => {
 
     expect(result.effects).toHaveLength(1);
     expect(result.effects[0].name).toBe("Rage");
-    expect(result.effects[0].changes).toEqual([{ key: "system.bonuses.mwak.damage", mode: 2, value: "2" }]);
+    expect(result.effects[0].changes).toEqual([
+      { key: "system.bonuses.mwak.damage", type: "add", value: "2" }
+    ]);
 
     expect(result.items).toHaveLength(1);
     expect("effects" in result.items[0]).toBe(false);
@@ -1578,7 +1576,7 @@ describe("serializeActor", () => {
       id: "item-1",
       name: "Sword",
       type: "weapon",
-      effects: [{ _id: "ieffect-1", name: "Flaming", changes: [], system: {}, flags: {} }],
+      effects: [{ _id: "ieffect-1", name: "Flaming", system: { changes: [] }, flags: {} }],
       toObject() {
         return {
           _id: "item-1",
@@ -1586,7 +1584,7 @@ describe("serializeActor", () => {
           type: "weapon",
           system: { damage: "1d8" },
           flags: { dae: { transfer: true } },
-          effects: [{ _id: "ieffect-1", name: "Flaming", changes: [], system: {}, flags: {} }]
+          effects: [{ _id: "ieffect-1", name: "Flaming", system: { changes: [] }, flags: {} }]
         };
       }
     };
@@ -1595,7 +1593,7 @@ describe("serializeActor", () => {
       name: "Valeros",
       type: "character",
       items: [childItem],
-      effects: [{ _id: "aeffect-1", name: "Rage", changes: [], system: {}, flags: {} }],
+      effects: [{ _id: "aeffect-1", name: "Rage", system: { changes: [] }, flags: {} }],
       toObject() {
         return {
           _id: "actor-1",
@@ -1603,7 +1601,7 @@ describe("serializeActor", () => {
           type: "character",
           system: {},
           flags: { ActiveAuras: { radius: 10 } },
-          effects: [{ _id: "aeffect-1", name: "Rage", changes: [], system: {}, flags: {} }]
+          effects: [{ _id: "aeffect-1", name: "Rage", system: { changes: [] }, flags: {} }]
         };
       }
     };
@@ -1684,8 +1682,8 @@ describe("serializeActor", () => {
 
   it("counts and returns stored items that Foundry left out of the collection for failing validation", () => {
     const storedEffects = [
-      { _id: "ieffect-1", name: "Flaming", changes: [], system: {}, flags: {} },
-      { _id: "ieffect-2", name: "Broken", type: "unregistered", changes: [], system: {}, flags: {} }
+      { _id: "ieffect-1", name: "Flaming", system: { changes: [] }, flags: {} },
+      { _id: "ieffect-2", name: "Broken", type: "unregistered", system: { changes: [] }, flags: {} }
     ];
     const storedItems = [
       { _id: "item-1", name: "Sword", type: "weapon", system: {}, flags: {}, effects: storedEffects },
@@ -3180,19 +3178,23 @@ describe("serializeActiveEffect", () => {
       toObject() {
         return {
           _id: "eff-1",
+          get changes() {
+            throw new Error("Read the stored system.changes array");
+          },
           name: "Aura of Protection",
           type: "auraeffects.aura",
           img: "aura.webp",
           origin: "Actor.abc.Item.def",
           disabled: false,
           transfer: true,
-          duration: { rounds: 10 },
-          changes: [{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }],
+          start: { time: 300, round: 2, turn: 0 },
+          showIcon: 0,
+          duration: { value: 10, units: "rounds" },
           statuses: ["blessed"],
           tint: "#ffffff",
           description: "A protective aura.",
           sort: 3,
-          system: { radius: 5 },
+          system: { radius: 5, changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }] },
           flags: { dae: { spellLevel: 1 } }
         };
       }
@@ -3209,68 +3211,17 @@ describe("serializeActiveEffect", () => {
       origin: "Actor.abc.Item.def",
       disabled: false,
       transfer: true,
-      duration: { rounds: 10 },
-      changes: [{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }],
+      start: { time: 300, round: 2, turn: 0 },
+      showIcon: 0,
+      duration: { value: 10, units: "rounds" },
+      changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }],
       statuses: ["blessed"],
       tint: "#ffffff",
       description: "A protective aura.",
       sort: 3,
-      system: { radius: 5 },
+      system: { radius: 5, changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }] },
       flags: { dae: { spellLevel: 1 } }
     });
-    assertStructuredCloneable(result);
-  });
-});
-
-describe("serializeCompendiumEffect", () => {
-  it("surfaces canonical top-level changes (fallback does not fire)", () => {
-    const raw = {
-      toObject() {
-        return {
-          _id: "eff-a",
-          name: "Canonical",
-          changes: [{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }],
-          system: {},
-          flags: {}
-        };
-      }
-    };
-    const result = serializeCompendiumEffect(raw);
-    expect(result.changes).toEqual([{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }]);
-    assertStructuredCloneable(result);
-  });
-
-  it("lifts changes from system.changes when top-level changes is empty (provisional shape)", () => {
-    const raw = {
-      toObject() {
-        return {
-          _id: "eff-b",
-          name: "Nested",
-          changes: [],
-          system: { changes: [{ key: "system.traits.dr.value", mode: 0, value: "fire" }] },
-          flags: {}
-        };
-      }
-    };
-    const result = serializeCompendiumEffect(raw);
-    expect(result.changes).toEqual([{ key: "system.traits.dr.value", mode: 0, value: "fire" }]);
-    assertStructuredCloneable(result);
-  });
-
-  it("preserves top-level changes when BOTH top-level and system.changes are populated", () => {
-    const raw = {
-      toObject() {
-        return {
-          _id: "eff-c",
-          name: "Both",
-          changes: [{ key: "top.level", mode: 2, value: "1" }],
-          system: { changes: [{ key: "nested.only", mode: 0, value: "9" }] },
-          flags: {}
-        };
-      }
-    };
-    const result = serializeCompendiumEffect(raw);
-    expect(result.changes).toEqual([{ key: "top.level", mode: 2, value: "1" }]);
     assertStructuredCloneable(result);
   });
 });
@@ -3297,9 +3248,14 @@ describe("serializeActiveEffectSummary", () => {
           disabled: true,
           transfer: false,
           statuses: ["prone"],
-          changes: [{ key: "x" }, { key: "y" }],
-          duration: { rounds: 1 },
-          system: { radius: 10 }
+          duration: { value: 1, units: "rounds" },
+          system: {
+            radius: 10,
+            changes: [
+              { key: "x", type: "add" },
+              { key: "y", type: "override" }
+            ]
+          }
         };
       }
     };

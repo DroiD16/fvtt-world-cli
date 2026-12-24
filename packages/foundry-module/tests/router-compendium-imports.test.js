@@ -60,12 +60,14 @@ describe("command router", () => {
     expect(response.ok).toBe(true);
 
     expect(response.result.document.effects).toHaveLength(1);
+    expect(response.result.document.effects[0]).not.toHaveProperty("changes");
+    expect(response.result.effects[0].changes).toEqual(response.result.document.effects[0].system.changes);
 
     expect(response.result.effects).toHaveLength(1);
     expect(response.result.effects[0]).toMatchObject({
       id: "arch-eff-1",
       name: "Archmage Aura",
-      changes: [{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }]
+      changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }]
     });
 
     expect(response.result.effects.map((e) => e.id)).not.toContain("nested-item-eff");
@@ -1007,7 +1009,7 @@ describe("compendium entry reads", () => {
         name: "Shield Copy",
         type: "spell",
         system: {},
-        effects: [{ _id: "eff-b", name: "Warded", changes: [] }],
+        effects: [{ _id: "eff-b", name: "Warded", system: { changes: [] } }],
         _stats: { compendiumSource: "Compendium.dnd5e.spells.Item.x", duplicateSource: DUPLICATE_UUID }
       },
       "sp-c": { _id: "sp-c", name: "Light", type: "spell", system: {} }

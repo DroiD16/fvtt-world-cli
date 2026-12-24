@@ -3845,7 +3845,7 @@ export function installFakeFoundry() {
         _id: "spell1",
         name: "Fireball",
         type: "spell",
-        effects: [{ _id: "nested-item-eff", name: "Nested Item Effect", changes: [] }]
+        effects: [{ _id: "nested-item-eff", name: "Nested Item Effect", system: { changes: [] } }]
       },
       { _id: "feat1", name: "Magic Resistance", type: "feat" }
     ],
@@ -3854,8 +3854,7 @@ export function installFakeFoundry() {
         _id: "arch-eff-1",
         name: "Archmage Aura",
         disabled: false,
-        changes: [{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }],
-        system: {},
+        system: { changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }] },
         flags: {}
       }
     ]
@@ -3927,7 +3926,7 @@ export function installFakeFoundry() {
               _id: "eff-src",
               name: "Sharpened",
               origin: "Compendium.world.test-items.Item.it-full",
-              changes: []
+              system: { changes: [] }
             }
           ]
         });

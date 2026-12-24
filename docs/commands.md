@@ -68,6 +68,12 @@ fvtt-world-cli scene token list --scene-id <sceneId> --json
 fvtt-world-cli scene token get --scene-id <sceneId> --token-id <tokenId> --json
 ```
 
+### Edit an effect
+
+Read the effect first. Changes live in `system.changes`, and each change has a string `type`
+such as `add`. To edit the list, send the complete updated array in `system.changes`. The
+top-level `changes` field in the result mirrors that list.
+
 ### Build a scene with levels
 
 Each level has its own map. Pass the levels when you create the scene.

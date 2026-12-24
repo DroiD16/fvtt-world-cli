@@ -1468,7 +1468,11 @@ describe("command router", () => {
         createRequest(`${family}.create-many`, {
           ...fixture.scope,
           data: [
-            { name: "Bulk Bless", transfer: true, changes: [{ key: "system.a", mode: 2, value: "1" }] },
+            {
+              name: "Bulk Bless",
+              transfer: true,
+              system: { changes: [{ key: "system.a", type: "add", value: "1" }] }
+            },
             { name: "Bulk Bane", disabled: true }
           ]
         })
@@ -1881,7 +1885,7 @@ describe("command router", () => {
 
       origin: "Item.def",
       img: "worlds/world-1/icons/aura 1.svg",
-      changes: [{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }],
+      system: { changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }] },
       flags: { mymod: { keep: true } }
     };
     for (const [family, fixture] of Object.entries(EFFECT_BATCH_FIXTURES)) {

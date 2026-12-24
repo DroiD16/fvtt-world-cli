@@ -840,8 +840,7 @@ describe("command router", () => {
             type: "auraeffects.aura",
             transfer: true,
             origin: "Item.def",
-            changes: [{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }],
-            system: { radius: 5 }
+            system: { radius: 5, changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }] }
           }
         })
       );
@@ -852,7 +851,7 @@ describe("command router", () => {
       const listResponse = await router.route(createRequest(family.listCommand, { ...family.base }));
       expect(listResponse.ok).toBe(true);
       const summary = listResponse.result.effects.find((e) => e.id === effectId);
-      expect(summary).toMatchObject({ name: "Aura", transfer: family.expectedTransfer });
+      expect(summary).toMatchObject({ name: "Aura", transfer: family.expectedTransfer, changeCount: 1 });
 
       expect(summary).not.toHaveProperty("changes");
       expect(summary).not.toHaveProperty("system");
@@ -863,8 +862,8 @@ describe("command router", () => {
         name: "Aura",
         transfer: family.expectedTransfer,
         origin: "Item.def",
-        changes: [{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }],
-        system: { radius: 5 }
+        changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }],
+        system: { radius: 5, changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }] }
       });
 
       const updateResponse = await router.route(
@@ -1052,7 +1051,11 @@ describe("command router", () => {
         createRequest("scene.token.effect.create", {
           sceneId: "scene-1",
           tokenId: "token-a",
-          data: { name: "Token Buff", disabled: false, changes: [{ key: "system.x", mode: 2, value: "1" }] }
+          data: {
+            name: "Token Buff",
+            disabled: false,
+            system: { changes: [{ key: "system.x", type: "add", value: "1" }] }
+          }
         })
       );
       expect(createResponse.ok, JSON.stringify(createResponse.error)).toBe(true);
@@ -1349,7 +1352,11 @@ describe("command router", () => {
           sceneId: "scene-1",
           tokenId: "token-a",
           itemId: "delta-item-1",
-          data: { name: "Flaming", transfer: true, changes: [{ key: "system.x", mode: 2, value: "1" }] }
+          data: {
+            name: "Flaming",
+            transfer: true,
+            system: { changes: [{ key: "system.x", type: "add", value: "1" }] }
+          }
         })
       );
       expect(createResponse.ok, JSON.stringify(createResponse.error)).toBe(true);

@@ -1012,8 +1012,13 @@ export function effectName(effect, data) {
   return effect.name ?? (data ?? documentData(effect))?.name ?? null;
 }
 
+function effectChanges(system) {
+  return Array.isArray(system?.changes) ? system.changes : [];
+}
+
 export function serializeActiveEffect(effect) {
   const data = documentData(effect);
+  const system = cloneValue(data.system ?? {});
   return {
     ...identityFields(effect, data),
     name: effectName(effect, data),
@@ -1021,40 +1026,28 @@ export function serializeActiveEffect(effect) {
     img: data.img ?? effect.img ?? null,
     origin: data.origin ?? effect.origin ?? null,
     disabled: data.disabled ?? effect.disabled ?? false,
-
     transfer: data.transfer ?? effect.transfer ?? false,
-
+    start: cloneValue(data.start ?? null),
     duration: cloneValue(data.duration ?? null),
-    changes: cloneValue(data.changes ?? []),
+    showIcon: data.showIcon ?? null,
+    changes: effectChanges(system),
     statuses: cloneValue(data.statuses ?? []),
     tint: data.tint ?? effect.tint ?? null,
     description: data.description ?? effect.description ?? null,
     sort: data.sort ?? effect.sort ?? 0,
-    system: cloneValue(data.system ?? {}),
+    system,
     flags: cloneValue(data.flags ?? {})
   };
 }
 
-export function serializeCompendiumEffect(rawEffect) {
-  const serialized = serializeActiveEffect(rawEffect);
-
-  if (!Array.isArray(serialized.changes) || serialized.changes.length === 0) {
-    const data = rawEffect?.toObject ? rawEffect.toObject() : (rawEffect ?? {});
-    const nested = data?.system?.changes;
-    if (Array.isArray(nested) && nested.length) serialized.changes = cloneValue(nested);
-  }
-  return serialized;
-}
-
 export function serializeActiveEffectSummary(effect) {
   const data = documentData(effect);
-  const changes = data.changes ?? effect.changes ?? [];
   return {
     ...identityFields(effect, data),
     name: effectName(effect, data),
     disabled: data.disabled ?? effect.disabled ?? false,
     transfer: data.transfer ?? effect.transfer ?? false,
-    changeCount: Array.isArray(changes) ? changes.length : 0,
+    changeCount: effectChanges(data.system).length,
     statuses: cloneValue(data.statuses ?? [])
   };
 }

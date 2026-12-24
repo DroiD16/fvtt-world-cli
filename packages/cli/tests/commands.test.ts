@@ -3236,10 +3236,12 @@ describe("fvtt-world-cli commands", () => {
             origin: "Item.def",
             disabled: false,
             transfer: true,
-            duration: { rounds: 10 },
-            changes: [{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }],
+            start: { time: 300 },
+            showIcon: 0,
+            duration: { value: 10, units: "rounds" },
+            changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }],
             statuses: [],
-            system: { radius: 5 },
+            system: { radius: 5, changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }] },
             flags: {}
           }
         }
@@ -3251,6 +3253,8 @@ describe("fvtt-world-cli commands", () => {
     expect(result.stdout).toContain("name: Aura of Protection");
     expect(result.stdout).toContain("transfer: true");
     expect(result.stdout).toContain("origin: Item.def");
+    expect(result.stdout).toContain("showIcon: 0");
+    expect(result.stdout).toContain('start: {"time":300}');
   });
 
   it("renders applied effect output with provenance", async () => {

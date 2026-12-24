@@ -320,6 +320,11 @@ detail, list and batch create or update results.
 `scene.thumbnail.generate` reports `thumb`, `storedPath`, `sizeBytes`, `outputWidth`,
 `outputHeight` and `persisted` under `thumbnail`.
 
+ActiveEffect details include the stored `start`, `duration`, `showIcon` and `system` fields.
+The top-level `changes` array mirrors `system.changes` and defaults to `[]`. Effect lists count
+the same entries in `changeCount`. Compendium reads with `include: ["effects"]` use the same
+projection and leave the raw `document` unchanged.
+
 World document reads carry `compendiumSource` and `duplicateSource`, hoisted from Foundry's
 `_stats` and `null` when absent.
 
