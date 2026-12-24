@@ -2220,14 +2220,27 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
     expect(() => levelsGuard({ levels: "aaaaaaaaaaaaaaaa" }, ["aaaaaaaaaaaaaaaa"], [])).not.toThrow();
   });
 
-  it("validates a repeated scalar level id against the stored set without accepting dropped ids", () => {
-    for (const level of ["aaaaaaaaaaaaaaaa", 1234567890123456]) {
-      const stored = [String(level)];
-      const patch = prepareSceneEmbeddedUpdateData("Wall", { levels: level });
-      expect(() => levelsGuard(patch, stored, stored)).not.toThrow();
+  it("accepts repeated level assignments without accepting dropped ids", () => {
+    const stored = ["1234567890123456"];
+    for (const key of ["levels", "==levels"]) {
+      for (const id of [stored[0], 1234567890123456, `  ${stored[0]}  `]) {
+        for (const value of [id, Object.freeze([id])]) {
+          const input = Object.freeze({ [key]: value, door: 1 });
+          const patch = prepareSceneEmbeddedUpdateData("Wall", input);
+          expect(patch).toEqual({ [key]: stored, door: 1 });
+          expect(() => levelsGuard(patch, stored, stored)).not.toThrow();
+        }
+      }
+      for (const value of ["short", [...stored, "short"]]) {
+        const patch = prepareSceneEmbeddedUpdateData("Wall", { [key]: value });
+        expect(() => levelsGuard(patch, stored, stored)).toThrow(/SILENTLY DISCARDS/);
+      }
+      for (const value of [null, {}, "  ", [...stored, null]]) {
+        expect(() => prepareSceneEmbeddedUpdateData("Wall", { [key]: value })).toThrow(
+          expect.objectContaining({ code: ERROR_CODES.INVALID_PARAMS })
+        );
+      }
     }
-    const invalid = prepareSceneEmbeddedUpdateData("Wall", { levels: "short" });
-    expect(() => levelsGuard(invalid, [], [])).toThrow(/SILENTLY DISCARDS/);
   });
 
   it("CREDITS the destructive clear of a non-empty set (`levels`), which is disclosed, not guarded", () => {

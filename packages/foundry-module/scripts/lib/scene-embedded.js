@@ -146,8 +146,21 @@ export function prepareSceneEmbeddedUpdateData(type, patch, existingDocument = n
   const prepared = sanitizeEmbeddedData(canonicalizeFilePathFields(patch, type), {
     preserveNestedBehaviorIds: true
   });
-  const { levels } = prepared;
-  if (typeof levels === "string" || Number.isInteger(levels)) prepared.levels = [String(levels)];
+  for (const key of ["levels", "==levels"]) {
+    if (!Object.hasOwn(prepared, key)) continue;
+    const value = prepared[key];
+    const ids = Array.isArray(value) ? value : [value];
+    prepared[key] = ids.map((id) => {
+      if (Number.isInteger(id)) return String(id);
+      const trimmed = typeof id === "string" ? id.trim() : "";
+      if (trimmed) return trimmed;
+      throw createBridgeError(
+        ERROR_CODES.INVALID_PARAMS,
+        `"${key}" expects non-empty string or integer level ids.`,
+        { field: key }
+      );
+    });
+  }
   return prepared;
 }
 
