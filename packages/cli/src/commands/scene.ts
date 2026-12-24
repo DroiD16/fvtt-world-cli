@@ -6,15 +6,10 @@ import {
   booleanField,
   buildSoundFields,
   buildTileFields,
-  createEffectClonePatch,
-  createEffectCreateParams,
-  createEffectUpdatePatch,
   createExecutableBehaviorCloneParams,
   createExecutableBehaviorCreateParams,
   createExecutableBehaviorUpdateParams,
   type ExecutableBehaviorFieldOptions,
-  createItemCreateParams,
-  createItemUpdateParams,
   createSceneCloneParams,
   createSceneCreateParams,
   createSceneRegionBehaviorCloneParams,
@@ -24,9 +19,6 @@ import {
   createSceneTokenCreateParams,
   createSceneTokenUpdateParams,
   createSceneUpdateParams,
-  type EffectFieldOptions,
-  jsonObjectField,
-  numberField,
   optionalJsonObject,
   optionalPatch,
   type RegionBehaviorFieldOptions,
@@ -48,18 +40,15 @@ import {
 import { parseCsvList, parseIdList, parseIncludeFor, parseNumber } from "../parse.js";
 import {
   type FieldVerb,
-  addEffectFieldOptions,
-  addEmbeddedItemFieldOptions,
   addExecutableBehaviorFieldOptions,
   addRegionBehaviorFieldOptions,
-  addItemGetIncludeOption,
-  addReservedIncludeOption,
   addSceneFieldOptions,
   addSceneSoundFieldOptions,
   addTileFieldOptions,
   addTokenFieldOptions,
   addTokenPlacementOptions
 } from "./field-options.js";
+import { createEmbeddedItemRegistrars, registerEffectCommands } from "./embedded.js";
 import {
   type NameFilterOptions,
   type PaginationOptions,
@@ -79,7 +68,6 @@ import {
   worldListParams,
   DELETE_RESULT_KEY_HELP
 } from "./shared.js";
-import { write } from "../deps.js";
 
 interface SceneScopeOptions {
   sceneId: string;
@@ -89,30 +77,12 @@ interface SceneTokenScopeOptions extends SceneScopeOptions {
   tokenId: string;
 }
 
-interface SceneTokenItemScopeOptions extends SceneTokenScopeOptions {
-  itemId: string;
-}
-
-interface SceneTokenItemEffectScopeOptions extends SceneTokenItemScopeOptions {
-  effectId: string;
-}
-
-interface SceneTokenEffectScopeOptions extends SceneTokenScopeOptions {
-  effectId: string;
-}
-
 interface SceneRegionScopeOptions extends SceneScopeOptions {
   regionId: string;
 }
 
 interface SceneRegionBehaviorScopeOptions extends SceneRegionScopeOptions {
   behaviorId: string;
-}
-
-interface TokenItemFieldOptions {
-  img?: string;
-  sort?: number;
-  systemJson?: string;
 }
 
 interface GetManyScenesOptions {
@@ -175,39 +145,6 @@ interface CloneSceneTokenOptions extends TokenFieldOptions, SceneTokenScopeOptio
   patchJson?: string;
 }
 
-interface ListSceneTokenItemsOptions extends SceneTokenScopeOptions, NameFilterOptions, PaginationOptions {}
-
-interface CreateSceneTokenItemOptions extends SceneTokenScopeOptions, TokenItemFieldOptions {
-  name: string;
-  type: string;
-  dataJson?: string;
-  include?: string[];
-}
-
-interface UpdateSceneTokenItemOptions extends SceneTokenItemScopeOptions, TokenItemFieldOptions {
-  name?: string;
-  patchJson?: string;
-  include?: string[];
-}
-
-interface GetSceneTokenItemOptions extends SceneTokenItemScopeOptions {
-  include?: string[];
-}
-
-interface CloneSceneTokenItemOptions extends SceneTokenItemScopeOptions, TokenItemFieldOptions {
-  name?: string;
-  patchJson?: string;
-}
-
-interface ListSceneTokenItemEffectsOptions
-  extends SceneTokenItemScopeOptions, NameFilterOptions, PaginationOptions {}
-
-interface CreateSceneTokenItemEffectOptions extends EffectFieldOptions, SceneTokenItemScopeOptions {}
-
-interface UpdateSceneTokenItemEffectOptions extends EffectFieldOptions, SceneTokenItemEffectScopeOptions {}
-
-interface CloneSceneTokenItemEffectOptions extends EffectFieldOptions, SceneTokenItemEffectScopeOptions {}
-
 type PlaceableNoun =
   "tile" | "sound" | "wall" | "level" | "note" | "drawing" | "light" | "template" | "region";
 
@@ -262,16 +199,6 @@ interface CloneExecutableBehaviorOptions
   extends ExecutableBehaviorFieldOptions, SceneRegionBehaviorScopeOptions {
   patchJson?: string;
 }
-
-interface ListSceneTokenEffectsOptions extends SceneTokenScopeOptions, NameFilterOptions, PaginationOptions {}
-
-interface ListAppliedSceneTokenEffectsOptions extends SceneTokenScopeOptions, PaginationOptions {}
-
-interface CreateSceneTokenEffectOptions extends EffectFieldOptions, SceneTokenScopeOptions {}
-
-interface UpdateSceneTokenEffectOptions extends EffectFieldOptions, SceneTokenEffectScopeOptions {}
-
-interface CloneSceneTokenEffectOptions extends EffectFieldOptions, SceneTokenEffectScopeOptions {}
 
 export function registerScene({ program, dependencies }: RegistrationContext) {
   const { registerOwnershipSet, registerCompendiumImport, registerBatchWriteCommands } =
@@ -683,130 +610,17 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
   const sceneTokenItem = sceneToken
     .command("item")
     .description("Items on a scene token's effective actor (delta for unlinked tokens)");
-  const sceneTokenItemList = bindProtocolCommand(sceneTokenItem.command("list"), "scene.token.item.list")
-    .requiredOption("--scene-id <sceneId>", "Scene id")
-    .requiredOption("--token-id <tokenId>", "Token id");
-  addNameFilterOption(addPaginationOptions(sceneTokenItemList)).action(async function listSceneTokenItems(
-    options: ListSceneTokenItemsOptions
-  ) {
-    await executeRemoteCommand({
-      commandName: "scene.token.item.list",
-      params: {
-        sceneId: options.sceneId,
-        tokenId: options.tokenId,
-        ...nameFilterParams(options),
-        ...paginationParams(options)
-      },
-      command: this,
-      dependencies
-    });
-  });
-  addItemGetIncludeOption(
-    bindProtocolCommand(sceneTokenItem.command("get"), "scene.token.item.get")
-      .requiredOption("--scene-id <sceneId>", "Scene id")
-      .requiredOption("--token-id <tokenId>", "Token id")
-      .requiredOption("--item-id <itemId>", "Item id")
-  ).action(async function getSceneTokenItem(options: GetSceneTokenItemOptions) {
-    await executeRemoteCommand({
-      commandName: "scene.token.item.get",
-      params: {
-        sceneId: options.sceneId,
-        tokenId: options.tokenId,
-        itemId: options.itemId,
-        ...(options.include ? { include: options.include } : {})
-      },
-      command: this,
-      dependencies
-    });
-  });
-  addReservedIncludeOption(
-    addEmbeddedItemFieldOptions(
-      addIdempotencyKeyOption(
-        bindProtocolCommand(sceneTokenItem.command("create"), "scene.token.item.create")
-      )
-        .requiredOption("--scene-id <sceneId>", "Scene id")
-        .requiredOption("--token-id <tokenId>", "Token id")
-        .requiredOption("--name <name>", "Item name")
-        .requiredOption("--type <type>", "Item type"),
-      "create"
-    ).option("--data-json <json>", "Extra item fields (e.g. flags, effects) as a JSON object (merged last)"),
-    "in the result"
-  ).action(async function createSceneTokenItem(options: CreateSceneTokenItemOptions) {
-    await executeRemoteCommand({
-      commandName: "scene.token.item.create",
-      params: {
-        sceneId: options.sceneId,
-        tokenId: options.tokenId,
-        ...createItemCreateParams(options)
-      },
-      command: this,
-      dependencies
-    });
-  });
-  addReservedIncludeOption(
-    addEmbeddedItemFieldOptions(
-      bindProtocolCommand(sceneTokenItem.command("update"), "scene.token.item.update")
-        .requiredOption("--scene-id <sceneId>", "Scene id")
-        .requiredOption("--token-id <tokenId>", "Token id")
-        .requiredOption("--item-id <itemId>", "Item id")
-        .option("--name <name>", "New item name"),
-      "update"
-    ).option("--patch-json <json>", "Extra item patch fields (e.g. flags) as a JSON object (merged last)"),
-    "in the result"
-  ).action(async function updateSceneTokenItem(options: UpdateSceneTokenItemOptions) {
-    await executeRemoteCommand({
-      commandName: "scene.token.item.update",
-      params: {
-        sceneId: options.sceneId,
-        tokenId: options.tokenId,
-        ...createItemUpdateParams(options)
-      },
-      command: this,
-      dependencies
-    });
-  });
-  addEmbeddedItemFieldOptions(
-    addIdempotencyKeyOption(bindProtocolCommand(sceneTokenItem.command("clone"), "scene.token.item.clone"))
-      .requiredOption("--scene-id <sceneId>", "Scene id")
-      .requiredOption("--token-id <tokenId>", "Token id")
-      .requiredOption("--item-id <itemId>", "Source item id")
-      .option("--name <name>", "Name override for the clone"),
-    "clone"
-  )
-    .option("--patch-json <json>", "Override fields for the clone as a JSON object (merged last)")
-    .action(async function cloneSceneTokenItem(options: CloneSceneTokenItemOptions) {
-      const patch = {
-        ...stringField("name", options.name),
-        ...stringField("img", options.img),
-        ...numberField("sort", options.sort),
-        ...jsonObjectField("system", options.systemJson, "--system-json"),
-        ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-      };
-      await executeRemoteCommand({
-        commandName: "scene.token.item.clone",
-        params: {
-          sceneId: options.sceneId,
-          tokenId: options.tokenId,
-          itemId: options.itemId,
-          ...optionalPatch(patch)
-        },
-        command: this,
-        dependencies
-      });
-    });
-  bindProtocolCommand(sceneTokenItem.command("delete"), "scene.token.item.delete")
-    .addHelpText("after", DELETE_RESULT_KEY_HELP)
-    .requiredOption("--scene-id <sceneId>", "Scene id")
-    .requiredOption("--token-id <tokenId>", "Token id")
-    .requiredOption("--item-id <itemId>", "Item id")
-    .action(async function deleteSceneTokenItem(options: SceneTokenItemScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "scene.token.item.delete",
-        params: { sceneId: options.sceneId, tokenId: options.tokenId, itemId: options.itemId },
-        command: this,
-        dependencies
-      });
-    });
+  const itemCommands = createEmbeddedItemRegistrars(
+    sceneTokenItem,
+    { prefix: "scene.token.item", scope: "sceneToken" },
+    dependencies
+  );
+  itemCommands.list();
+  itemCommands.get();
+  itemCommands.create();
+  itemCommands.update();
+  itemCommands.clone();
+  itemCommands.delete();
 
   const sceneTokenItemEffect = sceneTokenItem
     .command("effect")
@@ -814,140 +628,11 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
       "ActiveEffects on an item on a placed token (deepest scene nesting → protocol scene.token.item.effect.*)"
     );
 
-  registerBatchWriteCommands(sceneTokenItemEffect, {
-    prefix: "scene.token.item.effect",
-    noun: "effect",
-    scope: "sceneTokenItem"
-  });
-  addNameFilterOption(
-    addPaginationOptions(
-      bindProtocolCommand(sceneTokenItemEffect.command("list"), "scene.token.item.effect.list")
-        .requiredOption("--scene-id <sceneId>", "Scene id")
-        .requiredOption("--token-id <tokenId>", "Token id")
-        .requiredOption("--item-id <itemId>", "Item id")
-    )
-  ).action(async function listSceneTokenItemEffects(options: ListSceneTokenItemEffectsOptions) {
-    await executeRemoteCommand({
-      commandName: "scene.token.item.effect.list",
-      params: {
-        sceneId: options.sceneId,
-        tokenId: options.tokenId,
-        itemId: options.itemId,
-        ...nameFilterParams(options),
-        ...paginationParams(options)
-      },
-      command: this,
-      dependencies
-    });
-  });
-  bindProtocolCommand(sceneTokenItemEffect.command("get"), "scene.token.item.effect.get")
-    .requiredOption("--scene-id <sceneId>", "Scene id")
-    .requiredOption("--token-id <tokenId>", "Token id")
-    .requiredOption("--item-id <itemId>", "Item id")
-    .requiredOption("--effect-id <effectId>", "Effect id")
-    .action(async function getSceneTokenItemEffect(options: SceneTokenItemEffectScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "scene.token.item.effect.get",
-        params: {
-          sceneId: options.sceneId,
-          tokenId: options.tokenId,
-          itemId: options.itemId,
-          effectId: options.effectId
-        },
-        command: this,
-        dependencies
-      });
-    });
-  addEffectFieldOptions(
-    addIdempotencyKeyOption(
-      bindProtocolCommand(sceneTokenItemEffect.command("create"), "scene.token.item.effect.create")
-    )
-      .requiredOption("--scene-id <sceneId>", "Scene id")
-      .requiredOption("--token-id <tokenId>", "Token id")
-      .requiredOption("--item-id <itemId>", "Item id"),
-    "create"
-  )
-    .option("--data-json <json>", "Effect payload as JSON object (merged last, overrides typed flags)")
-    .action(async function createSceneTokenItemEffect(options: CreateSceneTokenItemEffectOptions) {
-      await executeRemoteCommand({
-        commandName: "scene.token.item.effect.create",
-        params: {
-          sceneId: options.sceneId,
-          tokenId: options.tokenId,
-          itemId: options.itemId,
-          ...createEffectCreateParams(options)
-        },
-        command: this,
-        dependencies
-      });
-    });
-  addEffectFieldOptions(
-    bindProtocolCommand(sceneTokenItemEffect.command("update"), "scene.token.item.effect.update")
-      .requiredOption("--scene-id <sceneId>", "Scene id")
-      .requiredOption("--token-id <tokenId>", "Token id")
-      .requiredOption("--item-id <itemId>", "Item id")
-      .requiredOption("--effect-id <effectId>", "Effect id"),
-    "update"
-  )
-    .option("--patch-json <json>", "Effect patch as JSON object (merged last, overrides typed flags)")
-    .action(async function updateSceneTokenItemEffect(options: UpdateSceneTokenItemEffectOptions) {
-      await executeRemoteCommand({
-        commandName: "scene.token.item.effect.update",
-        params: {
-          sceneId: options.sceneId,
-          tokenId: options.tokenId,
-          itemId: options.itemId,
-          effectId: options.effectId,
-          patch: createEffectUpdatePatch(options)
-        },
-        command: this,
-        dependencies
-      });
-    });
-  addEffectFieldOptions(
-    addIdempotencyKeyOption(
-      bindProtocolCommand(sceneTokenItemEffect.command("clone"), "scene.token.item.effect.clone")
-    )
-      .requiredOption("--scene-id <sceneId>", "Scene id")
-      .requiredOption("--token-id <tokenId>", "Token id")
-      .requiredOption("--item-id <itemId>", "Item id")
-      .requiredOption("--effect-id <effectId>", "Source effect id"),
-    "clone"
-  )
-    .option("--patch-json <json>", "Effect override as JSON object (merged last, overrides typed flags)")
-    .action(async function cloneSceneTokenItemEffect(options: CloneSceneTokenItemEffectOptions) {
-      await executeRemoteCommand({
-        commandName: "scene.token.item.effect.clone",
-        params: {
-          sceneId: options.sceneId,
-          tokenId: options.tokenId,
-          itemId: options.itemId,
-          effectId: options.effectId,
-          ...createEffectClonePatch(options)
-        },
-        command: this,
-        dependencies
-      });
-    });
-  bindProtocolCommand(sceneTokenItemEffect.command("delete"), "scene.token.item.effect.delete")
-    .addHelpText("after", DELETE_RESULT_KEY_HELP)
-    .requiredOption("--scene-id <sceneId>", "Scene id")
-    .requiredOption("--token-id <tokenId>", "Token id")
-    .requiredOption("--item-id <itemId>", "Item id")
-    .requiredOption("--effect-id <effectId>", "Effect id")
-    .action(async function deleteSceneTokenItemEffect(options: SceneTokenItemEffectScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "scene.token.item.effect.delete",
-        params: {
-          sceneId: options.sceneId,
-          tokenId: options.tokenId,
-          itemId: options.itemId,
-          effectId: options.effectId
-        },
-        command: this,
-        dependencies
-      });
-    });
+  registerEffectCommands(
+    sceneTokenItemEffect,
+    { prefix: "scene.token.item.effect", scope: "sceneTokenItem" },
+    dependencies
+  );
 
   function registerPlaceable(noun: PlaceableNoun, help: PlaceableHelp) {
     const group = scene.command(noun).description(help.description);
@@ -1285,131 +970,11 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     });
   });
 
-  const sceneTokenEffect = sceneToken
-    .command("effect")
-    .description("Placed-token ActiveEffect commands (protocol scene.token.effect.*)");
-
-  registerBatchWriteCommands(sceneTokenEffect, {
-    prefix: "scene.token.effect",
-    noun: "effect",
-    scope: "sceneToken"
-  });
-  addNameFilterOption(
-    addPaginationOptions(
-      bindProtocolCommand(sceneTokenEffect.command("list"), "scene.token.effect.list")
-        .requiredOption("--scene-id <sceneId>", "Scene id")
-        .requiredOption("--token-id <tokenId>", "Token id")
-    )
-  ).action(async function listSceneTokenEffects(options: ListSceneTokenEffectsOptions) {
-    await executeRemoteCommand({
-      commandName: "scene.token.effect.list",
-      params: {
-        sceneId: options.sceneId,
-        tokenId: options.tokenId,
-        ...nameFilterParams(options),
-        ...paginationParams(options)
-      },
-      command: this,
-      dependencies
-    });
-  });
-  addPaginationOptions(
-    bindProtocolCommand(sceneTokenEffect.command("applied"), "scene.token.effect.applied")
-      .addHelpText("after", "\nResult key (--json): .result.effects[] (+ .result.actorLink, total/hasMore).")
-      .requiredOption("--scene-id <sceneId>", "Scene id")
-      .requiredOption("--token-id <tokenId>", "Token id")
-  ).action(async function listAppliedSceneTokenEffects(options: ListAppliedSceneTokenEffectsOptions) {
-    await executeRemoteCommand({
-      commandName: "scene.token.effect.applied",
-      params: { sceneId: options.sceneId, tokenId: options.tokenId, ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
-  bindProtocolCommand(sceneTokenEffect.command("get"), "scene.token.effect.get")
-    .requiredOption("--scene-id <sceneId>", "Scene id")
-    .requiredOption("--token-id <tokenId>", "Token id")
-    .requiredOption("--effect-id <effectId>", "Effect id")
-    .action(async function getSceneTokenEffect(options: SceneTokenEffectScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "scene.token.effect.get",
-        params: { sceneId: options.sceneId, tokenId: options.tokenId, effectId: options.effectId },
-        command: this,
-        dependencies
-      });
-    });
-  addEffectFieldOptions(
-    addIdempotencyKeyOption(
-      bindProtocolCommand(sceneTokenEffect.command("create"), "scene.token.effect.create")
-    )
-      .requiredOption("--scene-id <sceneId>", "Scene id")
-      .requiredOption("--token-id <tokenId>", "Token id"),
-    "create"
-  )
-    .option("--data-json <json>", "Effect payload as JSON object (merged last, overrides typed flags)")
-    .action(async function createSceneTokenEffect(options: CreateSceneTokenEffectOptions) {
-      await executeRemoteCommand({
-        commandName: "scene.token.effect.create",
-        params: { sceneId: options.sceneId, tokenId: options.tokenId, ...createEffectCreateParams(options) },
-        command: this,
-        dependencies
-      });
-    });
-  addEffectFieldOptions(
-    bindProtocolCommand(sceneTokenEffect.command("update"), "scene.token.effect.update")
-      .requiredOption("--scene-id <sceneId>", "Scene id")
-      .requiredOption("--token-id <tokenId>", "Token id")
-      .requiredOption("--effect-id <effectId>", "Effect id"),
-    "update"
-  )
-    .option("--patch-json <json>", "Effect patch as JSON object (merged last, overrides typed flags)")
-    .action(async function updateSceneTokenEffect(options: UpdateSceneTokenEffectOptions) {
-      await executeRemoteCommand({
-        commandName: "scene.token.effect.update",
-        params: {
-          sceneId: options.sceneId,
-          tokenId: options.tokenId,
-          effectId: options.effectId,
-          patch: createEffectUpdatePatch(options)
-        },
-        command: this,
-        dependencies
-      });
-    });
-  addEffectFieldOptions(
-    addIdempotencyKeyOption(
-      bindProtocolCommand(sceneTokenEffect.command("clone"), "scene.token.effect.clone")
-    )
-      .requiredOption("--scene-id <sceneId>", "Scene id")
-      .requiredOption("--token-id <tokenId>", "Token id")
-      .requiredOption("--effect-id <effectId>", "Source effect id"),
-    "clone"
-  )
-    .option("--patch-json <json>", "Effect override as JSON object (merged last, overrides typed flags)")
-    .action(async function cloneSceneTokenEffect(options: CloneSceneTokenEffectOptions) {
-      await executeRemoteCommand({
-        commandName: "scene.token.effect.clone",
-        params: {
-          sceneId: options.sceneId,
-          tokenId: options.tokenId,
-          effectId: options.effectId,
-          ...createEffectClonePatch(options)
-        },
-        command: this,
-        dependencies
-      });
-    });
-  bindProtocolCommand(sceneTokenEffect.command("delete"), "scene.token.effect.delete")
-    .addHelpText("after", DELETE_RESULT_KEY_HELP)
-    .requiredOption("--scene-id <sceneId>", "Scene id")
-    .requiredOption("--token-id <tokenId>", "Token id")
-    .requiredOption("--effect-id <effectId>", "Effect id")
-    .action(async function deleteSceneTokenEffect(options: SceneTokenEffectScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "scene.token.effect.delete",
-        params: { sceneId: options.sceneId, tokenId: options.tokenId, effectId: options.effectId },
-        command: this,
-        dependencies
-      });
-    });
+  registerEffectCommands(
+    sceneToken
+      .command("effect")
+      .description("Placed-token ActiveEffect commands (protocol scene.token.effect.*)"),
+    { prefix: "scene.token.effect", scope: "sceneToken", appliedResultKey: "actorLink" },
+    dependencies
+  );
 }

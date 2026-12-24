@@ -181,6 +181,35 @@ const IMPORT_PATCH_FLAG_OPTIONS: Record<ImportPatchFlag, (command: Command, noun
   }
 };
 
+export type CommandScope =
+  "world" | "scene" | "actor" | "item" | "actorItem" | "sceneToken" | "sceneTokenItem";
+
+interface ScopeOption {
+  flag: string;
+  key: string;
+  help: string;
+  batchHelp?: string;
+}
+
+const SCENE_ID: ScopeOption = { flag: "--scene-id <sceneId>", key: "sceneId", help: "Scene id" };
+const TOKEN_ID: ScopeOption = { flag: "--token-id <tokenId>", key: "tokenId", help: "Token id" };
+const ACTOR_ID: ScopeOption = { flag: "--actor-id <actorId>", key: "actorId", help: "Actor id" };
+const ITEM_ID: ScopeOption = { flag: "--item-id <itemId>", key: "itemId", help: "Item id" };
+
+export const COMMAND_SCOPES: Record<CommandScope, readonly ScopeOption[]> = {
+  world: [],
+  scene: [SCENE_ID],
+  actor: [ACTOR_ID],
+  item: [ITEM_ID],
+  actorItem: [ACTOR_ID, { ...ITEM_ID, batchHelp: "Embedded item id" }],
+  sceneToken: [SCENE_ID, TOKEN_ID],
+  sceneTokenItem: [SCENE_ID, TOKEN_ID, { ...ITEM_ID, batchHelp: "Item id on the token's actor" }]
+};
+
+export function scopeParams(scope: CommandScope, options: Record<string, unknown>) {
+  return Object.fromEntries(COMMAND_SCOPES[scope].map(({ key }) => [key, options[key]]));
+}
+
 export function createSharedRegistrars(dependencies: CliDependencies) {
   function registerOwnershipSet(
     group: Command,
@@ -290,27 +319,6 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
       });
   }
 
-  const BATCH_SCOPES: Record<string, { flag: string; help: string; key: string }[]> = {
-    scene: [{ flag: "--scene-id <sceneId>", help: "Scene id", key: "sceneId" }],
-    actor: [{ flag: "--actor-id <actorId>", help: "Actor id", key: "actorId" }],
-    item: [{ flag: "--item-id <itemId>", help: "Item id", key: "itemId" }],
-    actorItem: [
-      { flag: "--actor-id <actorId>", help: "Actor id", key: "actorId" },
-      { flag: "--item-id <itemId>", help: "Embedded item id", key: "itemId" }
-    ],
-    sceneToken: [
-      { flag: "--scene-id <sceneId>", help: "Scene id", key: "sceneId" },
-      { flag: "--token-id <tokenId>", help: "Token id", key: "tokenId" }
-    ],
-    sceneTokenItem: [
-      { flag: "--scene-id <sceneId>", help: "Scene id", key: "sceneId" },
-      { flag: "--token-id <tokenId>", help: "Token id", key: "tokenId" },
-      { flag: "--item-id <itemId>", help: "Item id on the token's actor", key: "itemId" }
-    ],
-
-    world: []
-  };
-
   function registerBatchWriteCommands(
     group: Command,
     {
@@ -325,7 +333,7 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
       prefix: string;
       noun: string;
       dataHelp?: string;
-      scope?: keyof typeof BATCH_SCOPES;
+      scope?: CommandScope;
       verbs?: Array<"create-many" | "update-many" | "delete-many">;
       withForce?: boolean;
       createExtras?: {
@@ -335,9 +343,10 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
       };
     }
   ) {
-    const scopeSpec = BATCH_SCOPES[scope];
     const scopeOption = (command: Command, note: string) => {
-      for (const { flag, help } of scopeSpec) command.requiredOption(flag, help);
+      for (const { flag, help, batchHelp } of COMMAND_SCOPES[scope]) {
+        command.requiredOption(flag, batchHelp ?? help);
+      }
       return command
         .addHelpText("after", note)
         .addHelpText(
@@ -346,8 +355,6 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
         );
     };
 
-    const scopeParams = (options: Record<string, unknown>) =>
-      Object.fromEntries(scopeSpec.map(({ key }) => [key, options[key]]));
     if (verbs.includes("create-many")) registerBatchCreateMany();
     if (verbs.includes("update-many")) registerBatchUpdateMany();
     if (verbs.includes("delete-many")) registerBatchDeleteMany();
@@ -367,7 +374,7 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
           await executeRemoteCommand({
             commandName: `${prefix}.create-many`,
             params: {
-              ...scopeParams(options),
+              ...scopeParams(scope, options),
               data: options.dataJson,
               ...(createExtras ? createExtras.params(options) : {})
             },
@@ -390,7 +397,7 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
         .action(async function updateMany(this: Command, options: UpdateManyOptions) {
           await executeRemoteCommand({
             commandName: `${prefix}.update-many`,
-            params: { ...scopeParams(options), patches: options.patchesJson },
+            params: { ...scopeParams(scope, options), patches: options.patchesJson },
             command: this,
             dependencies
           });
@@ -413,7 +420,7 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
         await executeRemoteCommand({
           commandName: `${prefix}.delete-many`,
           params: {
-            ...scopeParams(options),
+            ...scopeParams(scope, options),
             ids: options.ids,
             ...(withForce && options.force === true ? { force: true } : {})
           },

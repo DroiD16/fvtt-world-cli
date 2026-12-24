@@ -81,31 +81,6 @@ export function optionalPatch(patch: Record<string, unknown>) {
   return Object.keys(patch).length > 0 ? { patch } : {};
 }
 
-export function createItemCreateParams(options: {
-  name: string;
-  type: string;
-  img?: string;
-  folder?: string;
-  clearFolder?: boolean;
-  sort?: number;
-  systemJson?: string;
-  dataJson?: string;
-  include?: string[];
-}) {
-  return {
-    data: {
-      name: options.name,
-      type: options.type,
-      ...stringField("img", options.img),
-      ...folderField(options),
-      ...numberField("sort", options.sort),
-      ...jsonObjectField("system", options.systemJson, "--system-json"),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
-    },
-    ...(options.include ? { include: options.include } : {})
-  };
-}
-
 export function assertNonEmptyPatch(patch: Record<string, unknown>) {
   if (Object.keys(patch).length === 0) {
     throw new InvalidArgumentError("No fields to update; pass at least one field flag");
@@ -114,30 +89,63 @@ export function assertNonEmptyPatch(patch: Record<string, unknown>) {
   return patch;
 }
 
-export function createItemUpdateParams(options: {
-  itemId: string;
+function updatePatch(fields: Record<string, unknown>, options: { patchJson?: string }) {
+  return {
+    patch: assertNonEmptyPatch({ ...fields, ...optionalJsonObject(options.patchJson, "--patch-json") })
+  };
+}
+
+function clonePatch(fields: Record<string, unknown>, options: { patchJson?: string }) {
+  return optionalPatch({ ...fields, ...optionalJsonObject(options.patchJson, "--patch-json") });
+}
+
+export interface WorldEntityFieldOptions {
   name?: string;
   img?: string;
   folder?: string;
   clearFolder?: boolean;
   sort?: number;
   systemJson?: string;
-  patchJson?: string;
-  include?: string[];
-}) {
-  return {
-    itemId: options.itemId,
+}
 
-    patch: assertNonEmptyPatch({
-      ...stringField("name", options.name),
-      ...stringField("img", options.img),
-      ...folderField(options),
-      ...numberField("sort", options.sort),
-      ...jsonObjectField("system", options.systemJson, "--system-json"),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    }),
+function buildWorldEntityFields(options: WorldEntityFieldOptions) {
+  return {
+    ...stringField("name", options.name),
+    ...stringField("img", options.img),
+    ...folderField(options),
+    ...numberField("sort", options.sort),
+    ...jsonObjectField("system", options.systemJson, "--system-json")
+  };
+}
+
+export function createItemCreateParams(
+  options: WorldEntityFieldOptions & { name: string; type: string; dataJson?: string; include?: string[] }
+) {
+  return {
+    data: {
+      name: options.name,
+      type: options.type,
+      ...buildWorldEntityFields(options),
+      ...optionalJsonObject(options.dataJson, "--data-json")
+    },
     ...(options.include ? { include: options.include } : {})
   };
+}
+
+export function createItemUpdateParams(
+  options: WorldEntityFieldOptions & { itemId: string; patchJson?: string; include?: string[] }
+) {
+  return {
+    itemId: options.itemId,
+    ...updatePatch(buildWorldEntityFields(options), options),
+    ...(options.include ? { include: options.include } : {})
+  };
+}
+
+export function createItemCloneParams(
+  options: WorldEntityFieldOptions & { itemId: string; patchJson?: string }
+) {
+  return { itemId: options.itemId, ...clonePatch(buildWorldEntityFields(options), options) };
 }
 
 export interface SceneFieldOptions {
@@ -211,10 +219,7 @@ export function createSceneUpdateParams(
 ) {
   return {
     sceneId: options.sceneId,
-    patch: assertNonEmptyPatch({
-      ...buildScenePatch(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch(buildScenePatch(options), options)
   };
 }
 
@@ -222,8 +227,8 @@ export function createSceneCreateParams(options: SceneFieldOptions & { name: str
   return {
     data: {
       name: options.name,
-      ...buildScenePatch({ ...options, name: undefined }),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...buildScenePatch(options),
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -231,55 +236,31 @@ export function createSceneCreateParams(options: SceneFieldOptions & { name: str
 export function createSceneCloneParams(options: SceneFieldOptions & { sceneId: string; patchJson?: string }) {
   return {
     sceneId: options.sceneId,
-    ...optionalPatch({
-      ...buildScenePatch(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...clonePatch(buildScenePatch(options), options)
   };
 }
 
-export function createItemCloneParams(options: {
-  itemId: string;
-  name?: string;
-  img?: string;
-  folder?: string;
-  clearFolder?: boolean;
-  sort?: number;
-  systemJson?: string;
-  patchJson?: string;
-}) {
-  const patch = {
-    ...stringField("name", options.name),
-    ...stringField("img", options.img),
-    ...folderField(options),
-    ...numberField("sort", options.sort),
-    ...jsonObjectField("system", options.systemJson, "--system-json"),
-    ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-  return {
-    itemId: options.itemId,
-    ...optionalPatch(patch)
-  };
-}
-
-export function createJournalCloneParams(options: {
-  journalId: string;
+export interface JournalFieldOptions {
   name?: string;
   folder?: string;
   clearFolder?: boolean;
   sort?: number;
-  patchJson?: string;
-}) {
-  const patch = {
+  pagesJson?: string;
+}
+
+function buildJournalFields(options: JournalFieldOptions) {
+  return {
     ...stringField("name", options.name),
     ...folderField(options),
     ...numberField("sort", options.sort),
-    ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
+    ...jsonArrayField("pages", options.pagesJson, "--pages-json")
   };
-  return {
-    journalId: options.journalId,
-    ...optionalPatch(patch)
-  };
+}
+
+export function createJournalCloneParams(
+  options: Omit<JournalFieldOptions, "pagesJson"> & { journalId: string; patchJson?: string }
+) {
+  return { journalId: options.journalId, ...clonePatch(buildJournalFields(options), options) };
 }
 
 export async function resolveMacroCommandBody(
@@ -311,25 +292,32 @@ export async function resolveMacroCommandBody(
   return options.command;
 }
 
-export function createMacroCreateParams(options: {
-  name: string;
+export interface MacroFieldOptions {
+  name?: string;
   type?: string;
   command?: string;
   img?: string;
   folder?: string;
   clearFolder?: boolean;
   scope?: string;
-  dataJson?: string;
-}) {
+}
+
+function buildMacroFields(options: MacroFieldOptions) {
+  return {
+    ...stringField("name", options.name),
+    ...stringField("type", options.type),
+    ...stringField("command", options.command),
+    ...stringField("img", options.img),
+    ...folderField(options),
+    ...stringField("scope", options.scope)
+  };
+}
+
+export function createMacroCreateParams(options: MacroFieldOptions & { name: string; dataJson?: string }) {
   return {
     data: {
-      name: options.name,
-      ...stringField("type", options.type),
-      ...stringField("command", options.command),
-      ...stringField("img", options.img),
-      ...folderField(options),
-      ...stringField("scope", options.scope),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...buildMacroFields(options),
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -367,56 +355,14 @@ export function createChatCreateParams(options: {
   };
 }
 
-export function createMacroUpdateParams(options: {
-  macroId: string;
-  name?: string;
-  type?: string;
-  command?: string;
-  img?: string;
-  folder?: string;
-  clearFolder?: boolean;
-  scope?: string;
-  patchJson?: string;
-}) {
-  return {
-    macroId: options.macroId,
-
-    patch: assertNonEmptyPatch({
-      ...stringField("name", options.name),
-      ...stringField("type", options.type),
-      ...stringField("command", options.command),
-      ...stringField("img", options.img),
-      ...folderField(options),
-      ...stringField("scope", options.scope),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
-  };
+export function createMacroUpdateParams(
+  options: MacroFieldOptions & { macroId: string; patchJson?: string }
+) {
+  return { macroId: options.macroId, ...updatePatch(buildMacroFields(options), options) };
 }
 
-export function createMacroCloneParams(options: {
-  macroId: string;
-  name?: string;
-  type?: string;
-  command?: string;
-  img?: string;
-  folder?: string;
-  clearFolder?: boolean;
-  scope?: string;
-  patchJson?: string;
-}) {
-  const patch = {
-    ...stringField("name", options.name),
-    ...stringField("type", options.type),
-    ...stringField("command", options.command),
-    ...stringField("img", options.img),
-    ...folderField(options),
-    ...stringField("scope", options.scope),
-    ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-  return {
-    macroId: options.macroId,
-    ...optionalPatch(patch)
-  };
+export function createMacroCloneParams(options: MacroFieldOptions & { macroId: string; patchJson?: string }) {
+  return { macroId: options.macroId, ...clonePatch(buildMacroFields(options), options) };
 }
 
 export interface PlaylistFieldOptions {
@@ -456,7 +402,7 @@ export function createPlaylistCreateParams(
       name: options.name,
       ...buildPlaylistFields(options),
       ...(sounds ? { sounds } : {}),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -466,25 +412,16 @@ export function createPlaylistUpdateParams(
 ) {
   return {
     playlistId: options.playlistId,
-    patch: assertNonEmptyPatch({
-      ...stringField("name", options.name),
-      ...buildPlaylistFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch({ ...stringField("name", options.name), ...buildPlaylistFields(options) }, options)
   };
 }
 
 export function createPlaylistCloneParams(
   options: PlaylistFieldOptions & { playlistId: string; patchJson?: string }
 ) {
-  const patch = {
-    ...stringField("name", options.name),
-    ...buildPlaylistFields(options),
-    ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
   return {
     playlistId: options.playlistId,
-    ...optionalPatch(patch)
+    ...clonePatch({ ...stringField("name", options.name), ...buildPlaylistFields(options) }, options)
   };
 }
 
@@ -523,7 +460,7 @@ export function createPlaylistSoundCreateParams(
     data: {
       path: options.path,
       ...buildPlaylistSoundFields(options),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -534,26 +471,17 @@ export function createPlaylistSoundUpdateParams(
   return {
     playlistId: options.playlistId,
     soundId: options.soundId,
-    patch: assertNonEmptyPatch({
-      ...stringField("path", options.path),
-      ...buildPlaylistSoundFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch({ ...stringField("path", options.path), ...buildPlaylistSoundFields(options) }, options)
   };
 }
 
 export function createPlaylistSoundCloneParams(
   options: PlaylistSoundFieldOptions & { playlistId: string; soundId: string; patchJson?: string }
 ) {
-  const patch = {
-    ...stringField("path", options.path),
-    ...buildPlaylistSoundFields(options),
-    ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
   return {
     playlistId: options.playlistId,
     soundId: options.soundId,
-    ...optionalPatch(patch)
+    ...clonePatch({ ...stringField("path", options.path), ...buildPlaylistSoundFields(options) }, options)
   };
 }
 
@@ -576,7 +504,7 @@ export function createJournalCategoryCreateParams(
     journalId: options.journalId,
     data: {
       ...buildJournalCategoryFields(options),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -587,10 +515,7 @@ export function createJournalCategoryUpdateParams(
   return {
     journalId: options.journalId,
     categoryId: options.categoryId,
-    patch: assertNonEmptyPatch({
-      ...buildJournalCategoryFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch(buildJournalCategoryFields(options), options)
   };
 }
 
@@ -620,7 +545,7 @@ export function createJournalPageCreateParams(
     journalId: options.journalId,
     data: {
       ...buildJournalPageFields(options),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -631,10 +556,7 @@ export function createJournalPageUpdateParams(
   return {
     journalId: options.journalId,
     pageId: options.pageId,
-    patch: assertNonEmptyPatch({
-      ...buildJournalPageFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch(buildJournalPageFields(options), options)
   };
 }
 
@@ -673,7 +595,7 @@ export function createTableCreateParams(
       name: options.name,
       ...buildTableFields(options),
       ...(results ? { results } : {}),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -683,25 +605,16 @@ export function createTableUpdateParams(
 ) {
   return {
     tableId: options.tableId,
-    patch: assertNonEmptyPatch({
-      ...stringField("name", options.name),
-      ...buildTableFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch({ ...stringField("name", options.name), ...buildTableFields(options) }, options)
   };
 }
 
 export function createTableCloneParams(
   options: TableFieldOptions & { tableId: string; name?: string; patchJson?: string }
 ) {
-  const patch = {
-    ...stringField("name", options.name),
-    ...buildTableFields(options),
-    ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
   return {
     tableId: options.tableId,
-    ...optionalPatch(patch)
+    ...clonePatch({ ...stringField("name", options.name), ...buildTableFields(options) }, options)
   };
 }
 
@@ -743,7 +656,7 @@ export function createCardsCreateParams(
       type: options.type,
       ...buildCardsFields(options),
       ...(cards ? { cards } : {}),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -753,25 +666,16 @@ export function createCardsUpdateParams(
 ) {
   return {
     cardsId: options.cardsId,
-    patch: assertNonEmptyPatch({
-      ...stringField("name", options.name),
-      ...buildCardsFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch({ ...stringField("name", options.name), ...buildCardsFields(options) }, options)
   };
 }
 
 export function createCardsCloneParams(
   options: CardsFieldOptions & { cardsId: string; name?: string; patchJson?: string }
 ) {
-  const patch = {
-    ...stringField("name", options.name),
-    ...buildCardsFields(options),
-    ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
   return {
     cardsId: options.cardsId,
-    ...optionalPatch(patch)
+    ...clonePatch({ ...stringField("name", options.name), ...buildCardsFields(options) }, options)
   };
 }
 
@@ -818,7 +722,7 @@ export function createCardCreateParams(
       name: options.name,
       ...stringField("type", options.type),
       ...buildCardFields(options),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -829,26 +733,17 @@ export function createCardUpdateParams(
   return {
     cardsId: options.cardsId,
     cardId: options.cardId,
-    patch: assertNonEmptyPatch({
-      ...stringField("name", options.name),
-      ...buildCardFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch({ ...stringField("name", options.name), ...buildCardFields(options) }, options)
   };
 }
 
 export function createCardCloneParams(
   options: CardFieldOptions & { cardsId: string; cardId: string; name?: string; patchJson?: string }
 ) {
-  const patch = {
-    ...stringField("name", options.name),
-    ...buildCardFields(options),
-    ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
   return {
     cardsId: options.cardsId,
     cardId: options.cardId,
-    ...optionalPatch(patch)
+    ...clonePatch({ ...stringField("name", options.name), ...buildCardFields(options) }, options)
   };
 }
 
@@ -874,7 +769,7 @@ export function createCombatCreateParams(options: CombatFieldOptions & { type?: 
     data: {
       ...buildCombatFields(options),
       ...truthyStringField("type", options.type),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -884,10 +779,7 @@ export function createCombatUpdateParams(
 ) {
   return {
     combatId: options.combatId,
-    patch: assertNonEmptyPatch({
-      ...buildCombatFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch(buildCombatFields(options), options)
   };
 }
 
@@ -939,7 +831,7 @@ export function createCombatantCreateParams(
       ...truthyStringField("type", options.type),
 
       ...numberField("initiative", options.initiative),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -950,10 +842,7 @@ export function createCombatantUpdateParams(
   return {
     combatId: options.combatId,
     combatantId: options.combatantId,
-    patch: assertNonEmptyPatch({
-      ...buildCombatantFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch(buildCombatantFields(options), options)
   };
 }
 
@@ -983,7 +872,7 @@ export function createCombatantGroupCreateParams(
     data: {
       ...buildCombatantGroupFields(options),
       ...truthyStringField("type", options.type),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -994,10 +883,7 @@ export function createCombatantGroupUpdateParams(
   return {
     combatId: options.combatId,
     groupId: options.groupId,
-    patch: assertNonEmptyPatch({
-      ...buildCombatantGroupFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch(buildCombatantGroupFields(options), options)
   };
 }
 
@@ -1036,7 +922,7 @@ export function createTableResultCreateParams(
     data: {
       range: options.range,
       ...buildTableResultFields(options),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -1047,164 +933,68 @@ export function createTableResultUpdateParams(
   return {
     tableId: options.tableId,
     resultId: options.resultId,
-    patch: assertNonEmptyPatch({
-      ...buildTableResultFields(options),
-      ...(options.range ? { range: options.range } : {}),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch(
+      { ...buildTableResultFields(options), ...(options.range ? { range: options.range } : {}) },
+      options
+    )
   };
 }
 
 export function createTableResultCloneParams(
   options: TableResultFieldOptions & { tableId: string; resultId: string; patchJson?: string }
 ) {
-  const patch = {
-    ...buildTableResultFields(options),
-    ...(options.range ? { range: options.range } : {}),
-    ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
   return {
     tableId: options.tableId,
     resultId: options.resultId,
-    ...optionalPatch(patch)
+    ...clonePatch(
+      { ...buildTableResultFields(options), ...(options.range ? { range: options.range } : {}) },
+      options
+    )
   };
 }
 
-export function createJournalCreateParams(options: {
-  name: string;
-  folder?: string;
-  clearFolder?: boolean;
-  sort?: number;
-  pagesJson?: string;
-  dataJson?: string;
-}) {
+export function createJournalCreateParams(
+  options: JournalFieldOptions & { name: string; dataJson?: string }
+) {
   return {
     data: {
-      name: options.name,
-      ...folderField(options),
-      ...numberField("sort", options.sort),
-      ...jsonArrayField("pages", options.pagesJson, "--pages-json"),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...buildJournalFields(options),
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
 
-export function createJournalUpdateParams(options: {
-  journalId: string;
-  name?: string;
-  folder?: string;
-  clearFolder?: boolean;
-  sort?: number;
-  pagesJson?: string;
-  deletePageIds?: string[];
-  patchJson?: string;
-}) {
+export function createJournalUpdateParams(
+  options: JournalFieldOptions & { journalId: string; deletePageIds?: string[]; patchJson?: string }
+) {
   return {
     journalId: options.journalId,
-
-    patch: assertNonEmptyPatch({
-      ...stringField("name", options.name),
-      ...folderField(options),
-      ...numberField("sort", options.sort),
-      ...jsonArrayField("pages", options.pagesJson, "--pages-json"),
-      ...(options.deletePageIds && options.deletePageIds.length > 0
-        ? { deletePageIds: options.deletePageIds }
-        : {}),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch(
+      {
+        ...buildJournalFields(options),
+        ...(options.deletePageIds?.length ? { deletePageIds: options.deletePageIds } : {})
+      },
+      options
+    )
   };
 }
 
-export function createActorItemCreateParams(options: {
-  actorId: string;
-  name: string;
-  type: string;
-  img?: string;
-  sort?: number;
-  systemJson?: string;
-  dataJson?: string;
-  include?: string[];
-}) {
-  return {
-    actorId: options.actorId,
-    ...createItemCreateParams(options)
-  };
-}
-
-export function createActorItemUpdateParams(options: {
-  actorId: string;
-  itemId: string;
-  name?: string;
-  img?: string;
-  sort?: number;
-  systemJson?: string;
-  patchJson?: string;
-  include?: string[];
-}) {
-  return {
-    actorId: options.actorId,
-    ...createItemUpdateParams(options)
-  };
-}
-
-export function createActorItemCloneParams(options: {
-  actorId: string;
-  itemId: string;
-  name?: string;
-  img?: string;
-  sort?: number;
-  systemJson?: string;
-  patchJson?: string;
-}) {
-  const patch = {
-    ...stringField("name", options.name),
-    ...stringField("img", options.img),
-    ...numberField("sort", options.sort),
-    ...jsonObjectField("system", options.systemJson, "--system-json"),
-    ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-  return {
-    actorId: options.actorId,
-    itemId: options.itemId,
-    ...optionalPatch(patch)
-  };
-}
-
-export function createActorItemImportParams(options: {
-  actorId: string;
-  pack: string;
-  entryId: string;
-  name?: string;
-  img?: string;
-  sort?: number;
-  systemJson?: string;
-  patchJson?: string;
-  include?: string[];
-}) {
-  const patch = {
-    ...stringField("name", options.name),
-    ...stringField("img", options.img),
-    ...numberField("sort", options.sort),
-    ...jsonObjectField("system", options.systemJson, "--system-json"),
-
-    ...(options.patchJson ? parseJsonObject(options.patchJson, "--patch-json") : {})
-  };
+export function createActorItemImportParams(
+  options: WorldEntityFieldOptions & {
+    actorId: string;
+    pack: string;
+    entryId: string;
+    patchJson?: string;
+    include?: string[];
+  }
+) {
   return {
     actorId: options.actorId,
     pack: options.pack,
     entryId: options.entryId,
-    ...optionalPatch(patch),
+    ...clonePatch(buildWorldEntityFields(options), options),
     ...(options.include ? { include: options.include } : {})
   };
-}
-
-export interface ActorFieldOptions {
-  name?: string;
-  img?: string;
-  folder?: string;
-  clearFolder?: boolean;
-  sort?: number;
-  systemJson?: string;
 }
 
 export interface EffectFieldOptions {
@@ -1222,7 +1012,7 @@ function buildEffectFields(options: EffectFieldOptions, json: Record<string, unk
     ...stringField("img", options.img),
     ...booleanField("disabled", options.disabled),
     ...booleanField("transfer", options.transfer),
-    ...(json ?? {})
+    ...json
   };
 }
 
@@ -1242,51 +1032,37 @@ export function createEffectClonePatch(options: EffectFieldOptions) {
   return optionalPatch(buildEffectFields(options, optionalJsonObject(options.patchJson, "--patch-json")));
 }
 
-function buildActorPatch(options: ActorFieldOptions) {
-  return {
-    ...stringField("name", options.name),
-    ...stringField("img", options.img),
-    ...folderField(options),
-    ...numberField("sort", options.sort),
-    ...jsonObjectField("system", options.systemJson, "--system-json")
-  };
-}
-
 export function createActorCreateParams(
-  options: ActorFieldOptions & { name: string; type: string; dataJson?: string; include?: string[] }
+  options: WorldEntityFieldOptions & { name: string; type: string; dataJson?: string; include?: string[] }
 ) {
   return {
     data: {
       name: options.name,
       type: options.type,
-      ...buildActorPatch({ ...options, name: undefined }),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...buildWorldEntityFields(options),
+      ...optionalJsonObject(options.dataJson, "--data-json")
     },
     ...(options.include ? { include: options.include } : {})
   };
 }
 
 export function createActorUpdateParams(
-  options: ActorFieldOptions & { actorId: string; patchJson?: string; include?: string[] }
+  options: WorldEntityFieldOptions & { actorId: string; patchJson?: string; include?: string[] }
 ) {
   return {
     actorId: options.actorId,
 
-    patch: assertNonEmptyPatch({
-      ...buildActorPatch(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    }),
+    ...updatePatch(buildWorldEntityFields(options), options),
     ...(options.include ? { include: options.include } : {})
   };
 }
 
-export function createActorCloneParams(options: ActorFieldOptions & { actorId: string; patchJson?: string }) {
+export function createActorCloneParams(
+  options: WorldEntityFieldOptions & { actorId: string; patchJson?: string }
+) {
   return {
     actorId: options.actorId,
-    ...optionalPatch({
-      ...buildActorPatch(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...clonePatch(buildWorldEntityFields(options), options)
   };
 }
 
@@ -1346,7 +1122,7 @@ export function createFolderCreateParams(
       name: options.name,
       type: options.type,
       ...buildFolderFields(options),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -1356,11 +1132,7 @@ export function createFolderUpdateParams(
 ) {
   return {
     folderId: options.folderId,
-    patch: assertNonEmptyPatch({
-      ...stringField("name", options.name),
-      ...buildFolderFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch({ ...stringField("name", options.name), ...buildFolderFields(options) }, options)
   };
 }
 
@@ -1404,7 +1176,7 @@ function buildTokenFields(options: TokenFieldOptions, json: Record<string, unkno
     ...numberField("elevation", options.elevation),
     ...numberField("disposition", options.disposition),
     ...(options.linked ? { actorLink: true } : options.unlinked ? { actorLink: false } : {}),
-    ...(json ?? {})
+    ...json
   };
 }
 
@@ -1477,7 +1249,7 @@ export function buildTileFields(options: TileFieldOptions, json: Record<string, 
     ...numberField("elevation", options.elevation),
     ...booleanField("hidden", options.hidden),
     ...booleanField("locked", options.locked),
-    ...(json ?? {})
+    ...json
   };
 }
 
@@ -1498,7 +1270,7 @@ export function buildSoundFields(options: SoundFieldOptions, json: Record<string
     ...numberField("radius", options.radius),
     ...numberField("volume", options.volume),
     ...booleanField("hidden", options.hidden),
-    ...(json ?? {})
+    ...json
   };
 }
 
@@ -1525,7 +1297,7 @@ export function createSceneRegionBehaviorCreateParams(
     data: {
       type: options.type,
       ...buildRegionBehaviorFields(options),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -1542,10 +1314,7 @@ export function createSceneRegionBehaviorUpdateParams(
     sceneId: options.sceneId,
     regionId: options.regionId,
     behaviorId: options.behaviorId,
-    patch: assertNonEmptyPatch({
-      ...buildRegionBehaviorFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch(buildRegionBehaviorFields(options), options)
   };
 }
 
@@ -1562,10 +1331,7 @@ export function createSceneRegionBehaviorCloneParams(
     regionId: options.regionId,
     behaviorId: options.behaviorId,
 
-    ...optionalPatch({
-      ...buildRegionBehaviorFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...clonePatch(buildRegionBehaviorFields(options), options)
   };
 }
 
@@ -1592,8 +1358,8 @@ function buildUserFields(options: UserFieldOptions) {
     ...stringField("pronouns", options.pronouns),
     ...nullableField("avatar", options.avatar, options.clearAvatar),
     ...nullableField("character", options.character, options.clearCharacter),
-    ...(optionalJsonObject(options.dataJson, "--data-json") ?? {}),
-    ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
+    ...optionalJsonObject(options.dataJson, "--data-json"),
+    ...optionalJsonObject(options.patchJson, "--patch-json")
   };
 }
 
@@ -1678,7 +1444,7 @@ export function createExecutableBehaviorCreateParams(
     data: {
       type: EXECUTABLE_BEHAVIOR_TYPE,
       ...buildExecutableBehaviorFields(options),
-      ...(optionalJsonObject(options.dataJson, "--data-json") ?? {})
+      ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
 }
@@ -1695,10 +1461,7 @@ export function createExecutableBehaviorUpdateParams(
     sceneId: options.sceneId,
     regionId: options.regionId,
     behaviorId: options.behaviorId,
-    patch: assertNonEmptyPatch({
-      ...buildExecutableBehaviorFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...updatePatch(buildExecutableBehaviorFields(options), options)
   };
 }
 
@@ -1714,10 +1477,7 @@ export function createExecutableBehaviorCloneParams(
     sceneId: options.sceneId,
     regionId: options.regionId,
     behaviorId: options.behaviorId,
-    ...optionalPatch({
-      ...buildExecutableBehaviorFields(options),
-      ...(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-    })
+    ...clonePatch(buildExecutableBehaviorFields(options), options)
   };
 }
 

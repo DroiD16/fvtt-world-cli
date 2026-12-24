@@ -1,44 +1,21 @@
-import {
-  createEffectClonePatch,
-  createEffectCreateParams,
-  createEffectUpdatePatch,
-  createItemCloneParams,
-  createItemCreateParams,
-  createItemUpdateParams,
-  type EffectFieldOptions
-} from "../params.js";
+import { createItemCloneParams, createItemCreateParams, createItemUpdateParams } from "../params.js";
 import { executeRemoteCommand } from "../exec.js";
 import { parseIdList } from "../parse.js";
+import { addItemFieldOptions, addItemGetIncludeOption, addReservedIncludeOption } from "./field-options.js";
+import { registerEffectCommands } from "./embedded.js";
 import {
-  addEffectFieldOptions,
-  addItemFieldOptions,
-  addItemGetIncludeOption,
-  addReservedIncludeOption
-} from "./field-options.js";
-import {
-  type NameFilterOptions,
-  type PaginationOptions,
   type RegistrationContext,
   type WorldListOptions,
   addWorldListOptions,
   createSharedRegistrars,
   addIdempotencyKeyOption,
-  addNameFilterOption,
-  addPaginationOptions,
-  nameFilterParams,
-  paginationParams,
   bindProtocolCommand,
   worldListParams,
   DELETE_RESULT_KEY_HELP
 } from "./shared.js";
-import { write } from "../deps.js";
 
 interface ItemScopeOptions {
   itemId: string;
-}
-
-interface ItemEffectScopeOptions extends ItemScopeOptions {
-  effectId: string;
 }
 
 interface ItemFieldOptions {
@@ -76,13 +53,6 @@ interface CloneItemOptions extends ItemScopeOptions, ItemFieldOptions {
   patchJson?: string;
 }
 
-interface ListItemEffectsOptions extends ItemScopeOptions, NameFilterOptions, PaginationOptions {}
-
-interface CreateItemEffectOptions extends EffectFieldOptions, ItemScopeOptions {}
-
-interface UpdateItemEffectOptions extends EffectFieldOptions, ItemEffectScopeOptions {}
-
-interface CloneItemEffectOptions extends EffectFieldOptions, ItemEffectScopeOptions {}
 export function registerItem({ program, dependencies }: RegistrationContext) {
   const { registerOwnershipSet, registerCompendiumImport, registerBatchWriteCommands } =
     createSharedRegistrars(dependencies);
@@ -211,92 +181,5 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
 
   const itemEffect = item.command("effect").description("World-item ActiveEffect commands");
 
-  registerBatchWriteCommands(itemEffect, { prefix: "item.effect", noun: "effect", scope: "item" });
-  addNameFilterOption(
-    addPaginationOptions(
-      bindProtocolCommand(itemEffect.command("list"), "item.effect.list").requiredOption(
-        "--item-id <itemId>",
-        "Item id"
-      )
-    )
-  ).action(async function listItemEffects(options: ListItemEffectsOptions) {
-    await executeRemoteCommand({
-      commandName: "item.effect.list",
-      params: { itemId: options.itemId, ...nameFilterParams(options), ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
-  bindProtocolCommand(itemEffect.command("get"), "item.effect.get")
-    .requiredOption("--item-id <itemId>", "Item id")
-    .requiredOption("--effect-id <effectId>", "Effect id")
-    .action(async function getItemEffect(options: ItemEffectScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "item.effect.get",
-        params: { itemId: options.itemId, effectId: options.effectId },
-        command: this,
-        dependencies
-      });
-    });
-  addEffectFieldOptions(
-    addIdempotencyKeyOption(
-      bindProtocolCommand(itemEffect.command("create"), "item.effect.create")
-    ).requiredOption("--item-id <itemId>", "Item id"),
-    "create"
-  )
-    .option("--data-json <json>", "Effect payload as JSON object (merged last, overrides typed flags)")
-    .action(async function createItemEffect(options: CreateItemEffectOptions) {
-      await executeRemoteCommand({
-        commandName: "item.effect.create",
-        params: { itemId: options.itemId, ...createEffectCreateParams(options) },
-        command: this,
-        dependencies
-      });
-    });
-  addEffectFieldOptions(
-    bindProtocolCommand(itemEffect.command("update"), "item.effect.update")
-      .requiredOption("--item-id <itemId>", "Item id")
-      .requiredOption("--effect-id <effectId>", "Effect id"),
-    "update"
-  )
-    .option("--patch-json <json>", "Effect patch as JSON object (merged last, overrides typed flags)")
-    .action(async function updateItemEffect(options: UpdateItemEffectOptions) {
-      await executeRemoteCommand({
-        commandName: "item.effect.update",
-        params: {
-          itemId: options.itemId,
-          effectId: options.effectId,
-          patch: createEffectUpdatePatch(options)
-        },
-        command: this,
-        dependencies
-      });
-    });
-  addEffectFieldOptions(
-    addIdempotencyKeyOption(bindProtocolCommand(itemEffect.command("clone"), "item.effect.clone"))
-      .requiredOption("--item-id <itemId>", "Item id")
-      .requiredOption("--effect-id <effectId>", "Source effect id"),
-    "clone"
-  )
-    .option("--patch-json <json>", "Effect override as JSON object (merged last, overrides typed flags)")
-    .action(async function cloneItemEffect(options: CloneItemEffectOptions) {
-      await executeRemoteCommand({
-        commandName: "item.effect.clone",
-        params: { itemId: options.itemId, effectId: options.effectId, ...createEffectClonePatch(options) },
-        command: this,
-        dependencies
-      });
-    });
-  bindProtocolCommand(itemEffect.command("delete"), "item.effect.delete")
-    .addHelpText("after", DELETE_RESULT_KEY_HELP)
-    .requiredOption("--item-id <itemId>", "Item id")
-    .requiredOption("--effect-id <effectId>", "Effect id")
-    .action(async function deleteItemEffect(options: ItemEffectScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "item.effect.delete",
-        params: { itemId: options.itemId, effectId: options.effectId },
-        command: this,
-        dependencies
-      });
-    });
+  registerEffectCommands(itemEffect, { prefix: "item.effect", scope: "item" }, dependencies);
 }
