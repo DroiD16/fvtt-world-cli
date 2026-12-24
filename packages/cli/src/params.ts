@@ -662,12 +662,13 @@ function buildCardsFields(options: CardsFieldOptions) {
 export function createCardsCreateParams(
   options: CardsFieldOptions & { name: string; type: string; cardsJson?: string; dataJson?: string }
 ) {
+  const cards = jsonArrayField("cards", options.cardsJson, "--cards-json");
   return {
     data: {
       name: options.name,
       type: options.type,
       ...buildCardsFields(options),
-      ...jsonArrayField("cards", options.cardsJson, "--cards-json"),
+      ...cards,
       ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
