@@ -1,3 +1,4 @@
+import { dataFieldOperators, ForcedDeletion, ForcedReplacement } from "./data-field-operators.js";
 import { fakeSettingDocument } from "./fake-settings.js";
 import { expect, vi } from "vitest";
 
@@ -15,7 +16,7 @@ import { MODULE_SETTING_KEYS } from "../../scripts/lib/validators.js";
  */
 export function expandObject(value) {
   if (Array.isArray(value)) return value.map(expandObject);
-  if (!value || typeof value !== "object") return value;
+  if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return value;
   /** @type {Record<string, any>} */
   const out = {};
   for (const [key, inner] of Object.entries(value)) {
@@ -101,8 +102,12 @@ function applyMergeKey(out, rawKey, value, performDeletions) {
   }
 
   if (rest === null) {
-    if (operator === "==") {
-      out[name] = value;
+    if (value instanceof ForcedDeletion) {
+      if (performDeletions) delete out[name];
+      return;
+    }
+    if (operator === "==" || value instanceof ForcedReplacement) {
+      out[name] = ForcedReplacement.get(value);
       return;
     }
     const target = out[name];
@@ -126,6 +131,13 @@ function applyMergeKey(out, rawKey, value, performDeletions) {
   const container = { ...base };
   applyMergeKey(container, rest, value, performDeletions);
   out[name] = container;
+}
+
+function deepClone(value) {
+  if (Array.isArray(value)) return value.map(deepClone);
+  if (value instanceof Date) return new Date(value);
+  if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, deepClone(entry)]));
 }
 
 export function applyDocumentMerge(base, patch, options = {}) {
@@ -435,7 +447,10 @@ export function createDocument(id, data, { validatePreview, swallowPatchKeys } =
         for (const key of Object.keys(patch ?? {})) {
           if (key === "id" || key === "_id") continue;
           const segments = key.split(".");
-          if (segments.some((segment) => segment.startsWith("=="))) {
+          if (
+            patch[key] instanceof ForcedReplacement ||
+            segments.some((segment) => segment.startsWith("=="))
+          ) {
             setDiff(segments, patch[key]);
             continue;
           }
@@ -4435,6 +4450,7 @@ export function installFakeFoundry() {
   }
 
   globalThis.foundry = {
+    data: { operators: dataFieldOperators },
     applications: {
       apps: {
         FilePicker: {
@@ -4445,7 +4461,7 @@ export function installFakeFoundry() {
     utils: {
       mergeObject: (base, patch, options) => applyDocumentMerge(base, patch, options),
 
-      deepClone: (value) => structuredClone(value),
+      deepClone,
 
       expandObject,
 

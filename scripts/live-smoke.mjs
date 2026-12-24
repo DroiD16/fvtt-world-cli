@@ -2278,17 +2278,20 @@ async function runDangerousSegment(summary, options, { stamp, coverage }) {
     const roleSetRun = userId
       ? runFoundryctl(["user", "role", "set", "--user-id", userId, "--role", "3"])
       : null;
-    const permissionsSetRun = userId
-      ? runFoundryctl([
-          "user",
-          "permissions",
-          "set",
-          "--user-id",
-          userId,
-          "--permissions-json",
-          '{"FILES_UPLOAD":false}'
-        ])
-      : null;
+    const setUploadPermission = (value) =>
+      userId
+        ? runFoundryctl([
+            "user",
+            "permissions",
+            "set",
+            "--user-id",
+            userId,
+            "--permissions-json",
+            JSON.stringify({ FILES_UPLOAD: value })
+          ])
+        : null;
+    const permissionsSetRun = setUploadPermission(false);
+    const permissionsClearRun = setUploadPermission(null);
     const userUpdateRun = userId
       ? runFoundryctl(["user", "update", "--user-id", userId, "--color", "#336699"])
       : null;
@@ -2305,6 +2308,9 @@ async function runDangerousSegment(summary, options, { stamp, coverage }) {
         roleSetRun.response?.result?.role === 3 &&
         permissionsSetRun?.response?.ok &&
         permissionsSetRun.response?.result?.overrides?.FILES_UPLOAD === false &&
+        permissionsClearRun?.response?.ok &&
+        permissionsClearRun.response.result?.overrides &&
+        !Object.hasOwn(permissionsClearRun.response.result.overrides, "FILES_UPLOAD") &&
         userUpdateRun?.response?.ok &&
         userDeleteRun?.response?.ok
       ),
@@ -2312,6 +2318,7 @@ async function runDangerousSegment(summary, options, { stamp, coverage }) {
         create: summarizeCommand(userCreateRun),
         roleSet: roleSetRun ? summarizeCommand(roleSetRun) : null,
         permissionsSet: permissionsSetRun ? summarizeCommand(permissionsSetRun) : null,
+        permissionsClear: permissionsClearRun ? summarizeCommand(permissionsClearRun) : null,
         update: userUpdateRun ? summarizeCommand(userUpdateRun) : null,
         delete: userDeleteRun ? summarizeCommand(userDeleteRun) : null
       }

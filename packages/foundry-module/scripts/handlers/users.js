@@ -106,17 +106,10 @@ function assertFoundryAllowsWrite(user, action, changes, command) {
  * @param {Record<string, boolean | null>} requested
  */
 function buildPermissionsPatch(requested) {
-  /** @type {Record<string, unknown>} */
-  const patch = {};
-  for (const [name, value] of Object.entries(requested)) {
-    if (value === null) {
-      patch[`-=${name}`] = null;
-    } else {
-      patch[name] = value;
-    }
-  }
-
-  return patch;
+  const { ForcedDeletion } = /** @type {any} */ (globalThis).foundry.data.operators;
+  return Object.fromEntries(
+    Object.entries(requested).map(([name, value]) => [name, value === null ? new ForcedDeletion() : value])
+  );
 }
 
 /**

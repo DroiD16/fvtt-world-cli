@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCommandRouter } from "../scripts/command-router.js";
 
 import { ERROR_CODES } from "../scripts/generated/protocol.js";
+import { ForcedDeletion, ForcedReplacement } from "./helpers/data-field-operators.js";
 
 import {
   createActorDocument,
@@ -62,6 +63,7 @@ describe("user + ownership axis", () => {
   }
 
   beforeEach(() => {
+    installFakeFoundry();
     actor = createActorDocument("actor-own", {
       name: "Valeros",
       type: "character",
@@ -247,10 +249,9 @@ describe("user + ownership axis", () => {
     );
 
     expect(response.ok, JSON.stringify(response.error ?? {})).toBe(true);
-    expect(actor.update).toHaveBeenCalledWith(
-      { "==ownership": { default: 0, "player-2": 1 } },
-      expect.anything()
-    );
+    const { ownership } = actor.update.mock.calls[0][0];
+    expect(ownership).toBeInstanceOf(ForcedReplacement);
+    expect(ForcedReplacement.get(ownership)).toEqual({ default: 0, "player-2": 1 });
     expect(response.result.actor.ownership).toEqual({ default: 0, "player-2": 1 });
   });
 
@@ -273,8 +274,8 @@ describe("user + ownership axis", () => {
     );
     expect(absent.ok, JSON.stringify(absent.error ?? {})).toBe(true);
     expect(absent.result.actor.ownership).toEqual({ default: 0, "player-1": 2 });
-    expect(actor.update).not.toHaveBeenCalledWith(
-      expect.objectContaining({ "==ownership": expect.anything() }),
+    expect(actor.update).toHaveBeenCalledWith(
+      { ownership: { default: 0, "player-1": 2 } },
       expect.anything()
     );
   });
@@ -452,7 +453,9 @@ describe("user + ownership axis", () => {
 
     expect(response.ok, JSON.stringify(response.error ?? {})).toBe(true);
     const expected = { default: -1, "player-2": -1 };
-    expect(journalPage.update).toHaveBeenCalledWith({ "==ownership": expected }, expect.anything());
+    const { ownership } = journalPage.update.mock.calls[0][0];
+    expect(ownership).toBeInstanceOf(ForcedReplacement);
+    expect(ForcedReplacement.get(ownership)).toEqual(expected);
     expect(response.result.journal.pages.find((p) => p.id === "page-1").ownership).toEqual(expected);
   });
 
@@ -2305,6 +2308,10 @@ describe("user write surface", () => {
     );
 
     expect(cleared.ok).toBe(true);
+    expect(users().get("player-1").update).toHaveBeenLastCalledWith(
+      { permissions: { MACRO_SCRIPT: expect.any(ForcedDeletion) } },
+      expect.anything()
+    );
     expect(cleared.result.overrides).toEqual({ FILES_UPLOAD: true, TOKEN_CREATE: true });
     expect(cleared.result.permissions.MACRO_SCRIPT).toBe(true);
   });
