@@ -1,38 +1,28 @@
 import {
+  closedObjectSchema,
   cmd,
+  crudCommands,
   deepFreeze,
   dryRunProperty,
   freeformObjectSchema,
   idempotencyKeyProperty,
+  nonEmptyStringSchema,
   paginatedListSchema,
-  paginationProperties,
   patchFrom
 } from "./shared.js";
 
-const combatDataSchema = {
-  type: "object",
-  required: [], // every field has a working Foundry initial — `combat.create {}` is legal
-  properties: {
-    name: { type: "string" }, // v14 only (module-gated); blank:true, initial "" → no minLength
-    type: { type: "string", minLength: 1 }, // NOT an enum — `choices` is a runtime function
-    system: freeformObjectSchema,
-    scene: { type: ["string", "null"], minLength: 1 }, // bare 16-char id; "" would clean to null
-    sort: { type: "integer" },
-    flags: freeformObjectSchema
-  },
-  additionalProperties: false
-};
+const combatScopeProperties = { combatId: nonEmptyStringSchema };
 
-// NO `type` (patch precedent), NO `active`/`round`/`turn` (action verbs),
-// NO `combatants`/`groups` (the embedded families).
+const combatDataSchema = closedObjectSchema({
+  name: { type: "string" },
+  type: nonEmptyStringSchema,
+  system: freeformObjectSchema,
+  scene: { type: ["string", "null"], minLength: 1 },
+  sort: { type: "integer" },
+  flags: freeformObjectSchema
+});
+
 const combatPatchSchema = patchFrom(combatDataSchema, { omit: ["type"] });
-
-const combatIdSchema = {
-  type: "object",
-  required: ["combatId"],
-  properties: { combatId: { type: "string", minLength: 1 } },
-  additionalProperties: false
-};
 
 const combatExpectedStateProperties = {
   expectedRound: { type: "integer", minimum: 0 },
@@ -49,194 +39,115 @@ export const COMBAT_INITIATIVE_SELECTIONS = deepFreeze(["all", "npc"]);
 
 export const COMBAT_INITIATIVE_MODES = deepFreeze(["ids", ...COMBAT_INITIATIVE_SELECTIONS]);
 
-function combatAdvanceSchema() {
-  return {
-    type: "object",
-    required: ["combatId", "idempotencyKey"],
-    properties: {
-      combatId: { type: "string", minLength: 1 },
-      ...combatExpectedStateProperties,
-      ...dryRunProperty,
-      ...idempotencyKeyProperty
-    },
-    additionalProperties: false
-  };
-}
+const combatAdvanceSchema = closedObjectSchema(
+  {
+    ...combatScopeProperties,
+    ...combatExpectedStateProperties,
+    ...dryRunProperty,
+    ...idempotencyKeyProperty
+  },
+  ["combatId", "idempotencyKey"]
+);
 
-function combatActionSchema() {
-  return {
-    type: "object",
-    required: ["combatId"],
-    properties: {
-      combatId: { type: "string", minLength: 1 },
-      ...dryRunProperty,
-      ...idempotencyKeyProperty
-    },
-    additionalProperties: false
-  };
-}
+const combatActionSchema = closedObjectSchema(
+  { ...combatScopeProperties, ...dryRunProperty, ...idempotencyKeyProperty },
+  ["combatId"]
+);
 
-const combatRollInitiativeSchema = {
-  type: "object",
-  required: ["combatId", "idempotencyKey"],
-  properties: {
-    combatId: { type: "string", minLength: 1 },
-
-    combatantIds: { type: "array", minItems: 1, items: { type: "string", minLength: 1 } },
+const combatRollInitiativeSchema = closedObjectSchema(
+  {
+    ...combatScopeProperties,
+    combatantIds: { type: "array", minItems: 1, items: nonEmptyStringSchema },
     select: { type: "string", enum: [...COMBAT_INITIATIVE_SELECTIONS] },
-
-    formula: { type: "string", minLength: 1 },
+    formula: nonEmptyStringSchema,
     rollMode: { type: "string", enum: [...COMBAT_ROLL_MODES] },
     ...dryRunProperty,
     ...idempotencyKeyProperty
   },
-  additionalProperties: false
-};
+  ["combatId", "idempotencyKey"]
+);
 
-const combatSetInitiativeSchema = {
-  type: "object",
-  required: ["combatId", "combatantId", "initiative"],
-  properties: {
-    combatId: { type: "string", minLength: 1 },
-    combatantId: { type: "string", minLength: 1 },
+const combatSetInitiativeSchema = closedObjectSchema(
+  {
+    ...combatScopeProperties,
+    combatantId: nonEmptyStringSchema,
     initiative: { type: ["number", "null"] },
     ...dryRunProperty,
     ...idempotencyKeyProperty
   },
-  additionalProperties: false
-};
+  ["combatId", "combatantId", "initiative"]
+);
 
-const combatantCreateSchema = {
-  type: "object",
-  required: [], // every field has a working Foundry initial — an EMPTY combatant is legal (executed)
-  properties: {
-    type: { type: "string", minLength: 1 }, // NOT an enum — `choices` is a runtime function
-    system: freeformObjectSchema,
-
-    actorId: { type: ["string", "null"], minLength: 1 },
-    tokenId: { type: ["string", "null"], minLength: 1 },
-    sceneId: { type: ["string", "null"], minLength: 1 },
-    name: { type: "string" }, // faithful + blank-meaningful → deliberately NO minLength
-    img: { type: ["string", "null"], minLength: 1 }, // "" silently clears → minLength is the guard
-
-    initiative: { type: ["number", "null"] },
-    hidden: { type: "boolean" },
-    defeated: { type: "boolean" },
-    group: { type: ["string", "null"], minLength: 1 }, // module checks it names a group of THIS combat
-    roundJoined: { type: "integer", minimum: 1 }, // v14 only (module-gated); 0/-3/null are clamped
-    flags: freeformObjectSchema
-  },
-  additionalProperties: false
-};
+const combatantCreateSchema = closedObjectSchema({
+  type: nonEmptyStringSchema,
+  system: freeformObjectSchema,
+  actorId: { type: ["string", "null"], minLength: 1 },
+  tokenId: { type: ["string", "null"], minLength: 1 },
+  sceneId: { type: ["string", "null"], minLength: 1 },
+  name: { type: "string" },
+  img: { type: ["string", "null"], minLength: 1 },
+  initiative: { type: ["number", "null"] },
+  hidden: { type: "boolean" },
+  defeated: { type: "boolean" },
+  group: { type: ["string", "null"], minLength: 1 },
+  roundJoined: { type: "integer", minimum: 1 },
+  flags: freeformObjectSchema
+});
 
 const combatantPatchSchema = patchFrom(combatantCreateSchema, { omit: ["type", "initiative"] });
 
-const combatantGroupCreateSchema = {
-  type: "object",
-  required: [], // every field has a working initial — an unnamed empty group is legal (executed)
-  properties: {
-    type: { type: "string", minLength: 1 },
-    system: freeformObjectSchema,
-    name: { type: "string" }, // faithful + blank-meaningful → no minLength
-    img: { type: ["string", "null"], minLength: 1 }, // same silent blank→null coercion as Combatant
-
-    initiative: { type: ["number", "null"] },
-    flags: freeformObjectSchema
-    // `ownership` rejected by omission — read-only on combat.group.get, no setter.
-  },
-  additionalProperties: false
-};
+const combatantGroupCreateSchema = closedObjectSchema({
+  type: nonEmptyStringSchema,
+  system: freeformObjectSchema,
+  name: { type: "string" },
+  img: { type: ["string", "null"], minLength: 1 },
+  initiative: { type: ["number", "null"] },
+  flags: freeformObjectSchema
+});
 
 const combatantGroupPatchSchema = patchFrom(combatantGroupCreateSchema, { omit: ["type"] });
 
-const combatantIdSchema = {
-  type: "object",
-  required: ["combatId", "combatantId"],
-  properties: {
-    combatId: { type: "string", minLength: 1 },
-    combatantId: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false
-};
-
-const combatantGroupIdSchema = {
-  type: "object",
-  required: ["combatId", "groupId"],
-  properties: {
-    combatId: { type: "string", minLength: 1 },
-    groupId: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false
-};
-
 export const combatCommands = {
-  "combat.list": cmd(paginatedListSchema, { description: "List the combat encounters of the world." }),
-  "combat.get": cmd(combatIdSchema, { description: "Read one combat encounter with its combatants." }),
-  "combat.create": cmd(
-    {
-      type: "object",
-      required: ["data"],
-      properties: {
-        data: combatDataSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a combat encounter.", mutation: true }
-  ),
-  "combat.update": cmd(
-    {
-      type: "object",
-      required: ["combatId", "patch"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        patch: combatPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a combat encounter.", mutation: true }
-  ),
-  "combat.delete": cmd(
-    {
-      type: "object",
-      required: ["combatId"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete a combat encounter.", mutation: true }
-  ),
-  "combat.start": cmd(combatActionSchema(), {
+  ...crudCommands("combat", {
+    idKey: "combatId",
+    createSchema: combatDataSchema,
+    patchSchema: combatPatchSchema,
+    listSchema: paginatedListSchema,
+    descriptions: {
+      list: "List the combat encounters of the world.",
+      get: "Read one combat encounter with its combatants.",
+      create: "Create a combat encounter.",
+      update: "Patch the stored fields of a combat encounter.",
+      delete: "Delete a combat encounter."
+    }
+  }),
+  "combat.start": cmd(combatActionSchema, {
     description: "Begin an encounter at round 1, turn 0.",
     mutation: true
   }),
-  "combat.activate": cmd(combatActionSchema(), {
+  "combat.activate": cmd(combatActionSchema, {
     description: "Make an encounter the world's active one, deactivating every other active encounter.",
     mutation: true
   }),
-  "combat.next-turn": cmd(combatAdvanceSchema(), {
+  "combat.next-turn": cmd(combatAdvanceSchema, {
     description:
       "Advance a combat encounter to the next turn, rolling into the next round at the end of the order.",
     mutation: true
   }),
-  "combat.previous-turn": cmd(combatAdvanceSchema(), {
+  "combat.previous-turn": cmd(combatAdvanceSchema, {
     description:
       "Rewind a combat encounter to the previous turn, which at turn 0 rewinds the round and at round 1 unstarts the encounter.",
     mutation: true
   }),
-  "combat.next-round": cmd(combatAdvanceSchema(), {
+  "combat.next-round": cmd(combatAdvanceSchema, {
     description: "Advance a combat encounter to the next round.",
     mutation: true
   }),
-  "combat.previous-round": cmd(combatAdvanceSchema(), {
+  "combat.previous-round": cmd(combatAdvanceSchema, {
     description: "Rewind a combat encounter to the previous round, which at round 1 unstarts the encounter.",
     mutation: true
   }),
-  "combat.reset-initiative": cmd(combatActionSchema(), {
+  "combat.reset-initiative": cmd(combatActionSchema, {
     description: "Clear the initiative of every combatant in an encounter.",
     mutation: true
   }),
@@ -248,114 +159,30 @@ export const combatCommands = {
     description: "Assign an initiative value to one combatant without rolling or chat.",
     mutation: true
   }),
-  "combat.combatant.list": cmd(
-    {
-      type: "object",
-      required: ["combatId"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the combatants of an encounter." }
-  ),
-  "combat.combatant.get": cmd(combatantIdSchema, { description: "Read one combatant of an encounter." }),
-  "combat.combatant.create": cmd(
-    {
-      type: "object",
-      required: ["combatId", "data"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        data: combatantCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Add a combatant to an encounter.", mutation: true }
-  ),
-  "combat.combatant.update": cmd(
-    {
-      type: "object",
-      required: ["combatId", "combatantId", "patch"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        combatantId: { type: "string", minLength: 1 },
-        patch: combatantPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a combatant.", mutation: true }
-  ),
-  "combat.combatant.delete": cmd(
-    {
-      type: "object",
-      required: ["combatId", "combatantId"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        combatantId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a combatant from an encounter.", mutation: true }
-  ),
-  "combat.group.list": cmd(
-    {
-      type: "object",
-      required: ["combatId"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the combatant groups of an encounter." }
-  ),
-  "combat.group.get": cmd(combatantGroupIdSchema, {
-    description: "Read one combatant group of an encounter."
+  ...crudCommands("combat.combatant", {
+    scopeProperties: combatScopeProperties,
+    idKey: "combatantId",
+    createSchema: combatantCreateSchema,
+    patchSchema: combatantPatchSchema,
+    descriptions: {
+      list: "List the combatants of an encounter.",
+      get: "Read one combatant of an encounter.",
+      create: "Add a combatant to an encounter.",
+      update: "Patch the stored fields of a combatant.",
+      delete: "Remove a combatant from an encounter."
+    }
   }),
-  "combat.group.create": cmd(
-    {
-      type: "object",
-      required: ["combatId", "data"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        data: combatantGroupCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a combatant group in an encounter.", mutation: true }
-  ),
-  "combat.group.update": cmd(
-    {
-      type: "object",
-      required: ["combatId", "groupId", "patch"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        groupId: { type: "string", minLength: 1 },
-        patch: combatantGroupPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a combatant group.", mutation: true }
-  ),
-  "combat.group.delete": cmd(
-    {
-      type: "object",
-      required: ["combatId", "groupId"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        groupId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete a combatant group of an encounter.", mutation: true }
-  )
+  ...crudCommands("combat.group", {
+    scopeProperties: combatScopeProperties,
+    idKey: "groupId",
+    createSchema: combatantGroupCreateSchema,
+    patchSchema: combatantGroupPatchSchema,
+    descriptions: {
+      list: "List the combatant groups of an encounter.",
+      get: "Read one combatant group of an encounter.",
+      create: "Create a combatant group in an encounter.",
+      update: "Patch the stored fields of a combatant group.",
+      delete: "Delete a combatant group of an encounter."
+    }
+  })
 };

@@ -1,146 +1,87 @@
 import { ownershipLevelSchema, ownershipSetSchema } from "./ownership-users.js";
 import {
-  batchIdsProperty,
+  closedObjectSchema,
   cmd,
   compendiumImportSchema,
+  crudCommands,
   dryRunProperty,
   folderFilteredListSchema,
   freeformObjectSchema,
-  idempotencyKeyProperty,
   nameFilterProperty,
+  nonEmptyStringSchema,
   nullableStringSchema,
   paginationProperties,
   patchFrom
 } from "./shared.js";
 
-const playlistSoundCreateSchema = {
-  type: "object",
-  required: ["path"], // name optional — Foundry derives it from path
-  properties: {
-    name: { type: "string", minLength: 1 },
+const playlistScopeProperties = { playlistId: nonEmptyStringSchema };
+const playlistSoundScopeProperties = { playlistId: nonEmptyStringSchema, soundId: nonEmptyStringSchema };
+
+const playlistSoundCreateSchema = closedObjectSchema(
+  {
+    name: nonEmptyStringSchema,
     description: { type: "string" },
     path: { type: ["string", "null"], minLength: 1 },
-
     channel: { type: ["string", "null"], enum: ["music", "environment", "interface", null] },
     playing: { type: "boolean" },
     pausedTime: { type: ["number", "null"] },
     repeat: { type: "boolean" },
-    volume: { type: "number" }, // linear 0–1; scaling verified live
+    volume: { type: "number" },
     fade: { type: ["number", "null"] },
     sort: { type: "number" },
     flags: freeformObjectSchema
   },
-  additionalProperties: false
-};
+  ["path"]
+);
 
 const playlistSoundPatchSchema = patchFrom(playlistSoundCreateSchema);
 
-const playlistSoundIdSchema = {
-  type: "object",
-  required: ["playlistId", "soundId"],
-  properties: {
-    playlistId: { type: "string", minLength: 1 },
-    soundId: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false
-};
-
-const playlistDataSchema = {
-  type: "object",
-  required: ["name"],
-  properties: {
-    name: { type: "string", minLength: 1 },
+const playlistDataSchema = closedObjectSchema(
+  {
+    name: nonEmptyStringSchema,
     description: { type: "string" },
-    mode: { type: "number", enum: [-1, 0, 1, 2] }, // PLAYLIST_MODES (verified v13)
+    mode: { type: "number", enum: [-1, 0, 1, 2] },
     playing: { type: "boolean" },
     fade: { type: ["number", "null"] },
-    channel: { type: "string", enum: ["music", "environment", "interface"] }, // AUDIO_CHANNELS keys (verified v13)
-    sorting: { type: "string", enum: ["a", "m"] }, // PLAYLIST_SORT_MODES (verified v13)
+    channel: { type: "string", enum: ["music", "environment", "interface"] },
+    sorting: { type: "string", enum: ["a", "m"] },
     seed: { type: ["number", "null"] },
     folder: nullableStringSchema,
     sort: { type: "number" },
     flags: freeformObjectSchema,
     sounds: { type: "array", items: playlistSoundCreateSchema }
   },
-  additionalProperties: false
-};
+  ["name"]
+);
 
-// NO `sounds` on patch (fields-only update; embedded sound writes → playlist.sound.*)
+// Embedded sound mutations go through playlist.sound.*, never a whole-playlist patch.
 const playlistPatchSchema = patchFrom(playlistDataSchema, { omit: ["sounds"] });
 
-const playlistIdSchema = {
-  type: "object",
-  required: ["playlistId"],
-  properties: { playlistId: { type: "string", minLength: 1 } },
-  additionalProperties: false
-};
+const playlistActionSchema = closedObjectSchema({ ...playlistScopeProperties, ...dryRunProperty }, [
+  "playlistId"
+]);
+
+const playlistSoundActionSchema = closedObjectSchema({ ...playlistSoundScopeProperties, ...dryRunProperty }, [
+  "playlistId",
+  "soundId"
+]);
 
 export const playlistCommands = {
-  "playlist.list": cmd(folderFilteredListSchema, {
-    description: "List the playlists with optional name and folder filters and pagination."
+  ...crudCommands("playlist", {
+    idKey: "playlistId",
+    createSchema: playlistDataSchema,
+    patchSchema: playlistPatchSchema,
+    listSchema: folderFilteredListSchema,
+    descriptions: {
+      list: "List the playlists with optional name and folder filters and pagination.",
+      get: "Read one playlist with its sounds.",
+      "get-many": "Read several playlists by id in one request.",
+      create: "Create a playlist.",
+      update: "Patch the stored fields of a playlist.",
+      delete: "Delete a playlist.",
+      clone: "Duplicate a playlist, optionally with field overrides."
+    }
   }),
-  "playlist.get": cmd(playlistIdSchema, { description: "Read one playlist with its sounds." }),
-  "playlist.get-many": cmd(
-    {
-      type: "object",
-      required: ["ids"],
-      properties: { ...batchIdsProperty },
-      additionalProperties: false
-    },
-    { description: "Read several playlists by id in one request." }
-  ),
-  "playlist.create": cmd(
-    {
-      type: "object",
-      required: ["data"],
-      properties: {
-        data: playlistDataSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a playlist.", mutation: true }
-  ),
-  "playlist.update": cmd(
-    {
-      type: "object",
-      required: ["playlistId", "patch"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        patch: playlistPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a playlist.", mutation: true }
-  ),
-  "playlist.delete": cmd(
-    {
-      type: "object",
-      required: ["playlistId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete a playlist.", mutation: true }
-  ),
-  "playlist.clone": cmd(
-    {
-      type: "object",
-      required: ["playlistId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        patch: playlistPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a playlist, optionally with field overrides.", mutation: true }
-  ),
   "playlist.import-from-compendium": cmd(compendiumImportSchema(playlistPatchSchema), {
     description: "Import a playlist from a compendium pack into the world.",
     mutation: true
@@ -149,141 +90,52 @@ export const playlistCommands = {
     description: "Set the default and per-user ownership levels of a playlist.",
     mutation: true
   }),
-  "playlist.sound.list": cmd(
-    {
-      type: "object",
-      required: [],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        path: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the sounds of a playlist." }
-  ),
-  "playlist.sound.get": cmd(playlistSoundIdSchema, { description: "Read one sound of a playlist." }),
-  "playlist.sound.create": cmd(
-    {
-      type: "object",
-      required: ["playlistId", "data"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        data: playlistSoundCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Add a sound to a playlist.", mutation: true }
-  ),
-  "playlist.sound.update": cmd(
-    {
-      type: "object",
-      required: ["playlistId", "soundId", "patch"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 },
-        patch: playlistSoundPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a playlist sound.", mutation: true }
-  ),
-  "playlist.sound.delete": cmd(
-    {
-      type: "object",
-      required: ["playlistId", "soundId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a sound from a playlist.", mutation: true }
-  ),
-  "playlist.sound.clone": cmd(
-    {
-      type: "object",
-      required: ["playlistId", "soundId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 },
-        patch: playlistSoundPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a sound within its playlist.", mutation: true }
-  ),
-  "playlist.play": cmd(
-    {
-      type: "object",
-      required: ["playlistId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Start playback of a playlist.", mutation: true }
-  ),
-  "playlist.stop": cmd(
-    {
-      type: "object",
-      required: ["playlistId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Stop playback of a playlist.", mutation: true }
-  ),
+  ...crudCommands("playlist.sound", {
+    scopeProperties: playlistScopeProperties,
+    idKey: "soundId",
+    createSchema: playlistSoundCreateSchema,
+    patchSchema: playlistSoundPatchSchema,
+    listSchema: closedObjectSchema({
+      ...playlistScopeProperties,
+      ...nameFilterProperty,
+      path: nonEmptyStringSchema,
+      ...paginationProperties
+    }),
+    descriptions: {
+      list: "List the sounds of a playlist.",
+      get: "Read one sound of a playlist.",
+      create: "Add a sound to a playlist.",
+      update: "Patch the stored fields of a playlist sound.",
+      delete: "Remove a sound from a playlist.",
+      clone: "Duplicate a sound within its playlist."
+    }
+  }),
+  "playlist.play": cmd(playlistActionSchema, {
+    description: "Start playback of a playlist.",
+    mutation: true
+  }),
+  "playlist.stop": cmd(playlistActionSchema, {
+    description: "Stop playback of a playlist.",
+    mutation: true
+  }),
   "playlist.playNext": cmd(
-    {
-      type: "object",
-      required: ["playlistId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-
-        soundId: { type: "string", minLength: 1 },
-
+    closedObjectSchema(
+      {
+        ...playlistScopeProperties,
+        soundId: nonEmptyStringSchema,
         direction: { enum: [1, -1] },
         ...dryRunProperty
       },
-      additionalProperties: false
-    },
+      ["playlistId"]
+    ),
     { description: "Advance a playing playlist to the next or previous sound.", mutation: true }
   ),
-  "playlist.sound.play": cmd(
-    {
-      type: "object",
-      required: ["playlistId", "soundId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Start playback of one sound in a playlist.", mutation: true }
-  ),
-  "playlist.sound.stop": cmd(
-    {
-      type: "object",
-      required: ["playlistId", "soundId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Stop playback of one sound in a playlist.", mutation: true }
-  )
+  "playlist.sound.play": cmd(playlistSoundActionSchema, {
+    description: "Start playback of one sound in a playlist.",
+    mutation: true
+  }),
+  "playlist.sound.stop": cmd(playlistSoundActionSchema, {
+    description: "Stop playback of one sound in a playlist.",
+    mutation: true
+  })
 };
