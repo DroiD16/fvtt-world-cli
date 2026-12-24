@@ -68,12 +68,6 @@ fvtt-world-cli scene token list --scene-id <sceneId> --json
 fvtt-world-cli scene token get --scene-id <sceneId> --token-id <tokenId> --json
 ```
 
-### Edit an effect
-
-Read the effect first. Changes live in `system.changes`, and each change has a string `type`
-such as `add`. To edit the list, send the complete updated array in `system.changes`. The
-top-level `changes` field in the result mirrors that list.
-
 ### Build a scene with levels
 
 Each level has its own map. Pass the levels when you create the scene.
@@ -92,14 +86,12 @@ update --scene-id <sceneId> --initial-level <levelId>`; `--patch-json '{"initial
 back to the first level. A scene keeps at least one level, so `scene level delete` and `delete-many`
 refuse to remove the last one.
 
-Set `background.src`, `background.color`, `foreground.src` and `fog.src` on the level. On the scene,
-set `fog.mode` to control exploration. In `fog.colors`, Foundry accepts hex strings, numeric colors
-and RGB arrays such as `[1, 0, 0]`. To clear the reset timestamp, pass `--patch-json '{"fog":{"-=reset":null}}'`.
+Set `background.src`, `foreground.src` and `fog.src` on the level. Set `fog.mode` on the scene
+to control exploration.
 
 Deleting a level also deletes its tokens and every placeable that exists only on that level. A dry
 run does not list them. Before deleting, check each token's `level` and the other placeables'
-`levels`. Set `level` to one id. For `levels`, pass one id or an array of ids. Both fields accept
-string or integer ids. An empty `levels` array makes the placeable appear on every level.
+`levels`. An empty `levels` array makes the placeable appear on every level.
 
 ### Look at a scene
 

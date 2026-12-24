@@ -310,26 +310,7 @@ mirror may accompany it. List responses use smaller projections than single-docu
 filters apply before pagination. Previewed documents have no persistent identity, so an id
 observed during a preview must not be reused.
 
-Scene maps belong to levels. Pass `levels` on `scene.create` or write a level using
-`scene.level.*`. Scene writes reject `background`, `fog.overlay` and `fog.exploration` with
-`INVALID_PARAMS`. Use `fog.mode` to configure exploration.
-
-A token's `level` takes one id. Other placeables take one id or an array in `levels` and return
-an array. An empty array means all levels. Both fields accept string or integer ids and return
-string ids. Use strings to preserve leading zeros and avoid rounding. Repeating the current
-level assignment leaves it unchanged, even when the patch updates another field.
-
-For tiles, ambient sounds, drawings and lights, Foundry converts numeric names to strings.
-Detail, list and batch create or update results include the stored `name` for these documents.
-
-`scene.snapshot` returns the rendered `levelId`, `layers`, `transform`, `view` and `image`.
-`scene.thumbnail.generate` reports `thumb`, `storedPath`, `sizeBytes`, `outputWidth`,
-`outputHeight` and `persisted` under `thumbnail`.
-
-ActiveEffect details include the stored `start`, `duration`, `showIcon` and `system` fields.
-The top-level `changes` array mirrors `system.changes` and defaults to `[]`. Effect lists count
-the same entries in `changeCount`. Compendium reads with `include: ["effects"]` use the same
-projection and leave the raw `document` unchanged.
+In ActiveEffect details, the top-level `changes` array mirrors `system.changes` and defaults to `[]`.
 
 World document reads carry `compendiumSource` and `duplicateSource`, hoisted from Foundry's
 `_stats` and `null` when absent.

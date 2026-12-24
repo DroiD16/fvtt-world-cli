@@ -14,11 +14,6 @@ World CLI release.
   It logs a deprecation warning in the GM browser console for each key. The bridge passes them
   through unchanged.
 
-## Operating systems
-
-The live smoke tests run the CLI and MCP server on Linux. They connect directly to the MCP
-server over stdio. Agent apps, Windows and macOS have not been verified.
-
 ## When an operation is unavailable
 
 `UNSUPPORTED_OPERATION` means the connected Foundry runtime cannot perform the requested operation.
