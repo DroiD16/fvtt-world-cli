@@ -16,7 +16,6 @@ import {
   APPROVAL_AWAIT_PARK_CAP_MS,
   AUDIT_FILE_SCOPES,
   APPROVAL_PENDING_MAX,
-  COMMAND_FAMILIES,
   DAEMON_HTTP_BODY_MAX_BYTES,
   DAEMON_HTTP_ERROR_SCHEMA,
   DAEMON_HTTP_ROUTES,
@@ -35,7 +34,6 @@ import {
   getCommandDescription,
   getCommandMetadata,
   hasSideEffect,
-  isMutationCommand,
   isReadOnlyCommand,
   parseDaemonStopCloseReason,
   supportsDryRun,
@@ -8483,18 +8481,9 @@ describe("command descriptions and metadata", () => {
     expect(() => cmd({ type: "object" }, { description: "   " })).toThrow(/description/);
   });
 
-  it("derives the family list from the registry prefixes", () => {
-    expect([...COMMAND_FAMILIES]).toEqual([...new Set(COMMAND_NAMES.map((name) => name.split(".")[0]))]);
+  it("names a command family by its first segment", () => {
     expect(familyOf("scene.token.item.effect.list")).toBe("scene");
-    for (const name of COMMAND_NAMES) expect(COMMAND_FAMILIES).toContain(familyOf(name));
-  });
-
-  it("keeps isMutationCommand aligned with the mutation flag of every entry", () => {
-    for (const name of COMMAND_NAMES) {
-      expect(isMutationCommand(name), name).toBe(COMMAND_DEFINITIONS[name].mutation === true);
-      expect(isMutationCommand(name), name).toBe(WRITE_COMMANDS.includes(name));
-    }
-    expect(isMutationCommand("nope.command")).toBe(false);
+    for (const name of COMMAND_NAMES) expect(familyOf(name)).toBe(name.split(".")[0]);
   });
 
   it("stores sideEffect only on non-mutating commands whose effect is not a document write", () => {

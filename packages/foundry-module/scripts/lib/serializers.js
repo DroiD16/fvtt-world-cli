@@ -396,8 +396,6 @@ export function serializePlaylistSummary(playlist) {
   };
 }
 
-const DERIVED_RESULT_FIELDS = Object.freeze(["name", "img", "documentUuid"]);
-
 /**
  * @param {any} data
  * @param {any} result
@@ -513,8 +511,6 @@ export function serializeTableResultSummary(result, table = null) {
     tableName: parent?.name ?? null
   };
 }
-
-const DERIVED_COMBATANT_FIELDS = Object.freeze(["name", "img", "initiative", "actorId", "group"]);
 
 const COMBATANT_ABSENT_FIELD_VALUES = Object.freeze({ name: "" });
 
@@ -689,8 +685,6 @@ export function serializeCombatSummary(combat) {
     groupCount: embeddedCount(combat?.groups, data.groups)
   };
 }
-
-const DERIVED_CARD_FIELDS = Object.freeze(["name", "back", "origin"]);
 
 /**
  * @param {any} data

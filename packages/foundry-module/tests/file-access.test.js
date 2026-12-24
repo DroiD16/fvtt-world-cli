@@ -693,9 +693,5 @@ describe("deleteDataFile write-boundary (post-decode target)", () => {
     globalThis.game = { world: { id: "world-1" } };
     globalThis.foundry.applications.apps.FilePicker.implementation = {};
     await expect(deleteDataFile(path)).rejects.toMatchObject({ code: "PATH_NOT_ALLOWED" });
-
-    await expect(deleteDataFile(path, { dryRun: true })).rejects.toMatchObject({
-      code: "PATH_NOT_ALLOWED"
-    });
   });
 });

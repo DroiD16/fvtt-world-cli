@@ -6115,12 +6115,8 @@ function familyOf(name) {
   const separator = name.indexOf(".");
   return separator === -1 ? name : name.slice(0, separator);
 }
-var COMMAND_FAMILIES = deepFreeze([...new Set(COMMAND_NAMES.map((name) => familyOf(name)))]);
 function getCommandDescription(name) {
   return getCommandDefinition(name)?.description ?? null;
-}
-function isMutationCommand(name) {
-  return getCommandDefinition(name)?.mutation === true;
 }
 function hasSideEffect(name) {
   const definition = getCommandDefinition(name);
@@ -6385,10 +6381,6 @@ function validateHelloMessage(message) {
     errors
   };
 }
-function validateClientHello(message) {
-  const errors = validateSchema(CLIENT_HELLO_SCHEMA, message);
-  return { ok: errors.length === 0, errors };
-}
 function validatePairingRequest(message) {
   const errors = validateSchema(PAIRING_REQUEST_SCHEMA, message);
   return { ok: errors.length === 0, errors };
@@ -6597,16 +6589,6 @@ function getInvalidMessageError(errors) {
     code: ERROR_CODES.INVALID_MESSAGE,
     message: "Invalid bridge message",
     details: {
-      errors
-    }
-  });
-}
-function getInvalidParamsError(command, errors) {
-  return createProtocolError({
-    code: ERROR_CODES.INVALID_PARAMS,
-    message: `Invalid params for ${command}`,
-    details: {
-      command,
       errors
     }
   });
@@ -7269,7 +7251,6 @@ export {
   COMBAT_ROLL_MODES,
   COMBAT_TRANSITIONS,
   COMMAND_DEFINITIONS,
-  COMMAND_FAMILIES,
   COMMAND_NAMES,
   COMMAND_QUERY_MISS_HINT,
   COMMAND_RESPONSE_SCHEMA,
@@ -7390,12 +7371,10 @@ export {
   getCommandMetadata,
   getInvalidCommandError,
   getInvalidMessageError,
-  getInvalidParamsError,
   getProtocolVersionError,
   hasSideEffect,
   isDestructiveCommand,
   isKnownCommand,
-  isMutationCommand,
   isReadOnlyCommand,
   isWriteCommand,
   normalizeComparableProtocolVersion,
@@ -7404,7 +7383,6 @@ export {
   parseDaemonStopCloseReason,
   resolveEffectiveLimits,
   supportsDryRun,
-  validateClientHello,
   validateCommandRequest,
   validateDaemonHttpError,
   validateDaemonInfo,

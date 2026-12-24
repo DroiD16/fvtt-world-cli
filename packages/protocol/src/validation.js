@@ -1,6 +1,5 @@
 import {
   COMMAND_DEFINITIONS,
-  CLIENT_HELLO_SCHEMA,
   DAEMON_OPERATION_DEFINITIONS,
   DAEMON_REQUEST_SCHEMA,
   HELLO_SCHEMA,
@@ -300,11 +299,6 @@ export function validateHelloMessage(message) {
   };
 }
 
-export function validateClientHello(message) {
-  const errors = validateSchema(CLIENT_HELLO_SCHEMA, message);
-  return { ok: errors.length === 0, errors };
-}
-
 export function validatePairingRequest(message) {
   const errors = validateSchema(PAIRING_REQUEST_SCHEMA, message);
   return { ok: errors.length === 0, errors };
@@ -577,17 +571,6 @@ export function getInvalidMessageError(errors) {
     code: ERROR_CODES.INVALID_MESSAGE,
     message: "Invalid bridge message",
     details: {
-      errors
-    }
-  });
-}
-
-export function getInvalidParamsError(command, errors) {
-  return createProtocolError({
-    code: ERROR_CODES.INVALID_PARAMS,
-    message: `Invalid params for ${command}`,
-    details: {
-      command,
       errors
     }
   });
