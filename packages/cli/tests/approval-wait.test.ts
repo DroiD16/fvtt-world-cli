@@ -292,7 +292,7 @@ describe("approval wait", () => {
     expect(harness.sleeps).toEqual([500, 1_000]);
   });
 
-  it("surfaces the last transport failure once the approval deadline has passed", async () => {
+  it("reports an unknown outcome when transport retries run out", async () => {
     const harness = createHarness([
       transportEnvelope(ERROR_CODES.BRIDGE_NOT_READY),
       transportEnvelope(ERROR_CODES.DAEMON_UNAVAILABLE)
@@ -310,7 +310,10 @@ describe("approval wait", () => {
     });
 
     const envelope = await first;
-    expect(envelope.error?.code).toBe(ERROR_CODES.DAEMON_UNAVAILABLE);
+    expect(envelope.error).toMatchObject({
+      code: ERROR_CODES.APPROVAL_UNKNOWN,
+      details: { pollError: ERROR_CODES.DAEMON_UNAVAILABLE, indeterminate: true, approvalId: APPROVAL_ID }
+    });
     expect(harness.calls).toHaveLength(2);
   });
 
@@ -348,7 +351,10 @@ describe("approval wait", () => {
       }
     });
 
-    expect(envelope.error?.code).toBe(ERROR_CODES.BRIDGE_TIMEOUT);
+    expect(envelope.error).toMatchObject({
+      code: ERROR_CODES.APPROVAL_UNKNOWN,
+      details: { pollError: ERROR_CODES.BRIDGE_TIMEOUT, indeterminate: true, approvalId: APPROVAL_ID }
+    });
     expect(harness.calls).toHaveLength(2);
   });
 

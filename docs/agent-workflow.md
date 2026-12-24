@@ -124,7 +124,9 @@ outcome and wait for direction. `APPROVAL_QUEUE_FULL` can clear after earlier de
 changed or disappeared after review, and nothing ran. Read it again and re-send the command only if
 its current content still matches the task.
 `APPROVAL_UNKNOWN` and unconfirmed cancellation are indeterminate. Inspect affected documents
-before deciding whether a new operation with a fresh key is needed.
+before deciding whether a new operation with a fresh key is needed. If MCP reports
+`details.pollError`, retry `approval_await` in the same session once connected, using the returned
+`approvalId`. The original command may already have run.
 
 For `INTERNAL_ERROR` with `partial: true` or `indeterminate: true`, read affected state before
 retrying. `changedFields` lists top-level fields observed to change, not fully applied nested

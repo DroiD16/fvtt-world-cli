@@ -35,6 +35,48 @@ function scope(ms = 100) {
 afterEach(() => vi.useRealTimers());
 
 describe("MCP approval continuation", () => {
+  it.each(["actor.update", "file.read"])(
+    "resumes %s after a lost approval poll without resending the command",
+    async (command) => {
+      const initial = pending();
+      initial.error!.details = { ...initial.error!.details, command, expiresAt: Date.now() - 60000 };
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce(initial)
+        .mockResolvedValueOnce(localErrorEnvelope("BRIDGE_NOT_READY", "offline"))
+        .mockResolvedValueOnce(
+          localSuccessEnvelope({
+            status: "resolved",
+            outcome: "approved",
+            response: localSuccessEnvelope({ saved: true })
+          })
+        );
+      const manager = createApprovalManager(harness(send));
+      const finalize = vi.fn(async () => ({ saved: true }));
+      const failed = await manager.execute(
+        command,
+        {},
+        scope(),
+        command === "file.read" ? { finalize, tool: "file_download" } : {}
+      );
+      expect(failed.operation).toMatchObject({
+        outcome: "indeterminate",
+        requestId: "initial-request",
+        error: { code: "APPROVAL_UNKNOWN" }
+      });
+      const id = (failed.operation.approval as { approvalId: string }).approvalId;
+      expect(failed.data).toMatchObject({
+        error: { details: { approvalId: id, pollError: "BRIDGE_NOT_READY" } }
+      });
+      if (command === "file.read") expect(JSON.stringify(failed)).not.toContain(approvalId);
+      expect((await manager.await(id, scope())).operation).toMatchObject({
+        status: "succeeded",
+        requestId: "initial-request"
+      });
+      expect(send.mock.calls.map(([r]) => r.command)).toEqual([command, "approval.await", "approval.await"]);
+      expect(finalize).toHaveBeenCalledTimes(command === "file.read" ? 1 : 0);
+    }
+  );
   it("returns pending at the original deadline and resumes the correlated result", async () => {
     vi.useFakeTimers();
     const terminal = {

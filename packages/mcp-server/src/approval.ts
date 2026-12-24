@@ -202,6 +202,17 @@ export function createApprovalManager(
     if (!context.wait) return pendingResult(context);
     const outcome = await context.wait.poll({ ...call, once });
     if (outcome.kind === "pending") return pendingResult(context);
+    if (outcome.kind === "unconfirmed") {
+      const id = context.adapterId ?? context.pending!.approvalId;
+      return settle(
+        { ...context },
+        localErrorEnvelope(
+          "APPROVAL_UNKNOWN",
+          "The approval result could not be retrieved. Retry approval_await with the same approvalId after reconnecting. Check the original operation before considering any repeat.",
+          { ...outcome.envelope.error?.details, approvalId: id }
+        )
+      );
+    }
     if (outcome.outcome) context.approvalOutcome = outcome.outcome;
     return finish(context, outcome.envelope, call);
   }

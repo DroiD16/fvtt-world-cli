@@ -518,9 +518,11 @@ The wait has two phases because the decision can outlast a normal request timeou
 - `APPROVAL_QUEUE_FULL` means the module refused admission before display or execution. Its `reason`
   is `pending-count`, `pending-bytes`, or `retained-count`. The request is safe to retry after earlier
   approvals clear.
-- `APPROVAL_UNKNOWN` means the module no longer holds that approval. Reloading the GM client, ending
-  its bridge session, or expiry can remove the state. The command may not have started, or it may have
-  completed. Read world state before another write.
+- `APPROVAL_UNKNOWN` means the caller cannot determine the outcome. The module can lose the
+  approval on reload, session end or expiry. The CLI and MCP also report this code when a transport
+  error prevents polling more than 30 seconds past the approval deadline. In that case
+  `details.pollError` holds the transport error code. MCP keeps the continuation available for
+  another `approval_await` within its retention window. Read world state before another write.
 - For `macro.execute`, approval binds the body and type captured at admission. Drift or a missing
   capture prevents execution and returns `APPROVAL_STALE` in the approved outcome's `response`.
   Drift details include `macroId`, `requestedMacroId`, and `drifted`, which names `body`, `type`,

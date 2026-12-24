@@ -60,7 +60,10 @@ export interface ApprovalPollOptions {
 
 export type ApprovalOutcome = "approved" | "denied" | "timeout" | "cancelled";
 
-export type ApprovalPollResult = SettledStep | { kind: "pending"; pending: PendingApproval };
+export type ApprovalPollResult =
+  | SettledStep
+  | { kind: "pending"; pending: PendingApproval }
+  | { kind: "unconfirmed"; envelope: CommandResponseEnvelope };
 
 export interface ApprovalWait {
   pending: PendingApproval;
@@ -142,6 +145,16 @@ export function createApprovalWait({
         "idempotency key.",
       { approvalId, command, ...details }
     );
+  }
+
+  function lostPoll(failure: CommandResponseEnvelope): ApprovalPollResult {
+    return {
+      kind: "unconfirmed",
+      envelope: indeterminate("The approval result could not be retrieved after the retry window.", {
+        pollError: failure.error?.code,
+        indeterminate: true
+      })
+    };
   }
 
   function outcomeEnvelope(outcome: string): CommandResponseEnvelope {
@@ -377,6 +390,8 @@ export function createApprovalWait({
         if (step.kind === "settled") {
           return step;
         }
+        if (step.kind === "transport" && !interrupted() && now() > expiresAt + APPROVAL_RETRY_MARGIN_MS)
+          return lostPoll(step.envelope);
         if (once) {
           return stillPending;
         }
@@ -392,10 +407,6 @@ export function createApprovalWait({
 
         if (interrupted()) {
           return stillPending;
-        }
-
-        if (now() > expiresAt + APPROVAL_RETRY_MARGIN_MS) {
-          return { kind: "settled", envelope: step.envelope };
         }
 
         await boundedSleep(retryDelayMs);
@@ -416,7 +427,7 @@ export function createApprovalWait({
             return stillPending;
           }
           if (failure !== null && now() > expiresAt + APPROVAL_RETRY_MARGIN_MS) {
-            return { kind: "settled", envelope: toTransportErrorEnvelope(failure) };
+            return lostPoll(toTransportErrorEnvelope(failure));
           }
         }
       }
@@ -483,7 +494,7 @@ export async function awaitApprovalOutcome({
 
   try {
     const outcome = await Promise.race([wait.poll({ signal: pollAbort.signal }), cancellation]);
-    if (outcome.kind === "settled") {
+    if (outcome.kind !== "pending") {
       return outcome.envelope;
     }
     return (await cancellation).envelope;
