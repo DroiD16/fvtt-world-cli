@@ -49,6 +49,18 @@ describe("scene placeable handler factory", () => {
     const handlers = FAMILY_FACTORIES[prefix]();
     expect(directVerbs(Object.keys(handlers), prefix)).toEqual(directVerbs(COMMAND_NAMES, prefix));
   });
+
+  it.each(["update", "clone"])("keeps the %s preview if the source tile disappears", async (verb) => {
+    installFakeFoundry();
+    const preview = createSceneTileHandlers()[`scene.tile.${verb}`]({
+      sceneId: "scene-1",
+      tileId: "tile-a",
+      patch: { x: 500 },
+      dryRun: true
+    });
+    globalThis.game.scenes.get("scene-1").tiles.delete("tile-a");
+    await expect(preview).resolves.toMatchObject({ dryRun: true, tile: { x: 500 } });
+  });
 });
 
 describe("scene placeable capability gate", () => {

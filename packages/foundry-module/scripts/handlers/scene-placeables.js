@@ -28,7 +28,7 @@ export function createScenePlaceableHandlers({
   notFoundCode,
   serialize,
   serializeSummary,
-  serializePreview = serialize,
+  serializePreview,
   listFilter,
   sequentialCreate,
   prepareCreate,
@@ -51,6 +51,7 @@ export function createScenePlaceableHandlers({
   const deleteCommand = `${prefix}.delete-many`;
 
   const collectionOf = (scene) => getSceneEmbeddedCollection(scene, type);
+  const preview = serializePreview ?? serialize;
   const storedDocument = (params) =>
     getSceneEmbeddedById(params.sceneId, type, params[idField], notFoundCode, idField).document;
 
@@ -82,7 +83,7 @@ export function createScenePlaceableHandlers({
       if (isDryRun(params)) {
         return dryRunResponse({
           sceneId: params.sceneId,
-          [resultKey]: serializePreview(document, params, null)
+          [resultKey]: preview(document, params, null)
         });
       }
       return { sceneId: params.sceneId, [resultKey]: serialize(document, params) };
@@ -90,7 +91,7 @@ export function createScenePlaceableHandlers({
 
     async [`${prefix}.update`](params) {
       assertSupported?.(getSceneById(params.sceneId));
-      const document = await updateSceneEmbedded(
+      const { document, stored } = await updateSceneEmbedded(
         params.sceneId,
         type,
         params[idField],
@@ -102,7 +103,7 @@ export function createScenePlaceableHandlers({
       if (isDryRun(params)) {
         return dryRunResponse({
           sceneId: params.sceneId,
-          [resultKey]: serializePreview(document, params, storedDocument(params))
+          [resultKey]: preview(document, params, stored)
         });
       }
       return { sceneId: params.sceneId, [resultKey]: serialize(document, params) };
@@ -122,7 +123,7 @@ export function createScenePlaceableHandlers({
       if (isDryRun(params)) {
         return dryRunResponse({
           sceneId: params.sceneId,
-          [resultKey]: serializePreview(clone, params, storedDocument(params))
+          [resultKey]: preview(clone, params, serializePreview ? storedDocument(params) : null)
         });
       }
       return { sceneId: params.sceneId, [resultKey]: serialize(clone, params) };

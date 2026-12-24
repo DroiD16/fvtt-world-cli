@@ -269,7 +269,10 @@ export async function updateSceneEmbedded(
     details: { sceneId, [idField]: embeddedId },
     dryRun
   });
-  return dryRun ? updated : getSceneEmbeddedCollection(scene, type).get(embeddedId);
+  return {
+    document: dryRun ? updated : getSceneEmbeddedCollection(scene, type).get(embeddedId),
+    stored: document
+  };
 }
 
 export async function deleteSceneEmbedded(

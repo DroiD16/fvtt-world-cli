@@ -257,7 +257,6 @@ export function assertDocumentDeleteCommitted({
  */
 
 /**
- * Returns the document to report: the merged preview in a dry run, the written document otherwise.
  * @param {DocumentWriteTarget & {
  *   patch: Record<string, any>,
  *   write?: (payload: Record<string, any>) => Promise<any>,
