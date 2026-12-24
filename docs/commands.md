@@ -373,7 +373,9 @@ managed daemon's idle grace when starting it.
 
 `scene.snapshot` and `canvas.capture` return an MCP image block alongside the JSON metadata.
 `scene.thumbnail.generate` includes the image when you set `includeThumb: true` on a real write.
-These images have separate [size limits](protocol.md#mcp-adapter) and need no local directory.
+Read the metadata from the first text block of an image response. These images have separate
+[size limits](protocol.md#mcp-adapter) and need no local directory. If a capture returns
+`MCP_IMAGE_TOO_LARGE`, reduce `size` or request WebP.
 
 The tools are:
 

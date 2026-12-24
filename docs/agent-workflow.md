@@ -206,7 +206,8 @@ successful write. Recover information with reads; never repeat a mutation just t
 A result too large to cache still preserves the reported outcome and its limitations.
 
 For `scene.snapshot` and `canvas.capture`, open the CLI's `image.path` or inspect the MCP image
-block in the completed call. Request a smaller `size` if the client cannot display a large image.
+block in the completed call. Read its metadata from the first text block. For
+`MCP_IMAGE_TOO_LARGE`, request a smaller `size` or set `format` to `webp` on the next capture.
 `scene.thumbnail.generate` saves a thumbnail in Foundry. Set `includeThumb: true` to see it in
 the MCP response. `result_fetch` retrieves only the accompanying JSON.
 

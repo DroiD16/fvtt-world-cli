@@ -226,7 +226,12 @@ async function call(session, name, args = {}, onDispatch = () => {}) {
       { name, arguments: args },
       { timeout: CALL_TIMEOUT_MS, ...(watchdog.cleanupPhase ? {} : { signal: interruption.signal }) }
     );
-    return { isError: result.isError === true, content: result.structuredContent ?? null };
+    const text = result.content?.[0];
+    const image = result.content?.[1];
+    const content =
+      result.structuredContent ??
+      (text?.type === "text" && image?.type === "image" ? JSON.parse(text.text) : null);
+    return { isError: result.isError === true, content };
   } catch (error) {
     if (!watchdog.cleanupPhase && interruption.signal.aborted) {
       throw new InterruptError(`${interruption.signal.reason} received; cleanup still executes.`);

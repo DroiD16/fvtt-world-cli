@@ -122,7 +122,7 @@ export async function createMcpServer(options: McpServerOptions) {
                   ctx.mcpReq.signal
                 )
               : undefined;
-            return results.deliver(
+            return results.deliverToClient(
               result.operation,
               guidance ? { ...(result.data as object), userGuidance: guidance } : result.data,
               result.isError

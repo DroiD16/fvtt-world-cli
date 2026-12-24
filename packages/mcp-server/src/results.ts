@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { SERVER_INFO_META_KEY, type ImageContent } from "@modelcontextprotocol/server";
+import {
+  SERVER_INFO_META_KEY,
+  STDIO_DEFAULT_MAX_BUFFER_SIZE,
+  type ImageContent
+} from "@modelcontextprotocol/server";
 import {
   PROTOCOL_VERSION,
   RENDERED_IMAGE_MAX_BYTES,
@@ -8,6 +12,7 @@ import {
 
 import { McpAdapterError } from "./errors.js";
 
+const MAX_IMAGE_RESULT_BYTES = STDIO_DEFAULT_MAX_BUFFER_SIZE - 64 * 1024;
 export const DEFAULT_INLINE_RESULT_BYTES = 32 * 1024;
 export const MCP_SERVER_INFO = { name: "fvtt-world-cli", version: PROTOCOL_VERSION };
 
@@ -27,6 +32,7 @@ export interface ResultEnvelope {
     nextOffset?: number;
     complete?: boolean;
     reason?: string;
+    hint?: string;
     omittedOperationFields?: string[];
   };
 }
@@ -178,6 +184,15 @@ export class ResultStore {
     return result;
   }
 
+  deliverToClient(operation: Operation, data: unknown, isError = false) {
+    const result = this.deliver(operation, data, isError);
+    if (result.content.length === 1) return result;
+    const { structuredContent, ...image } = result;
+    if (resultByteLength(image) > MAX_IMAGE_RESULT_BYTES)
+      return this.unavailable(operation, "MCP_IMAGE_TOO_LARGE");
+    return image;
+  }
+
   private deliverJson(operation: Operation, data: unknown, isError: boolean): McpToolResult {
     const source = cloneOperation(operation);
     const json = JSON.stringify(data ?? null);
@@ -209,6 +224,8 @@ export class ResultStore {
 
   unavailable(operation: Operation, reason: string, isError = false): McpToolResult {
     const delivery: ResultEnvelope["delivery"] = { mode: "unavailable", reason };
+    if (reason === "MCP_IMAGE_TOO_LARGE")
+      delivery.hint = "Request a smaller size or use WebP for the capture.";
     const full = wrap({ operation, delivery }, isError);
     if (resultByteLength(full) <= this.inlineResultBytes) return full;
     const { path, destinationPath, ...identity } = operation;

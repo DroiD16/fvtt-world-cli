@@ -90,15 +90,34 @@ describe("MCP tools", () => {
       name: "command_read",
       arguments: { name, params: name === "scene.snapshot" ? { sceneId: "s" } : { format: "png" } }
     });
-    expect(result.structuredContent).toEqual({
+    expect(result.structuredContent).toBeUndefined();
+    const text = (result.content[0] as { text: string }).text;
+    expect(JSON.parse(text)).toEqual({
       operation: expect.objectContaining({ command: name }),
       data: metadata,
       delivery: { mode: "inline" }
     });
     expect(result.content).toEqual([
-      { type: "text", text: JSON.stringify(result.structuredContent) },
+      { type: "text", text },
       { type: "image", mimeType, data: bytes }
     ]);
+  });
+  it("keeps the connection usable when base64 would overflow the stdio buffer", async () => {
+    const { client, send } = await harness(DEFAULT_INLINE_RESULT_BYTES);
+    const bytes = Buffer.alloc(7.5 * 1024 * 1024).toString("base64");
+    send.mockResolvedValueOnce(
+      localSuccessEnvelope({ image: { dataUrl: "data:image/png;base64," + bytes } })
+    );
+    const result = await client.callTool({
+      name: "command_read",
+      arguments: { name: "canvas.capture", params: { format: "png" } }
+    });
+    expect(result.structuredContent).toMatchObject({
+      operation: { status: "succeeded" },
+      delivery: { mode: "unavailable", reason: "MCP_IMAGE_TOO_LARGE", hint: expect.stringContaining("WebP") }
+    });
+    expect(resultByteLength(result)).toBeLessThan(DEFAULT_INLINE_RESULT_BYTES);
+    expect((await client.listTools()).tools.length).toBeGreaterThan(0);
   });
   it("keeps the saved thumbnail path and sends the image when approval completes", async () => {
     const { client, send } = await harness();
@@ -132,7 +151,9 @@ describe("MCP tools", () => {
       })
     );
     const result = await client.callTool({ name: "approval_await", arguments: { approvalId, waitMs: 0 } });
-    expect(result.structuredContent).toEqual({
+    expect(result.structuredContent).toBeUndefined();
+    const text = (result.content[0] as { text: string }).text;
+    expect(JSON.parse(text)).toEqual({
       operation: expect.objectContaining({
         command: name,
         status: "succeeded",

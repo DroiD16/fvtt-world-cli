@@ -574,7 +574,8 @@ A `command_list` query that matches no command adds a `hint` beside `commands`; 
 `commands --query --json` adds the same `hint` beside `result`.
 The exact registry schema remains available through `command_describe`.
 
-Tool responses carry structured content and matching JSON text. Protocol failures preserve the
+Tool responses carry JSON text. Responses without an image also include matching
+`structuredContent`. Protocol failures preserve the
 original `code`, `message`, and `details`, and set MCP `isError`. The MCP adapter adds operation
 identity, bounded waits, local save outcomes, and cached-result metadata without changing the
 underlying mutation outcome.
@@ -639,8 +640,9 @@ retains the operation outcome when its payload exceeds cache capacity. Cached da
 15 minutes and the process retains at most 50 results and 64 MiB.
 `inlineResultBytes` bounds the serialized tool result, including its text copy, structured content,
 and server identity metadata. It excludes the image block and outer JSON-RPC framing. The default is
-32 KiB (32,768 bytes), and `mcp serve --inline-result-bytes` overrides it. Because the result
-appears twice, command data fits inline at the default only up to roughly 14 KiB.
+32 KiB (32,768 bytes), and `mcp serve --inline-result-bytes` overrides it. The budget accounts
+for both copies of the envelope even when the response omits `structuredContent`. Command data
+fits inline at the default up to roughly 14 KiB.
 
 For `scene.snapshot` and `canvas.capture`, MCP moves `image.dataUrl` into a second `content` block
 of type `image`. It carries the MIME type in `mimeType` and the base64 body in `data`. The decoded
@@ -649,7 +651,10 @@ into the same kind of block. The thumbnail data URL can be up to 1 MiB. The JSON
 other fields, including the saved thumbnail path or the capture's `view` and `transform`.
 The call that completes the operation returns the image, including an `approval_await` that
 resumes it in the same process. Only the JSON goes into the result cache. An invalid or oversized
-image produces `delivery.mode: unavailable` with `reason: MCP_INVALID_IMAGE`.
+image produces `delivery.mode: unavailable` with `reason: MCP_INVALID_IMAGE`. MCP reserves
+64 KiB of the SDK's 10 MiB stdio buffer for framing. If the serialized result with the base64
+image exceeds the remaining space, MCP returns `delivery.mode: unavailable` with
+`reason: MCP_IMAGE_TOO_LARGE` and a `hint` for reducing the capture size.
 
 A delivery error after completion also returns `delivery.mode: unavailable`, with the delivery
 error code in `reason`. It preserves the operation's status, outcome, correlation and confirmation;
