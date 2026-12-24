@@ -24,7 +24,7 @@ how to bring them into sync.
 
 ## Install the package and the skill
 
-Everything outside Foundry comes from the npm package `fvtt-world-cli`. It needs Node.js 20 or
+Everything outside Foundry comes from the npm package `fvtt-world-cli`. It needs Node.js 22.12.0 or
 newer on the computer where the agent app and the GM browser run:
 
 ```bash

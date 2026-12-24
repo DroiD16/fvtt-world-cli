@@ -18,12 +18,13 @@ if (existsSync(compiledEntry) && process.env.FVTT_WORLD_CLI_FORCE_SRC !== "1") {
     process.exit(1);
   }
 } else {
-  const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
-  const supportsDisableWarning =
-    (nodeMajor === 20 && nodeMinor >= 11) || (nodeMajor === 21 && nodeMinor >= 3) || nodeMajor >= 22;
-  const nodeArgs = supportsDisableWarning
-    ? ["--conditions=fvtt-source", "--disable-warning=DEP0205", "--import", "tsx/esm", sourceEntry]
-    : ["--conditions=fvtt-source", "--import", "tsx/esm", sourceEntry];
+  const nodeArgs = [
+    "--conditions=fvtt-source",
+    "--disable-warning=DEP0205",
+    "--import",
+    "tsx/esm",
+    sourceEntry
+  ];
 
   const child = spawn(process.execPath, [...nodeArgs, ...process.argv.slice(2)], {
     cwd: process.cwd(),

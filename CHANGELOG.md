@@ -24,6 +24,8 @@ All notable user-visible changes to fvtt-world-cli will be recorded in this file
 
 ### Updating
 
+- **Breaking change.** The CLI and MCP server require Node.js 22.12.0 or newer. If you use an
+  older version, update Node.js on the computer that runs your agent before installing 2.0.0.
 - Update both the Foundry module and the npm package to 2.0.0. Restart the daemon and reload your
   Foundry client. Existing browser pairings remain valid.
 - You can continue using the CLI without setting up MCP.

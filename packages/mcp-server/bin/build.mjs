@@ -7,7 +7,7 @@ const result = await build({
   bundle: true,
   platform: "node",
   format: "esm",
-  target: "node20",
+  target: "node22.12",
   tsconfigRaw: { compilerOptions: {} },
   conditions: ["fvtt-source"],
   external: ["pino", "ws"],

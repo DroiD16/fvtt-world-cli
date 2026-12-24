@@ -50,7 +50,7 @@ the module in the target world.
 https://github.com/DroiD16/fvtt-world-cli/releases/latest/download/module.json
 ```
 
-Everything else starts with the npm package (Node.js 20 or newer) and its packaged skill:
+Everything else starts with the npm package (Node.js 22.12.0 or newer) and its packaged skill:
 
 ```bash
 npm install -g fvtt-world-cli
@@ -148,7 +148,7 @@ Paste this manifest URL into Foundry's *Install Module* dialog and enable the mo
 https://github.com/DroiD16/fvtt-world-cli/releases/download/2.0.0/module.json
 ```
 
-Install the matching npm package and skill with Node.js 20 or newer.
+Install the matching npm package and skill with Node.js 22.12.0 or newer.
 
 ```bash
 npm install -g fvtt-world-cli@2.0.0
@@ -170,6 +170,6 @@ offline with `fvtt-world-cli docs [document]`.
 ## Running the tests
 
 Use Node.js 24 to match the release workflow. Run `npm ci`, then `npm test` from the repository
-root. The published CLI and MCP server still support Node.js 20.
+root.
 
 Bug reports and questions go to [GitHub Issues](https://github.com/DroiD16/fvtt-world-cli/issues).
