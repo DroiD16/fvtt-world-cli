@@ -314,9 +314,10 @@ Scene maps belong to levels. Pass `levels` on `scene.create` or write a level us
 `scene.level.*`. Scene writes reject `background`, `fog.overlay` and `fog.exploration` with
 `INVALID_PARAMS`. Use `fog.mode` to configure exploration.
 
-A token has one `level`. Other placeables return `levels` as an array of ids. An empty array
-means all levels. The `levels` input accepts a single id or an array of ids. Use strings to
-preserve leading zeros and avoid rounding. Foundry converts integer ids to strings.
+A token's `level` takes one id. Other placeables take one id or an array in `levels` and return
+an array. An empty array means all levels. Both fields accept string or integer ids and return
+string ids. Use strings to preserve leading zeros and avoid rounding. Repeating the current
+level assignment leaves it unchanged, even when the patch updates another field.
 
 For tiles, ambient sounds, drawings and lights, Foundry converts numeric names to strings.
 Detail, list and batch create or update results include the stored `name` for these documents.

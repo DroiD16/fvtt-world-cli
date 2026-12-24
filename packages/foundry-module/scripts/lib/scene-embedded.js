@@ -143,7 +143,12 @@ export function prepareSceneEmbeddedUpdateData(type, patch, existingDocument = n
     assertRegionBehaviorsSuppliedAsArray(patch);
     assertRegionBehaviorsAllowed(patch?.behaviors, existingDocument);
   }
-  return sanitizeEmbeddedData(canonicalizeFilePathFields(patch, type), { preserveNestedBehaviorIds: true });
+  const prepared = sanitizeEmbeddedData(canonicalizeFilePathFields(patch, type), {
+    preserveNestedBehaviorIds: true
+  });
+  const { levels } = prepared;
+  if (typeof levels === "string" || Number.isInteger(levels)) prepared.levels = [String(levels)];
+  return prepared;
 }
 
 /**

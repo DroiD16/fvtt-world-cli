@@ -955,6 +955,34 @@ describe("command router", () => {
     expect(scene.updateEmbeddedDocuments.mock.calls.filter((call) => call[0] === "Wall")).toHaveLength(0);
   });
 
+  it.each(["aaaaaaaaaaaaaaaa", 1234567890123456])(
+    "preserves a repeated single wall level %s when updating the door",
+    async (level) => {
+      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+      const scene = globalThis.game.scenes.get("scene-1");
+      const wall = scene.walls.get("wall-plain");
+      const levels = [String(level)];
+      wall.levels = levels;
+      const patch = Object.freeze({ levels: level });
+      for (const dryRun of [true, false]) {
+        const scope = { sceneId: scene.id, dryRun };
+        const single = (patch) =>
+          router.route(createRequest("scene.wall.update", { ...scope, wallId: wall.id, patch }));
+        const batch = (patch) =>
+          router.route(
+            createRequest("scene.wall.update-many", { ...scope, patches: [{ id: wall.id, patch }] })
+          );
+        expect((await single(patch)).result.wall).toMatchObject({ levels, door: 0 });
+        expect((await batch(patch)).result.outcomes[0].status).toBe("unchanged");
+        expect((await batch({ ...patch, door: 1 })).result.outcomes[0].status).toBe("updated");
+        expect(wall.door).toBe(dryRun ? 0 : 1);
+        expect((await single({ ...patch, door: 2 })).result.wall).toMatchObject({ levels, door: 2 });
+        expect(wall.door).toBe(dryRun ? 0 : 2);
+        expect(wall.levels).toEqual(levels);
+      }
+    }
+  );
+
   it("scene.wall.update-many refuses an array write this core would SILENTLY DISCARD", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
     const scene = globalThis.game.scenes.get("scene-1");

@@ -2243,8 +2243,9 @@ var playlistCommands = {
 };
 
 // packages/protocol/src/schemas/scene-embedded.js
+var placeableLevelId = { type: ["string", "integer"], minLength: 1 };
 var tokenPayloadSchema = openPayloadSchema({
-  level: nonEmptyStringSchema,
+  level: placeableLevelId,
   actorId: { type: ["string", "null"], minLength: 1 },
   actorLink: { type: "boolean" },
   name: nonEmptyStringSchema,
@@ -2266,7 +2267,6 @@ var tokenPayloadSchema = openPayloadSchema({
 var tokenPlacementProperty = {
   placement: closedObjectSchema({ center: { type: "boolean" }, snap: { type: "boolean" } })
 };
-var placeableLevelId = { type: ["string", "integer"], minLength: 1 };
 var placeableLevels = {
   oneOf: [placeableLevelId, { type: "array", items: placeableLevelId }]
 };

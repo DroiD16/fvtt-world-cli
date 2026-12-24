@@ -98,8 +98,8 @@ and RGB arrays such as `[1, 0, 0]`. To clear the reset timestamp, pass `--patch-
 
 Deleting a level also deletes its tokens and every placeable that exists only on that level. A dry
 run does not list them. Before deleting, check each token's `level` and the other placeables'
-`levels`. You can set `levels` to a single id or an array of ids. An empty array makes the
-placeable appear on every level.
+`levels`. Set `level` to one id. For `levels`, pass one id or an array of ids. Both fields accept
+string or integer ids. An empty `levels` array makes the placeable appear on every level.
 
 ### Look at a scene
 

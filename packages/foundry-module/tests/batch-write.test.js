@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { prepareSceneEmbeddedUpdateData } from "../scripts/lib/scene-embedded.js";
 import { assertBatchArrayWritesReflected, sourceValuesEqual } from "../scripts/lib/batch-guards.js";
 import {
   BATCH_STATUS,
@@ -2217,6 +2218,16 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
     expect(() => levelsGuard({ levels: [1234567890123456] }, ["1234567890123456"], [])).not.toThrow();
 
     expect(() => levelsGuard({ levels: "aaaaaaaaaaaaaaaa" }, ["aaaaaaaaaaaaaaaa"], [])).not.toThrow();
+  });
+
+  it("validates a repeated scalar level id against the stored set without accepting dropped ids", () => {
+    for (const level of ["aaaaaaaaaaaaaaaa", 1234567890123456]) {
+      const stored = [String(level)];
+      const patch = prepareSceneEmbeddedUpdateData("Wall", { levels: level });
+      expect(() => levelsGuard(patch, stored, stored)).not.toThrow();
+    }
+    const invalid = prepareSceneEmbeddedUpdateData("Wall", { levels: "short" });
+    expect(() => levelsGuard(invalid, [], [])).toThrow(/SILENTLY DISCARDS/);
   });
 
   it("CREDITS the destructive clear of a non-empty set (`levels`), which is disclosed, not guarded", () => {

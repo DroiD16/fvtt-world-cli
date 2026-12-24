@@ -23,8 +23,10 @@ import {
   tokenIncludeProperty
 } from "./shared.js";
 
+const placeableLevelId = { type: ["string", "integer"], minLength: 1 };
+
 const tokenPayloadSchema = openPayloadSchema({
-  level: nonEmptyStringSchema,
+  level: placeableLevelId,
   actorId: { type: ["string", "null"], minLength: 1 },
   actorLink: { type: "boolean" },
   name: nonEmptyStringSchema,
@@ -48,7 +50,6 @@ const tokenPlacementProperty = {
   placement: closedObjectSchema({ center: { type: "boolean" }, snap: { type: "boolean" } })
 };
 
-const placeableLevelId = { type: ["string", "integer"], minLength: 1 };
 const placeableLevels = {
   oneOf: [placeableLevelId, { type: "array", items: placeableLevelId }]
 };

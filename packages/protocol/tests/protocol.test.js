@@ -2274,7 +2274,10 @@ describe("protocol contract", () => {
   });
 
   it("accepts single level ids and numeric placeable names but rejects accidental level clears", () => {
-    expectValid("scene.token.create", { sceneId: "s", data: { level: "upper" } });
+    for (const level of ["upper", 1234567890123456]) {
+      expectValid("scene.token.create", { sceneId: "s", data: { level } });
+      expectValid("scene.token.update", { sceneId: "s", tokenId: "t", patch: { level } });
+    }
     expectRejected("scene.token.create", { sceneId: "s", data: { level: ["upper"] } }, "level");
     for (const family of ["tile", "wall", "sound", "light", "drawing", "note", "region"]) {
       const prefix = `scene.${family}`;
