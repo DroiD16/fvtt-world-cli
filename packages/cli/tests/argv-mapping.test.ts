@@ -1,10 +1,40 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { NORMALIZED_DEFAULT_DAEMON_URL, runCommand } from "./helpers/cli-harness.js";
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+function jsonPlaceableCases(
+  noun: string,
+  id: string,
+  data: Record<string, unknown>,
+  patch: Record<string, unknown>,
+  overrides?: Record<string, unknown>
+): [string[], string, Record<string, unknown>][] {
+  const sceneId = "scene-1";
+  const scope = ["--scene-id", sceneId];
+  const target = [...scope, `--${noun}-id`, id];
+  const ids = { sceneId, [`${noun}Id`]: id };
+  const cloneFlags = overrides ? ["--patch-json", JSON.stringify(overrides)] : [];
+  return [
+    [["scene", noun, "list", ...scope], `scene.${noun}.list`, { sceneId }],
+    [["scene", noun, "get", ...target], `scene.${noun}.get`, ids],
+    [
+      ["scene", noun, "create", ...scope, "--data-json", JSON.stringify(data)],
+      `scene.${noun}.create`,
+      { sceneId, data }
+    ],
+    [
+      ["scene", noun, "update", ...target, "--patch-json", JSON.stringify(patch)],
+      `scene.${noun}.update`,
+      { ...ids, patch }
+    ],
+    [
+      ["scene", noun, "clone", ...target, ...cloneFlags],
+      `scene.${noun}.clone`,
+      overrides ? { ...ids, patch: overrides } : ids
+    ],
+    [["scene", noun, "delete", ...target], `scene.${noun}.delete`, ids]
+  ];
+}
 
 describe("fvtt-world-cli commands", () => {
   it.each([
@@ -2040,90 +2070,18 @@ describe("fvtt-world-cli commands", () => {
       "scene.sound.delete",
       { sceneId: "scene-1", soundId: "sound-a" }
     ],
-    [["scene", "level", "list", "--scene-id", "scene-1"], "scene.level.list", { sceneId: "scene-1" }],
-    [
-      ["scene", "level", "get", "--scene-id", "scene-1", "--level-id", "lvl-a"],
-      "scene.level.get",
-      { sceneId: "scene-1", levelId: "lvl-a" }
-    ],
-    [
-      ["scene", "level", "create", "--scene-id", "scene-1", "--data-json", '{"name":"Attic"}'],
-      "scene.level.create",
-      { sceneId: "scene-1", data: { name: "Attic" } }
-    ],
-    [
-      [
-        "scene",
-        "level",
-        "update",
-        "--scene-id",
-        "scene-1",
-        "--level-id",
-        "lvl-a",
-        "--patch-json",
-        '{"background":{"src":"worlds/w/a.webp"}}'
-      ],
-      "scene.level.update",
-      { sceneId: "scene-1", levelId: "lvl-a", patch: { background: { src: "worlds/w/a.webp" } } }
-    ],
-    [
-      ["scene", "level", "clone", "--scene-id", "scene-1", "--level-id", "lvl-a"],
-      "scene.level.clone",
-      { sceneId: "scene-1", levelId: "lvl-a" }
-    ],
-    [
-      ["scene", "level", "delete", "--scene-id", "scene-1", "--level-id", "lvl-a"],
-      "scene.level.delete",
-      { sceneId: "scene-1", levelId: "lvl-a" }
-    ],
-    [["scene", "wall", "list", "--scene-id", "scene-1"], "scene.wall.list", { sceneId: "scene-1" }],
+    ...jsonPlaceableCases("level", "lvl-a", { name: "Attic" }, { background: { src: "worlds/w/a.webp" } }),
+    ...jsonPlaceableCases(
+      "wall",
+      "wall-a",
+      { c: [0, 0, 100, 0], door: 1, doorSound: "woodBasic" },
+      { doorSound: "stoneBasic" },
+      { ds: 1 }
+    ),
     [
       ["scene", "wall", "list", "--scene-id", "scene-1", "--door"],
       "scene.wall.list",
       { sceneId: "scene-1", door: true }
-    ],
-    [
-      ["scene", "wall", "get", "--scene-id", "scene-1", "--wall-id", "wall-a"],
-      "scene.wall.get",
-      { sceneId: "scene-1", wallId: "wall-a" }
-    ],
-    [
-      [
-        "scene",
-        "wall",
-        "create",
-        "--scene-id",
-        "scene-1",
-        "--data-json",
-        '{"c":[0,0,100,0],"door":1,"doorSound":"woodBasic"}'
-      ],
-      "scene.wall.create",
-      { sceneId: "scene-1", data: { c: [0, 0, 100, 0], door: 1, doorSound: "woodBasic" } }
-    ],
-    [
-      [
-        "scene",
-        "wall",
-        "update",
-        "--scene-id",
-        "scene-1",
-        "--wall-id",
-        "wall-a",
-        "--patch-json",
-        '{"doorSound":"stoneBasic"}'
-      ],
-      "scene.wall.update",
-      { sceneId: "scene-1", wallId: "wall-a", patch: { doorSound: "stoneBasic" } }
-    ],
-    [
-      ["scene", "wall", "clone", "--scene-id", "scene-1", "--wall-id", "wall-a", "--patch-json", '{"ds":1}'],
-      "scene.wall.clone",
-      { sceneId: "scene-1", wallId: "wall-a", patch: { ds: 1 } }
-    ],
-    [
-      ["scene", "wall", "delete", "--scene-id", "scene-1", "--wall-id", "wall-a"],
-      "scene.wall.delete",
-      { sceneId: "scene-1", wallId: "wall-a" }
     ],
 
     [
@@ -2332,286 +2290,45 @@ describe("fvtt-world-cli commands", () => {
       "scene.note.delete-many",
       { sceneId: "scene-1", ids: ["note-a"] }
     ],
-    [["scene", "note", "list", "--scene-id", "scene-1"], "scene.note.list", { sceneId: "scene-1" }],
-    [
-      ["scene", "note", "get", "--scene-id", "scene-1", "--note-id", "note-a"],
-      "scene.note.get",
-      { sceneId: "scene-1", noteId: "note-a" }
-    ],
-    [
-      [
-        "scene",
-        "note",
-        "create",
-        "--scene-id",
-        "scene-1",
-        "--data-json",
-        '{"entryId":"j1","x":10,"y":20,"iconSize":40,"text":"Pin","texture":{"src":"icons/svg/book.svg"}}'
-      ],
-      "scene.note.create",
-      {
-        sceneId: "scene-1",
-        data: {
-          entryId: "j1",
-          x: 10,
-          y: 20,
-          iconSize: 40,
-          text: "Pin",
-          texture: { src: "icons/svg/book.svg" }
-        }
-      }
-    ],
-    [
-      [
-        "scene",
-        "note",
-        "update",
-        "--scene-id",
-        "scene-1",
-        "--note-id",
-        "note-a",
-        "--patch-json",
-        '{"texture":{"src":"icons/svg/info.svg"}}'
-      ],
-      "scene.note.update",
-      { sceneId: "scene-1", noteId: "note-a", patch: { texture: { src: "icons/svg/info.svg" } } }
-    ],
-    [
-      ["scene", "note", "clone", "--scene-id", "scene-1", "--note-id", "note-a", "--patch-json", '{"x":99}'],
-      "scene.note.clone",
-      { sceneId: "scene-1", noteId: "note-a", patch: { x: 99 } }
-    ],
-    [
-      ["scene", "note", "delete", "--scene-id", "scene-1", "--note-id", "note-a"],
-      "scene.note.delete",
-      { sceneId: "scene-1", noteId: "note-a" }
-    ],
-    [["scene", "drawing", "list", "--scene-id", "scene-1"], "scene.drawing.list", { sceneId: "scene-1" }],
-    [
-      ["scene", "drawing", "get", "--scene-id", "scene-1", "--drawing-id", "draw-a"],
-      "scene.drawing.get",
-      { sceneId: "scene-1", drawingId: "draw-a" }
-    ],
-    [
-      [
-        "scene",
-        "drawing",
-        "create",
-        "--scene-id",
-        "scene-1",
-        "--data-json",
-        '{"x":10,"y":20,"text":"Zone","shape":{"type":"r","width":100,"height":80}}'
-      ],
-      "scene.drawing.create",
-      {
-        sceneId: "scene-1",
-        data: { x: 10, y: 20, text: "Zone", shape: { type: "r", width: 100, height: 80 } }
-      }
-    ],
-    [
-      [
-        "scene",
-        "drawing",
-        "update",
-        "--scene-id",
-        "scene-1",
-        "--drawing-id",
-        "draw-a",
-        "--patch-json",
-        '{"text":"Renamed"}'
-      ],
-      "scene.drawing.update",
-      { sceneId: "scene-1", drawingId: "draw-a", patch: { text: "Renamed" } }
-    ],
-    [
-      [
-        "scene",
-        "drawing",
-        "clone",
-        "--scene-id",
-        "scene-1",
-        "--drawing-id",
-        "draw-a",
-        "--patch-json",
-        '{"x":99}'
-      ],
-      "scene.drawing.clone",
-      { sceneId: "scene-1", drawingId: "draw-a", patch: { x: 99 } }
-    ],
-    [
-      ["scene", "drawing", "delete", "--scene-id", "scene-1", "--drawing-id", "draw-a"],
-      "scene.drawing.delete",
-      { sceneId: "scene-1", drawingId: "draw-a" }
-    ],
-    [["scene", "light", "list", "--scene-id", "scene-1"], "scene.light.list", { sceneId: "scene-1" }],
-    [
-      ["scene", "light", "get", "--scene-id", "scene-1", "--light-id", "light-a"],
-      "scene.light.get",
-      { sceneId: "scene-1", lightId: "light-a" }
-    ],
-    [
-      [
-        "scene",
-        "light",
-        "create",
-        "--scene-id",
-        "scene-1",
-        "--data-json",
-        '{"x":50,"y":60,"config":{"dim":40,"bright":20,"color":"#ff9900"}}'
-      ],
-      "scene.light.create",
-      { sceneId: "scene-1", data: { x: 50, y: 60, config: { dim: 40, bright: 20, color: "#ff9900" } } }
-    ],
-    [
-      [
-        "scene",
-        "light",
-        "update",
-        "--scene-id",
-        "scene-1",
-        "--light-id",
-        "light-a",
-        "--patch-json",
-        '{"config":{"dim":10}}'
-      ],
-      "scene.light.update",
-      { sceneId: "scene-1", lightId: "light-a", patch: { config: { dim: 10 } } }
-    ],
-    [
-      [
-        "scene",
-        "light",
-        "clone",
-        "--scene-id",
-        "scene-1",
-        "--light-id",
-        "light-a",
-        "--patch-json",
-        '{"x":11}'
-      ],
-      "scene.light.clone",
-      { sceneId: "scene-1", lightId: "light-a", patch: { x: 11 } }
-    ],
-    [
-      ["scene", "light", "delete", "--scene-id", "scene-1", "--light-id", "light-a"],
-      "scene.light.delete",
-      { sceneId: "scene-1", lightId: "light-a" }
-    ],
-    [["scene", "template", "list", "--scene-id", "scene-1"], "scene.template.list", { sceneId: "scene-1" }],
-    [
-      ["scene", "template", "get", "--scene-id", "scene-1", "--template-id", "tpl-a"],
-      "scene.template.get",
-      { sceneId: "scene-1", templateId: "tpl-a" }
-    ],
-    [
-      [
-        "scene",
-        "template",
-        "create",
-        "--scene-id",
-        "scene-1",
-        "--data-json",
-        '{"t":"circle","x":100,"y":100,"distance":20}'
-      ],
-      "scene.template.create",
-      { sceneId: "scene-1", data: { t: "circle", x: 100, y: 100, distance: 20 } }
-    ],
-    [
-      [
-        "scene",
-        "template",
-        "update",
-        "--scene-id",
-        "scene-1",
-        "--template-id",
-        "tpl-a",
-        "--patch-json",
-        '{"distance":30}'
-      ],
-      "scene.template.update",
-      { sceneId: "scene-1", templateId: "tpl-a", patch: { distance: 30 } }
-    ],
-    [
-      [
-        "scene",
-        "template",
-        "clone",
-        "--scene-id",
-        "scene-1",
-        "--template-id",
-        "tpl-a",
-        "--patch-json",
-        '{"x":7}'
-      ],
-      "scene.template.clone",
-      { sceneId: "scene-1", templateId: "tpl-a", patch: { x: 7 } }
-    ],
-    [
-      ["scene", "template", "delete", "--scene-id", "scene-1", "--template-id", "tpl-a"],
-      "scene.template.delete",
-      { sceneId: "scene-1", templateId: "tpl-a" }
-    ],
-    [["scene", "region", "list", "--scene-id", "scene-1"], "scene.region.list", { sceneId: "scene-1" }],
+    ...jsonPlaceableCases(
+      "note",
+      "note-a",
+      { entryId: "j1", x: 10, y: 20, iconSize: 40, text: "Pin", texture: { src: "icons/svg/book.svg" } },
+      { texture: { src: "icons/svg/info.svg" } },
+      { x: 99 }
+    ),
+    ...jsonPlaceableCases(
+      "drawing",
+      "draw-a",
+      { x: 10, y: 20, text: "Zone", shape: { type: "r", width: 100, height: 80 } },
+      { text: "Renamed" },
+      { x: 99 }
+    ),
+    ...jsonPlaceableCases(
+      "light",
+      "light-a",
+      { x: 50, y: 60, config: { dim: 40, bright: 20, color: "#ff9900" } },
+      { config: { dim: 10 } },
+      { x: 11 }
+    ),
+    ...jsonPlaceableCases(
+      "template",
+      "tpl-a",
+      { t: "circle", x: 100, y: 100, distance: 20 },
+      { distance: 30 },
+      { x: 7 }
+    ),
+    ...jsonPlaceableCases(
+      "region",
+      "reg-a",
+      { name: "Trap", shapes: [{ type: "rectangle", x: 0, y: 0, width: 100, height: 100 }] },
+      { color: "#00ff00" },
+      { name: "Trap 2" }
+    ),
     [
       ["scene", "region", "list", "--scene-id", "scene-1", "--name", "Trap"],
       "scene.region.list",
       { sceneId: "scene-1", name: "Trap" }
-    ],
-    [
-      ["scene", "region", "get", "--scene-id", "scene-1", "--region-id", "reg-a"],
-      "scene.region.get",
-      { sceneId: "scene-1", regionId: "reg-a" }
-    ],
-    [
-      [
-        "scene",
-        "region",
-        "create",
-        "--scene-id",
-        "scene-1",
-        "--data-json",
-        '{"name":"Trap","shapes":[{"type":"rectangle","x":0,"y":0,"width":100,"height":100}]}'
-      ],
-      "scene.region.create",
-      {
-        sceneId: "scene-1",
-        data: { name: "Trap", shapes: [{ type: "rectangle", x: 0, y: 0, width: 100, height: 100 }] }
-      }
-    ],
-    [
-      [
-        "scene",
-        "region",
-        "update",
-        "--scene-id",
-        "scene-1",
-        "--region-id",
-        "reg-a",
-        "--patch-json",
-        '{"color":"#00ff00"}'
-      ],
-      "scene.region.update",
-      { sceneId: "scene-1", regionId: "reg-a", patch: { color: "#00ff00" } }
-    ],
-    [
-      [
-        "scene",
-        "region",
-        "clone",
-        "--scene-id",
-        "scene-1",
-        "--region-id",
-        "reg-a",
-        "--patch-json",
-        '{"name":"Trap 2"}'
-      ],
-      "scene.region.clone",
-      { sceneId: "scene-1", regionId: "reg-a", patch: { name: "Trap 2" } }
-    ],
-    [
-      ["scene", "region", "delete", "--scene-id", "scene-1", "--region-id", "reg-a"],
-      "scene.region.delete",
-      { sceneId: "scene-1", regionId: "reg-a" }
     ],
 
     [
@@ -3698,18 +3415,10 @@ describe("fvtt-world-cli commands", () => {
       { itemId: "item-1", users: { default: null } }
     ]
   ])("serializes %j to %s", async (argv, expectedCommand, expectedParams) => {
-    const sendCommand = vi.fn(async () => ({
-      protocolVersion: "1.0",
-      type: "command.response",
-      id: "req-1",
-      ok: true,
-      result: {}
-    }));
-
-    const result = await runCommand(argv, sendCommand);
+    const result = await runCommand(argv);
 
     expect(result.error).toBeNull();
-    expect(sendCommand).toHaveBeenCalledWith({
+    expect(result.sendCommand).toHaveBeenCalledWith({
       daemonUrl: NORMALIZED_DEFAULT_DAEMON_URL,
       deviceCredential: expect.any(String),
       command: expectedCommand,

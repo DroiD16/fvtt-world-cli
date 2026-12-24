@@ -106,7 +106,7 @@ export function createItemCreateParams(options: {
   };
 }
 
-function assertNonEmptyPatch(patch: Record<string, unknown>) {
+export function assertNonEmptyPatch(patch: Record<string, unknown>) {
   if (Object.keys(patch).length === 0) {
     throw new InvalidArgumentError("No fields to update; pass at least one field flag");
   }
@@ -1467,7 +1467,7 @@ export interface TileFieldOptions {
   locked?: boolean;
 }
 
-function buildTileFields(options: TileFieldOptions, json: Record<string, unknown> | undefined) {
+export function buildTileFields(options: TileFieldOptions, json: Record<string, unknown> | undefined) {
   return {
     ...numberField("x", options.x),
     ...numberField("y", options.y),
@@ -1481,35 +1481,6 @@ function buildTileFields(options: TileFieldOptions, json: Record<string, unknown
   };
 }
 
-export function createSceneTileCreateParams(
-  options: TileFieldOptions & { sceneId: string; dataJson?: string }
-) {
-  const json = optionalJsonObject(options.dataJson, "--data-json");
-  return { sceneId: options.sceneId, data: buildTileFields(options, json) };
-}
-
-export function createSceneTileUpdateParams(
-  options: TileFieldOptions & { sceneId: string; tileId: string; patchJson?: string }
-) {
-  const json = optionalJsonObject(options.patchJson, "--patch-json");
-  return {
-    sceneId: options.sceneId,
-    tileId: options.tileId,
-    patch: assertNonEmptyPatch(buildTileFields(options, json))
-  };
-}
-
-export function createSceneTileCloneParams(
-  options: TileFieldOptions & { sceneId: string; tileId: string; patchJson?: string }
-) {
-  const json = optionalJsonObject(options.patchJson, "--patch-json");
-  return {
-    sceneId: options.sceneId,
-    tileId: options.tileId,
-    ...optionalPatch(buildTileFields(options, json))
-  };
-}
-
 export interface SoundFieldOptions {
   path?: string;
   x?: number;
@@ -1519,7 +1490,7 @@ export interface SoundFieldOptions {
   hidden?: boolean;
 }
 
-function buildSoundFields(options: SoundFieldOptions, json: Record<string, unknown> | undefined) {
+export function buildSoundFields(options: SoundFieldOptions, json: Record<string, unknown> | undefined) {
   return {
     ...truthyStringField("path", options.path),
     ...numberField("x", options.x),
@@ -1528,223 +1499,6 @@ function buildSoundFields(options: SoundFieldOptions, json: Record<string, unkno
     ...numberField("volume", options.volume),
     ...booleanField("hidden", options.hidden),
     ...(json ?? {})
-  };
-}
-
-export function createSceneSoundCreateParams(
-  options: SoundFieldOptions & { sceneId: string; dataJson?: string }
-) {
-  const json = optionalJsonObject(options.dataJson, "--data-json");
-  return { sceneId: options.sceneId, data: buildSoundFields(options, json) };
-}
-
-export function createSceneSoundUpdateParams(
-  options: SoundFieldOptions & { sceneId: string; soundId: string; patchJson?: string }
-) {
-  const json = optionalJsonObject(options.patchJson, "--patch-json");
-  return {
-    sceneId: options.sceneId,
-    soundId: options.soundId,
-    patch: assertNonEmptyPatch(buildSoundFields(options, json))
-  };
-}
-
-export function createSceneSoundCloneParams(
-  options: SoundFieldOptions & { sceneId: string; soundId: string; patchJson?: string }
-) {
-  const json = optionalJsonObject(options.patchJson, "--patch-json");
-  return {
-    sceneId: options.sceneId,
-    soundId: options.soundId,
-    ...optionalPatch(buildSoundFields(options, json))
-  };
-}
-
-export function createSceneWallCreateParams(options: { sceneId: string; dataJson?: string }) {
-  return { sceneId: options.sceneId, data: optionalJsonObject(options.dataJson, "--data-json") ?? {} };
-}
-
-export function createSceneWallUpdateParams(options: {
-  sceneId: string;
-  wallId: string;
-  patchJson?: string;
-}) {
-  return {
-    sceneId: options.sceneId,
-    wallId: options.wallId,
-    patch: assertNonEmptyPatch(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-}
-
-export function createSceneWallCloneParams(options: { sceneId: string; wallId: string; patchJson?: string }) {
-  return {
-    sceneId: options.sceneId,
-    wallId: options.wallId,
-    ...optionalPatch(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-}
-
-export function createSceneLevelCreateParams(options: { sceneId: string; dataJson?: string }) {
-  return { sceneId: options.sceneId, data: optionalJsonObject(options.dataJson, "--data-json") ?? {} };
-}
-
-export function createSceneLevelUpdateParams(options: {
-  sceneId: string;
-  levelId: string;
-  patchJson?: string;
-}) {
-  return {
-    sceneId: options.sceneId,
-    levelId: options.levelId,
-    patch: assertNonEmptyPatch(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-}
-
-export function createSceneLevelCloneParams(options: {
-  sceneId: string;
-  levelId: string;
-  patchJson?: string;
-}) {
-  return {
-    sceneId: options.sceneId,
-    levelId: options.levelId,
-    ...optionalPatch(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-}
-
-export function createSceneNoteCreateParams(options: { sceneId: string; dataJson?: string }) {
-  return { sceneId: options.sceneId, data: optionalJsonObject(options.dataJson, "--data-json") ?? {} };
-}
-
-export function createSceneNoteUpdateParams(options: {
-  sceneId: string;
-  noteId: string;
-  patchJson?: string;
-}) {
-  return {
-    sceneId: options.sceneId,
-    noteId: options.noteId,
-    patch: assertNonEmptyPatch(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-}
-
-export function createSceneNoteCloneParams(options: { sceneId: string; noteId: string; patchJson?: string }) {
-  return {
-    sceneId: options.sceneId,
-    noteId: options.noteId,
-    ...optionalPatch(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-}
-
-export function createSceneDrawingCreateParams(options: { sceneId: string; dataJson?: string }) {
-  return { sceneId: options.sceneId, data: optionalJsonObject(options.dataJson, "--data-json") ?? {} };
-}
-
-export function createSceneDrawingUpdateParams(options: {
-  sceneId: string;
-  drawingId: string;
-  patchJson?: string;
-}) {
-  return {
-    sceneId: options.sceneId,
-    drawingId: options.drawingId,
-    patch: assertNonEmptyPatch(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-}
-
-export function createSceneDrawingCloneParams(options: {
-  sceneId: string;
-  drawingId: string;
-  patchJson?: string;
-}) {
-  return {
-    sceneId: options.sceneId,
-    drawingId: options.drawingId,
-    ...optionalPatch(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-}
-
-export function createSceneLightCreateParams(options: { sceneId: string; dataJson?: string }) {
-  return { sceneId: options.sceneId, data: optionalJsonObject(options.dataJson, "--data-json") ?? {} };
-}
-
-export function createSceneLightUpdateParams(options: {
-  sceneId: string;
-  lightId: string;
-  patchJson?: string;
-}) {
-  return {
-    sceneId: options.sceneId,
-    lightId: options.lightId,
-    patch: assertNonEmptyPatch(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-}
-
-export function createSceneLightCloneParams(options: {
-  sceneId: string;
-  lightId: string;
-  patchJson?: string;
-}) {
-  return {
-    sceneId: options.sceneId,
-    lightId: options.lightId,
-    ...optionalPatch(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-}
-
-export function createSceneTemplateCreateParams(options: { sceneId: string; dataJson?: string }) {
-  return { sceneId: options.sceneId, data: optionalJsonObject(options.dataJson, "--data-json") ?? {} };
-}
-
-export function createSceneTemplateUpdateParams(options: {
-  sceneId: string;
-  templateId: string;
-  patchJson?: string;
-}) {
-  return {
-    sceneId: options.sceneId,
-    templateId: options.templateId,
-    patch: assertNonEmptyPatch(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-}
-
-export function createSceneTemplateCloneParams(options: {
-  sceneId: string;
-  templateId: string;
-  patchJson?: string;
-}) {
-  return {
-    sceneId: options.sceneId,
-    templateId: options.templateId,
-    ...optionalPatch(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-}
-
-export function createSceneRegionCreateParams(options: { sceneId: string; dataJson?: string }) {
-  return { sceneId: options.sceneId, data: optionalJsonObject(options.dataJson, "--data-json") ?? {} };
-}
-
-export function createSceneRegionUpdateParams(options: {
-  sceneId: string;
-  regionId: string;
-  patchJson?: string;
-}) {
-  return {
-    sceneId: options.sceneId,
-    regionId: options.regionId,
-    patch: assertNonEmptyPatch(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
-  };
-}
-
-export function createSceneRegionCloneParams(options: {
-  sceneId: string;
-  regionId: string;
-  patchJson?: string;
-}) {
-  return {
-    sceneId: options.sceneId,
-    regionId: options.regionId,
-    ...optionalPatch(optionalJsonObject(options.patchJson, "--patch-json") ?? {})
   };
 }
 
