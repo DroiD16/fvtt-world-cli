@@ -48,11 +48,13 @@ const tokenPlacementProperty = {
   placement: closedObjectSchema({ center: { type: "boolean" }, snap: { type: "boolean" } })
 };
 
-const placeableLevels = { type: "array", items: nonEmptyStringSchema };
+const placeableLevelId = { type: ["string", "integer"], minLength: 1 };
+const placeableLevels = {
+  oneOf: [placeableLevelId, { type: "array", items: placeableLevelId }]
+};
 
 const tilePayloadSchema = openPayloadSchema({
   levels: placeableLevels,
-  name: { type: "string" },
   texture: freeformObjectSchema,
   x: { type: "number" },
   y: { type: "number" },
@@ -71,7 +73,6 @@ const tilePayloadSchema = openPayloadSchema({
 
 const soundPayloadSchema = openPayloadSchema({
   levels: placeableLevels,
-  name: { type: "string" },
   path: { type: ["string", "null"], minLength: 1 },
   x: { type: "number" },
   y: { type: "number" },
@@ -123,7 +124,6 @@ const notePayloadSchema = openPayloadSchema({
 
 const drawingPayloadSchema = openPayloadSchema({
   levels: placeableLevels,
-  name: { type: "string" },
   shape: freeformObjectSchema,
   x: { type: "number" },
   y: { type: "number" },
@@ -151,7 +151,6 @@ const drawingPayloadSchema = openPayloadSchema({
 
 const lightPayloadSchema = openPayloadSchema({
   levels: placeableLevels,
-  name: { type: "string" },
   x: { type: "number" },
   y: { type: "number" },
   elevation: { type: "number" },

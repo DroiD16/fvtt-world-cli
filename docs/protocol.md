@@ -311,10 +311,15 @@ filters apply before pagination. Previewed documents have no persistent identity
 observed during a preview must not be reused.
 
 Scene maps belong to levels. Pass `levels` on `scene.create` or write a level using
-`scene.level.*`. Scene writes reject map fields such as `background` and `fog.overlay` with
-`INVALID_PARAMS`. A token has one `level`. Other placeables use `levels`, where an empty array
-means all levels. Tiles, ambient sounds, drawings and lights include their stored `name` in
-detail, list and batch create or update results.
+`scene.level.*`. Scene writes reject `background`, `fog.overlay` and `fog.exploration` with
+`INVALID_PARAMS`. Use `fog.mode` to configure exploration.
+
+A token has one `level`. Other placeables return `levels` as an array of ids. An empty array
+means all levels. The `levels` input accepts a single id or an array of ids. Use strings to
+preserve leading zeros and avoid rounding. Foundry converts integer ids to strings.
+
+For tiles, ambient sounds, drawings and lights, Foundry converts numeric names to strings.
+Detail, list and batch create or update results include the stored `name` for these documents.
 
 `scene.snapshot` returns the rendered `levelId`, `layers`, `transform`, `view` and `image`.
 `scene.thumbnail.generate` reports `thumb`, `storedPath`, `sizeBytes`, `outputWidth`,

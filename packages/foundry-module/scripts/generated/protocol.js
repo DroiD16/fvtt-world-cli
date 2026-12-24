@@ -2266,10 +2266,12 @@ var tokenPayloadSchema = openPayloadSchema({
 var tokenPlacementProperty = {
   placement: closedObjectSchema({ center: { type: "boolean" }, snap: { type: "boolean" } })
 };
-var placeableLevels = { type: "array", items: nonEmptyStringSchema };
+var placeableLevelId = { type: ["string", "integer"], minLength: 1 };
+var placeableLevels = {
+  oneOf: [placeableLevelId, { type: "array", items: placeableLevelId }]
+};
 var tilePayloadSchema = openPayloadSchema({
   levels: placeableLevels,
-  name: { type: "string" },
   texture: freeformObjectSchema,
   x: { type: "number" },
   y: { type: "number" },
@@ -2287,7 +2289,6 @@ var tilePayloadSchema = openPayloadSchema({
 });
 var soundPayloadSchema = openPayloadSchema({
   levels: placeableLevels,
-  name: { type: "string" },
   path: { type: ["string", "null"], minLength: 1 },
   x: { type: "number" },
   y: { type: "number" },
@@ -2336,7 +2337,6 @@ var notePayloadSchema = openPayloadSchema({
 });
 var drawingPayloadSchema = openPayloadSchema({
   levels: placeableLevels,
-  name: { type: "string" },
   shape: freeformObjectSchema,
   x: { type: "number" },
   y: { type: "number" },
@@ -2363,7 +2363,6 @@ var drawingPayloadSchema = openPayloadSchema({
 });
 var lightPayloadSchema = openPayloadSchema({
   levels: placeableLevels,
-  name: { type: "string" },
   x: { type: "number" },
   y: { type: "number" },
   elevation: { type: "number" },
@@ -2748,7 +2747,7 @@ var sceneCreateSchema = closedObjectSchema(
     environment: freeformObjectSchema,
     fog: {
       ...freeformObjectSchema,
-      propertyNames: { pattern: "^(?!(?:==|-=)?overlay(?:\\.|$))" }
+      propertyNames: { pattern: "^(?!(?:==|-=)?(?:overlay|exploration)(?:\\.|$))" }
     },
     initial: freeformObjectSchema,
     transition: freeformObjectSchema,

@@ -63,7 +63,7 @@ const sceneCreateSchema = closedObjectSchema(
     environment: freeformObjectSchema,
     fog: {
       ...freeformObjectSchema,
-      propertyNames: { pattern: "^(?!(?:==|-=)?overlay(?:\\.|$))" }
+      propertyNames: { pattern: "^(?!(?:==|-=)?(?:overlay|exploration)(?:\\.|$))" }
     },
     initial: freeformObjectSchema,
     transition: freeformObjectSchema,

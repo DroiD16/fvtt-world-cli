@@ -2255,10 +2255,12 @@ describe("protocol contract", () => {
       expectRejected("scene.clone", { sceneId: "s", patch: { [field]: null } }, field);
     }
     expectRejected("scene.snapshot", { sceneId: "s", layers: ["templates"] }, "layers");
-    for (const key of ["overlay", "-=overlay", "==overlay", "overlay.src", "==overlay.src"]) {
-      expectRejected("scene.update", { sceneId: "s", patch: { fog: { [key]: "map.webp" } } }, key);
+    for (const field of ["overlay", "exploration"]) {
+      for (const key of [field, `-=${field}`, `==${field}`, `${field}.src`, `==${field}.src`]) {
+        expectRejected("scene.update", { sceneId: "s", patch: { fog: { [key]: true } } }, key);
+      }
+      expectRejected("scene.update", { sceneId: "s", patch: { [`fog.${field}`]: true } }, `fog.${field}`);
     }
-    expectRejected("scene.update", { sceneId: "s", patch: { "fog.overlay": "map.webp" } }, "fog.overlay");
   });
 
   it("accepts Foundry fog colors and update operators", () => {
@@ -2271,14 +2273,26 @@ describe("protocol contract", () => {
     }
   });
 
-  it("validates a single token level and arrays of level ids for other placeables", () => {
+  it("accepts single level ids and numeric placeable names but rejects accidental level clears", () => {
     expectValid("scene.token.create", { sceneId: "s", data: { level: "upper" } });
     expectRejected("scene.token.create", { sceneId: "s", data: { level: ["upper"] } }, "level");
     for (const family of ["tile", "wall", "sound", "light", "drawing", "note", "region"]) {
-      const params = (levels) => ({ sceneId: "s", [`${family}Id`]: "p", patch: { levels } });
-      expectValid(`scene.${family}.update`, params([]));
-      expectValid(`scene.${family}.update`, params(["ground", "upper"]));
-      expectRejected(`scene.${family}.update`, params("upper"), "levels");
+      const prefix = `scene.${family}`;
+      const target = { sceneId: "s", [`${family}Id`]: "p" };
+      const data = ["tile", "sound", "light", "drawing"].includes(family)
+        ? { levels: "aaaaaaaaaaaaaaaa", name: 12 }
+        : { levels: "aaaaaaaaaaaaaaaa" };
+      expectValid(`${prefix}.create`, { sceneId: "s", data });
+      expectValid(`${prefix}.clone`, { ...target, patch: data });
+      expectValid(`${prefix}.update`, { ...target, patch: data });
+      expectValid(`${prefix}.create-many`, { sceneId: "s", data: [data] });
+      expectValid(`${prefix}.update-many`, { sceneId: "s", patches: [{ id: "p", patch: data }] });
+    }
+    for (const levels of [[], ["ground", "upper"], 1234567890123456, [1234567890123456]]) {
+      expectValid("scene.wall.update", { sceneId: "s", wallId: "p", patch: { levels } });
+    }
+    for (const levels of [null, {}, [{}]]) {
+      expectRejected("scene.wall.update", { sceneId: "s", wallId: "p", patch: { levels } }, "levels");
     }
   });
 

@@ -92,13 +92,14 @@ update --scene-id <sceneId> --initial-level <levelId>`; `--patch-json '{"initial
 back to the first level. A scene keeps at least one level, so `scene level delete` and `delete-many`
 refuse to remove the last one.
 
-Set `background.src`, `background.color`, `foreground.src` and `fog.src` on the level. The scene
-controls fog mode and colors. In `fog.colors`, Foundry accepts hex strings, numeric colors and
-RGB arrays such as `[1, 0, 0]`. To clear the reset timestamp, pass `--patch-json '{"fog":{"-=reset":null}}'`.
+Set `background.src`, `background.color`, `foreground.src` and `fog.src` on the level. On the scene,
+set `fog.mode` to control exploration. In `fog.colors`, Foundry accepts hex strings, numeric colors
+and RGB arrays such as `[1, 0, 0]`. To clear the reset timestamp, pass `--patch-json '{"fog":{"-=reset":null}}'`.
 
 Deleting a level also deletes its tokens and every placeable that exists only on that level. A dry
 run does not list them. Before deleting, check each token's `level` and the other placeables'
-`levels`. An empty list means the placeable appears on every level.
+`levels`. You can set `levels` to a single id or an array of ids. An empty array makes the
+placeable appear on every level.
 
 ### Look at a scene
 
