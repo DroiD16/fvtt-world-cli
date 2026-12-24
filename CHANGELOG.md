@@ -2,6 +2,43 @@
 
 All notable user-visible changes to fvtt-world-cli will be recorded in this file.
 
+## [2.0.0] - 2026-12-24
+
+### MCP support
+
+- You can now connect your AI agent to Foundry through MCP. The server comes with the npm package
+  and starts the local daemon for you. No separate terminal is needed.
+- Agents can see scene snapshots, canvas captures, and thumbnails directly in the conversation.
+- Agents can work with large results in smaller pieces and wait for GM approval without repeating
+  a command.
+- You choose which local folders the agent can access through MCP. Local file access is off by
+  default.
+
+### Improvements
+
+- You can approve browser pairing on a local page that opens automatically. Terminal pairing is
+  still available.
+- Agents can search for commands by name, description, or parameter through both MCP and the CLI.
+- You can check the running daemon's status and stop a managed daemon with `bridge status` and
+  `bridge stop`.
+
+### Updating
+
+- Update both the Foundry module and the npm package to 2.0.0. Restart the daemon and reload your
+  Foundry client. Existing browser pairings remain valid.
+- You can continue using the CLI without setting up MCP.
+
+### Foundry compatibility
+
+With MCP support now in place, all the core features we planned for World CLI are available on
+both Foundry VTT v13 and v14.
+
+To simplify the codebase and make future development easier, we're retiring support for Foundry
+VTT v13 after this release.
+
+**2.0.0 is the last release to support v13.** You can continue using it with both the CLI and MCP
+for as long as you stay on v13.
+
 ## [1.5.1] - 2026-12-01
 
 ### New
