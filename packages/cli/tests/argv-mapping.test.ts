@@ -2,13 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import { NORMALIZED_DEFAULT_DAEMON_URL, runCommand } from "./helpers/cli-harness.js";
 
+type MappingCase = [string[], string, Record<string, unknown>];
+
 function jsonPlaceableCases(
   noun: string,
   id: string,
   data: Record<string, unknown>,
   patch: Record<string, unknown>,
   overrides?: Record<string, unknown>
-): [string[], string, Record<string, unknown>][] {
+): MappingCase[] {
   const sceneId = "scene-1";
   const scope = ["--scene-id", sceneId];
   const target = [...scope, `--${noun}-id`, id];
@@ -33,6 +35,76 @@ function jsonPlaceableCases(
       overrides ? { ...ids, patch: overrides } : ids
     ],
     [["scene", noun, "delete", ...target], `scene.${noun}.delete`, ids]
+  ];
+}
+
+function effectCases(spec: {
+  path: string[];
+  scopeFlags: string[];
+  scopeParams: Record<string, unknown>;
+  applied?: boolean;
+  createFlags: string[];
+  createData: Record<string, unknown>;
+  updateFlags: string[];
+  updatePatch: Record<string, unknown>;
+  cloneFlags?: string[];
+  clonePatch?: Record<string, unknown>;
+}): MappingCase[] {
+  const prefix = spec.path.join(".");
+  const targetFlags = [...spec.scopeFlags, "--effect-id", "eff-1"];
+  const targetParams = { ...spec.scopeParams, effectId: "eff-1" };
+  return [
+    [[...spec.path, "list", ...spec.scopeFlags], `${prefix}.list`, spec.scopeParams],
+    ...(spec.applied
+      ? ([
+          [[...spec.path, "applied", ...spec.scopeFlags], `${prefix}.applied`, spec.scopeParams]
+        ] as MappingCase[])
+      : []),
+    [[...spec.path, "get", ...targetFlags], `${prefix}.get`, targetParams],
+    [
+      [...spec.path, "create", ...spec.scopeFlags, ...spec.createFlags],
+      `${prefix}.create`,
+      { ...spec.scopeParams, data: spec.createData }
+    ],
+    [
+      [...spec.path, "update", ...targetFlags, ...spec.updateFlags],
+      `${prefix}.update`,
+      { ...targetParams, patch: spec.updatePatch }
+    ],
+    [
+      [...spec.path, "clone", ...targetFlags, ...(spec.cloneFlags ?? [])],
+      `${prefix}.clone`,
+      spec.clonePatch ? { ...targetParams, patch: spec.clonePatch } : targetParams
+    ],
+    [[...spec.path, "delete", ...targetFlags], `${prefix}.delete`, targetParams]
+  ];
+}
+
+function batchCases(
+  path: string[],
+  scopeFlags: string[],
+  scopeParams: Record<string, unknown>,
+  data: Record<string, unknown>[],
+  patches: Record<string, unknown>[],
+  ids: string[]
+): MappingCase[] {
+  const prefix = path.join(".");
+  return [
+    [
+      [...path, "create-many", ...scopeFlags, "--data-json", JSON.stringify(data)],
+      `${prefix}.create-many`,
+      { ...scopeParams, data }
+    ],
+    [
+      [...path, "update-many", ...scopeFlags, "--patches-json", JSON.stringify(patches)],
+      `${prefix}.update-many`,
+      { ...scopeParams, patches }
+    ],
+    [
+      [...path, "delete-many", ...scopeFlags, "--ids", ids.join(",")],
+      `${prefix}.delete-many`,
+      { ...scopeParams, ids }
+    ]
   ];
 }
 
@@ -1413,395 +1485,61 @@ describe("fvtt-world-cli commands", () => {
       { actorId: "actor-1", itemId: "actor-item-1", patch: { name: "Shield Copy" } }
     ],
 
-    [["actor", "effect", "list", "--actor-id", "actor-1"], "actor.effect.list", { actorId: "actor-1" }],
-    [["actor", "effect", "applied", "--actor-id", "actor-1"], "actor.effect.applied", { actorId: "actor-1" }],
-    [
-      ["actor", "effect", "get", "--actor-id", "actor-1", "--effect-id", "eff-1"],
-      "actor.effect.get",
-      { actorId: "actor-1", effectId: "eff-1" }
-    ],
-    [
-      [
-        "actor",
-        "effect",
-        "create",
-        "--actor-id",
-        "actor-1",
-        "--data-json",
-        '{"name":"Aura","transfer":true}'
-      ],
-      "actor.effect.create",
-      { actorId: "actor-1", data: { name: "Aura", transfer: true } }
-    ],
-    [
-      ["actor", "effect", "update", "--actor-id", "actor-1", "--effect-id", "eff-1", "--disabled", "true"],
-      "actor.effect.update",
-      { actorId: "actor-1", effectId: "eff-1", patch: { disabled: true } }
-    ],
-    [
-      [
-        "actor",
-        "effect",
-        "clone",
-        "--actor-id",
-        "actor-1",
-        "--effect-id",
-        "eff-1",
-        "--patch-json",
-        '{"name":"Aura 10ft"}'
-      ],
-      "actor.effect.clone",
-      { actorId: "actor-1", effectId: "eff-1", patch: { name: "Aura 10ft" } }
-    ],
-    [
-      ["actor", "effect", "delete", "--actor-id", "actor-1", "--effect-id", "eff-1"],
-      "actor.effect.delete",
-      { actorId: "actor-1", effectId: "eff-1" }
-    ],
-
-    [["item", "effect", "list", "--item-id", "item-1"], "item.effect.list", { itemId: "item-1" }],
-    [
-      ["item", "effect", "get", "--item-id", "item-1", "--effect-id", "eff-1"],
-      "item.effect.get",
-      { itemId: "item-1", effectId: "eff-1" }
-    ],
-    [
-      ["item", "effect", "create", "--item-id", "item-1", "--name", "Aura", "--transfer", "true"],
-      "item.effect.create",
-      { itemId: "item-1", data: { name: "Aura", transfer: true } }
-    ],
-    [
-      ["item", "effect", "update", "--item-id", "item-1", "--effect-id", "eff-1", "--disabled", "false"],
-      "item.effect.update",
-      { itemId: "item-1", effectId: "eff-1", patch: { disabled: false } }
-    ],
-    [
-      ["item", "effect", "clone", "--item-id", "item-1", "--effect-id", "eff-1", "--name", "Aura Copy"],
-      "item.effect.clone",
-      { itemId: "item-1", effectId: "eff-1", patch: { name: "Aura Copy" } }
-    ],
-    [
-      ["item", "effect", "delete", "--item-id", "item-1", "--effect-id", "eff-1"],
-      "item.effect.delete",
-      { itemId: "item-1", effectId: "eff-1" }
-    ],
-
-    [
-      ["actor", "item", "effect", "list", "--actor-id", "actor-1", "--item-id", "actor-item-1"],
-      "actor.item.effect.list",
-      { actorId: "actor-1", itemId: "actor-item-1" }
-    ],
-    [
-      [
-        "actor",
-        "item",
-        "effect",
-        "get",
-        "--actor-id",
-        "actor-1",
-        "--item-id",
-        "actor-item-1",
-        "--effect-id",
-        "eff-1"
-      ],
-      "actor.item.effect.get",
-      { actorId: "actor-1", itemId: "actor-item-1", effectId: "eff-1" }
-    ],
-    [
-      [
-        "actor",
-        "item",
-        "effect",
-        "create",
-        "--actor-id",
-        "actor-1",
-        "--item-id",
-        "actor-item-1",
-        "--data-json",
-        '{"name":"Aura"}'
-      ],
-      "actor.item.effect.create",
-      { actorId: "actor-1", itemId: "actor-item-1", data: { name: "Aura" } }
-    ],
-    [
-      [
-        "actor",
-        "item",
-        "effect",
-        "update",
-        "--actor-id",
-        "actor-1",
-        "--item-id",
-        "actor-item-1",
-        "--effect-id",
-        "eff-1",
-        "--name",
-        "Aura+"
-      ],
-      "actor.item.effect.update",
-      { actorId: "actor-1", itemId: "actor-item-1", effectId: "eff-1", patch: { name: "Aura+" } }
-    ],
-    [
-      [
-        "actor",
-        "item",
-        "effect",
-        "clone",
-        "--actor-id",
-        "actor-1",
-        "--item-id",
-        "actor-item-1",
-        "--effect-id",
-        "eff-1"
-      ],
-      "actor.item.effect.clone",
-      { actorId: "actor-1", itemId: "actor-item-1", effectId: "eff-1" }
-    ],
-    [
-      [
-        "actor",
-        "item",
-        "effect",
-        "delete",
-        "--actor-id",
-        "actor-1",
-        "--item-id",
-        "actor-item-1",
-        "--effect-id",
-        "eff-1"
-      ],
-      "actor.item.effect.delete",
-      { actorId: "actor-1", itemId: "actor-item-1", effectId: "eff-1" }
-    ],
-
-    [
-      ["scene", "token", "effect", "list", "--scene-id", "scene-1", "--token-id", "token-a"],
-      "scene.token.effect.list",
-      { sceneId: "scene-1", tokenId: "token-a" }
-    ],
-    [
-      ["scene", "token", "effect", "applied", "--scene-id", "scene-1", "--token-id", "token-a"],
-      "scene.token.effect.applied",
-      { sceneId: "scene-1", tokenId: "token-a" }
-    ],
-    [
-      [
-        "scene",
-        "token",
-        "effect",
-        "get",
-        "--scene-id",
-        "scene-1",
-        "--token-id",
-        "token-a",
-        "--effect-id",
-        "eff-1"
-      ],
-      "scene.token.effect.get",
-      { sceneId: "scene-1", tokenId: "token-a", effectId: "eff-1" }
-    ],
-    [
-      [
-        "scene",
-        "token",
-        "effect",
-        "create",
-        "--scene-id",
-        "scene-1",
-        "--token-id",
-        "token-a",
-        "--data-json",
-        '{"name":"Token Buff"}'
-      ],
-      "scene.token.effect.create",
-      { sceneId: "scene-1", tokenId: "token-a", data: { name: "Token Buff" } }
-    ],
-    [
-      [
-        "scene",
-        "token",
-        "effect",
-        "update",
-        "--scene-id",
-        "scene-1",
-        "--token-id",
-        "token-a",
-        "--effect-id",
-        "eff-1",
-        "--disabled",
-        "true"
-      ],
-      "scene.token.effect.update",
-      { sceneId: "scene-1", tokenId: "token-a", effectId: "eff-1", patch: { disabled: true } }
-    ],
-    [
-      [
-        "scene",
-        "token",
-        "effect",
-        "clone",
-        "--scene-id",
-        "scene-1",
-        "--token-id",
-        "token-a",
-        "--effect-id",
-        "eff-1",
-        "--name",
-        "Token Buff Copy"
-      ],
-      "scene.token.effect.clone",
-      { sceneId: "scene-1", tokenId: "token-a", effectId: "eff-1", patch: { name: "Token Buff Copy" } }
-    ],
-    [
-      [
-        "scene",
-        "token",
-        "effect",
-        "delete",
-        "--scene-id",
-        "scene-1",
-        "--token-id",
-        "token-a",
-        "--effect-id",
-        "eff-1"
-      ],
-      "scene.token.effect.delete",
-      { sceneId: "scene-1", tokenId: "token-a", effectId: "eff-1" }
-    ],
-
-    [
-      [
-        "scene",
-        "token",
-        "item",
-        "effect",
-        "list",
-        "--scene-id",
-        "scene-1",
-        "--token-id",
-        "token-a",
-        "--item-id",
-        "delta-item-1"
-      ],
-      "scene.token.item.effect.list",
-      { sceneId: "scene-1", tokenId: "token-a", itemId: "delta-item-1" }
-    ],
-    [
-      [
-        "scene",
-        "token",
-        "item",
-        "effect",
-        "get",
-        "--scene-id",
-        "scene-1",
-        "--token-id",
-        "token-a",
-        "--item-id",
-        "delta-item-1",
-        "--effect-id",
-        "eff-1"
-      ],
-      "scene.token.item.effect.get",
-      { sceneId: "scene-1", tokenId: "token-a", itemId: "delta-item-1", effectId: "eff-1" }
-    ],
-    [
-      [
-        "scene",
-        "token",
-        "item",
-        "effect",
-        "create",
-        "--scene-id",
-        "scene-1",
-        "--token-id",
-        "token-a",
-        "--item-id",
-        "delta-item-1",
-        "--data-json",
-        '{"name":"Flaming","transfer":true}'
-      ],
-      "scene.token.item.effect.create",
-      {
-        sceneId: "scene-1",
-        tokenId: "token-a",
-        itemId: "delta-item-1",
-        data: { name: "Flaming", transfer: true }
-      }
-    ],
-    [
-      [
-        "scene",
-        "token",
-        "item",
-        "effect",
-        "update",
-        "--scene-id",
-        "scene-1",
-        "--token-id",
-        "token-a",
-        "--item-id",
-        "delta-item-1",
-        "--effect-id",
-        "eff-1",
-        "--disabled",
-        "true"
-      ],
-      "scene.token.item.effect.update",
-      {
-        sceneId: "scene-1",
-        tokenId: "token-a",
-        itemId: "delta-item-1",
-        effectId: "eff-1",
-        patch: { disabled: true }
-      }
-    ],
-    [
-      [
-        "scene",
-        "token",
-        "item",
-        "effect",
-        "clone",
-        "--scene-id",
-        "scene-1",
-        "--token-id",
-        "token-a",
-        "--item-id",
-        "delta-item-1",
-        "--effect-id",
-        "eff-1",
-        "--name",
-        "Flaming Copy"
-      ],
-      "scene.token.item.effect.clone",
-      {
-        sceneId: "scene-1",
-        tokenId: "token-a",
-        itemId: "delta-item-1",
-        effectId: "eff-1",
-        patch: { name: "Flaming Copy" }
-      }
-    ],
-    [
-      [
-        "scene",
-        "token",
-        "item",
-        "effect",
-        "delete",
-        "--scene-id",
-        "scene-1",
-        "--token-id",
-        "token-a",
-        "--item-id",
-        "delta-item-1",
-        "--effect-id",
-        "eff-1"
-      ],
-      "scene.token.item.effect.delete",
-      { sceneId: "scene-1", tokenId: "token-a", itemId: "delta-item-1", effectId: "eff-1" }
-    ],
+    ...effectCases({
+      path: ["actor", "effect"],
+      scopeFlags: ["--actor-id", "actor-1"],
+      scopeParams: { actorId: "actor-1" },
+      applied: true,
+      createFlags: ["--data-json", '{"name":"Aura","transfer":true}'],
+      createData: { name: "Aura", transfer: true },
+      updateFlags: ["--disabled", "true"],
+      updatePatch: { disabled: true },
+      cloneFlags: ["--patch-json", '{"name":"Aura 10ft"}'],
+      clonePatch: { name: "Aura 10ft" }
+    }),
+    ...effectCases({
+      path: ["item", "effect"],
+      scopeFlags: ["--item-id", "item-1"],
+      scopeParams: { itemId: "item-1" },
+      createFlags: ["--name", "Aura", "--transfer", "true"],
+      createData: { name: "Aura", transfer: true },
+      updateFlags: ["--disabled", "false"],
+      updatePatch: { disabled: false },
+      cloneFlags: ["--name", "Aura Copy"],
+      clonePatch: { name: "Aura Copy" }
+    }),
+    ...effectCases({
+      path: ["actor", "item", "effect"],
+      scopeFlags: ["--actor-id", "actor-1", "--item-id", "actor-item-1"],
+      scopeParams: { actorId: "actor-1", itemId: "actor-item-1" },
+      createFlags: ["--data-json", '{"name":"Aura"}'],
+      createData: { name: "Aura" },
+      updateFlags: ["--name", "Aura+"],
+      updatePatch: { name: "Aura+" }
+    }),
+    ...effectCases({
+      path: ["scene", "token", "effect"],
+      scopeFlags: ["--scene-id", "scene-1", "--token-id", "token-a"],
+      scopeParams: { sceneId: "scene-1", tokenId: "token-a" },
+      applied: true,
+      createFlags: ["--data-json", '{"name":"Token Buff"}'],
+      createData: { name: "Token Buff" },
+      updateFlags: ["--disabled", "true"],
+      updatePatch: { disabled: true },
+      cloneFlags: ["--name", "Token Buff Copy"],
+      clonePatch: { name: "Token Buff Copy" }
+    }),
+    ...effectCases({
+      path: ["scene", "token", "item", "effect"],
+      scopeFlags: ["--scene-id", "scene-1", "--token-id", "token-a", "--item-id", "delta-item-1"],
+      scopeParams: { sceneId: "scene-1", tokenId: "token-a", itemId: "delta-item-1" },
+      createFlags: ["--data-json", '{"name":"Flaming","transfer":true}'],
+      createData: { name: "Flaming", transfer: true },
+      updateFlags: ["--disabled", "true"],
+      updatePatch: { disabled: true },
+      cloneFlags: ["--name", "Flaming Copy"],
+      clonePatch: { name: "Flaming Copy" }
+    }),
     [["scene", "token", "list", "--scene-id", "scene-1"], "scene.token.list", { sceneId: "scene-1" }],
     [
       ["scene", "token", "restore-delta", "--scene-id", "scene-1", "--token-id", "token-a"],
@@ -2084,212 +1822,63 @@ describe("fvtt-world-cli commands", () => {
       { sceneId: "scene-1", door: true }
     ],
 
-    [
+    ...batchCases(
+      ["actor", "item"],
+      ["--actor-id", "actor-1"],
+      { actorId: "actor-1" },
+      [{ name: "Torch", type: "loot" }],
+      [{ id: "item-1", patch: { name: "Lamp" } }],
+      ["item-1", "item-2"]
+    ),
+    ...batchCases(
+      ["scene", "wall"],
+      ["--scene-id", "scene-1"],
+      { sceneId: "scene-1" },
+      [{ c: [0, 0, 100, 0] }, { c: [0, 0, 0, 100], door: 1 }],
       [
-        "actor",
-        "item",
-        "create-many",
-        "--actor-id",
-        "actor-1",
-        "--data-json",
-        '[{"name":"Torch","type":"loot"}]'
+        { id: "wall-a", patch: { door: 1 } },
+        { id: "wall-b", patch: { ds: 1 } }
       ],
-      "actor.item.create-many",
-      { actorId: "actor-1", data: [{ name: "Torch", type: "loot" }] }
-    ],
-    [
+      ["wall-a", "wall-b"]
+    ),
+    ...batchCases(
+      ["scene", "token"],
+      ["--scene-id", "scene-1"],
+      { sceneId: "scene-1" },
       [
-        "actor",
-        "item",
-        "update-many",
-        "--actor-id",
-        "actor-1",
-        "--patches-json",
-        '[{"id":"item-1","patch":{"name":"Lamp"}}]'
+        { actorId: "actor-1", x: 10, y: 20 },
+        { name: "Trap", x: 0, y: 0 }
       ],
-      "actor.item.update-many",
-      { actorId: "actor-1", patches: [{ id: "item-1", patch: { name: "Lamp" } }] }
-    ],
-    [
-      ["actor", "item", "delete-many", "--actor-id", "actor-1", "--ids", "item-1,item-2"],
-      "actor.item.delete-many",
-      { actorId: "actor-1", ids: ["item-1", "item-2"] }
-    ],
-
-    [
+      [{ id: "token-a", patch: { x: 42 } }],
+      ["token-a", "token-b"]
+    ),
+    ...batchCases(
+      ["scene", "tile"],
+      ["--scene-id", "scene-1"],
+      { sceneId: "scene-1" },
       [
-        "scene",
-        "wall",
-        "create-many",
-        "--scene-id",
-        "scene-1",
-        "--data-json",
-        '[{"c":[0,0,100,0]},{"c":[0,0,0,100],"door":1}]'
+        { x: 1, y: 2 },
+        { x: 3, y: 4 }
       ],
-      "scene.wall.create-many",
-      { sceneId: "scene-1", data: [{ c: [0, 0, 100, 0] }, { c: [0, 0, 0, 100], door: 1 }] }
-    ],
-    [
-      [
-        "scene",
-        "wall",
-        "update-many",
-        "--scene-id",
-        "scene-1",
-        "--patches-json",
-        '[{"id":"wall-a","patch":{"door":1}},{"id":"wall-b","patch":{"ds":1}}]'
-      ],
-      "scene.wall.update-many",
-      {
-        sceneId: "scene-1",
-        patches: [
-          { id: "wall-a", patch: { door: 1 } },
-          { id: "wall-b", patch: { ds: 1 } }
-        ]
-      }
-    ],
-    [
-      ["scene", "wall", "delete-many", "--scene-id", "scene-1", "--ids", "wall-a,wall-b"],
-      "scene.wall.delete-many",
-      { sceneId: "scene-1", ids: ["wall-a", "wall-b"] }
-    ],
-
-    [
-      [
-        "scene",
-        "token",
-        "create-many",
-        "--scene-id",
-        "scene-1",
-        "--data-json",
-        '[{"actorId":"actor-1","x":10,"y":20},{"name":"Trap","x":0,"y":0}]'
-      ],
-      "scene.token.create-many",
-      {
-        sceneId: "scene-1",
-        data: [
-          { actorId: "actor-1", x: 10, y: 20 },
-          { name: "Trap", x: 0, y: 0 }
-        ]
-      }
-    ],
-    [
-      [
-        "scene",
-        "token",
-        "update-many",
-        "--scene-id",
-        "scene-1",
-        "--patches-json",
-        '[{"id":"token-a","patch":{"x":42}}]'
-      ],
-      "scene.token.update-many",
-      { sceneId: "scene-1", patches: [{ id: "token-a", patch: { x: 42 } }] }
-    ],
-    [
-      ["scene", "token", "delete-many", "--scene-id", "scene-1", "--ids", "token-a,token-b"],
-      "scene.token.delete-many",
-      { sceneId: "scene-1", ids: ["token-a", "token-b"] }
-    ],
-    [
-      [
-        "scene",
-        "tile",
-        "create-many",
-        "--scene-id",
-        "scene-1",
-        "--data-json",
-        '[{"x":1,"y":2},{"x":3,"y":4}]'
-      ],
-      "scene.tile.create-many",
-      {
-        sceneId: "scene-1",
-        data: [
-          { x: 1, y: 2 },
-          { x: 3, y: 4 }
-        ]
-      }
-    ],
-    [
-      [
-        "scene",
-        "tile",
-        "update-many",
-        "--scene-id",
-        "scene-1",
-        "--patches-json",
-        '[{"id":"tile-a","patch":{"x":9}}]'
-      ],
-      "scene.tile.update-many",
-      { sceneId: "scene-1", patches: [{ id: "tile-a", patch: { x: 9 } }] }
-    ],
-    [
-      ["scene", "tile", "delete-many", "--scene-id", "scene-1", "--ids", "tile-a"],
-      "scene.tile.delete-many",
-      { sceneId: "scene-1", ids: ["tile-a"] }
-    ],
-    [
-      [
-        "scene",
-        "sound",
-        "create-many",
-        "--scene-id",
-        "scene-1",
-        "--data-json",
-        '[{"path":"a.ogg"},{"path":"b.ogg","volume":0.2}]'
-      ],
-      "scene.sound.create-many",
-      { sceneId: "scene-1", data: [{ path: "a.ogg" }, { path: "b.ogg", volume: 0.2 }] }
-    ],
-    [
-      [
-        "scene",
-        "sound",
-        "update-many",
-        "--scene-id",
-        "scene-1",
-        "--patches-json",
-        '[{"id":"snd-a","patch":{"volume":0.9}}]'
-      ],
-      "scene.sound.update-many",
-      { sceneId: "scene-1", patches: [{ id: "snd-a", patch: { volume: 0.9 } }] }
-    ],
-    [
-      ["scene", "sound", "delete-many", "--scene-id", "scene-1", "--ids", "snd-a,snd-b"],
-      "scene.sound.delete-many",
-      { sceneId: "scene-1", ids: ["snd-a", "snd-b"] }
-    ],
-    [
-      [
-        "scene",
-        "note",
-        "create-many",
-        "--scene-id",
-        "scene-1",
-        "--data-json",
-        '[{"x":1,"y":2,"text":"Pin"}]'
-      ],
-      "scene.note.create-many",
-      { sceneId: "scene-1", data: [{ x: 1, y: 2, text: "Pin" }] }
-    ],
-    [
-      [
-        "scene",
-        "note",
-        "update-many",
-        "--scene-id",
-        "scene-1",
-        "--patches-json",
-        '[{"id":"note-a","patch":{"text":"Renamed"}}]'
-      ],
-      "scene.note.update-many",
-      { sceneId: "scene-1", patches: [{ id: "note-a", patch: { text: "Renamed" } }] }
-    ],
-    [
-      ["scene", "note", "delete-many", "--scene-id", "scene-1", "--ids", "note-a"],
-      "scene.note.delete-many",
-      { sceneId: "scene-1", ids: ["note-a"] }
-    ],
+      [{ id: "tile-a", patch: { x: 9 } }],
+      ["tile-a"]
+    ),
+    ...batchCases(
+      ["scene", "sound"],
+      ["--scene-id", "scene-1"],
+      { sceneId: "scene-1" },
+      [{ path: "a.ogg" }, { path: "b.ogg", volume: 0.2 }],
+      [{ id: "snd-a", patch: { volume: 0.9 } }],
+      ["snd-a", "snd-b"]
+    ),
+    ...batchCases(
+      ["scene", "note"],
+      ["--scene-id", "scene-1"],
+      { sceneId: "scene-1" },
+      [{ x: 1, y: 2, text: "Pin" }],
+      [{ id: "note-a", patch: { text: "Renamed" } }],
+      ["note-a"]
+    ),
     ...jsonPlaceableCases(
       "note",
       "note-a",
