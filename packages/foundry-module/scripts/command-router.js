@@ -13,11 +13,10 @@ import {
   getProtocolVersionError,
   isKnownCommand
 } from "./generated/protocol.js";
-import { createActorEffectHandlers } from "./handlers/actor-effects.js";
 import { createApprovalHandlers } from "./handlers/approval.js";
 import { createAuditHandlers } from "./handlers/audit.js";
-import { createActorItemEffectHandlers } from "./handlers/actor-item-effects.js";
-import { createActorItemHandlers } from "./handlers/actor-items.js";
+import { createEffectHandlers } from "./handlers/effects.js";
+import { createEmbeddedItemHandlers } from "./handlers/embedded-items.js";
 import { createActorHandlers } from "./handlers/actors.js";
 import { createCardsHandlers } from "./handlers/cards.js";
 import { createChatHandlers } from "./handlers/chat.js";
@@ -25,8 +24,6 @@ import { createCombatHandlers } from "./handlers/combats.js";
 import { createCompendiumHandlers } from "./handlers/compendium.js";
 import { createCompendiumImportHandlers } from "./handlers/compendium-imports.js";
 import { createDocumentHandlers } from "./handlers/documents.js";
-import { createItemEffectHandlers } from "./handlers/item-effects.js";
-import { createSceneTokenEffectHandlers } from "./handlers/scene-token-effects.js";
 import { createFileHandlers } from "./handlers/files.js";
 import { createFolderHandlers } from "./handlers/folders.js";
 import { createGameHandlers } from "./handlers/game.js";
@@ -38,20 +35,11 @@ import { createMacroHandlers } from "./handlers/macros.js";
 import { createOwnershipHandlers } from "./handlers/ownership.js";
 import { createPlaylistHandlers } from "./handlers/playlists.js";
 import { createUserHandlers } from "./handlers/users.js";
-import { createSceneSoundHandlers } from "./handlers/scene-sounds.js";
-import { createSceneLevelHandlers } from "./handlers/scene-levels.js";
-import { createSceneTileHandlers } from "./handlers/scene-tiles.js";
-import { createSceneWallHandlers } from "./handlers/scene-walls.js";
-import { createSceneNoteHandlers } from "./handlers/scene-notes.js";
-import { createSceneDrawingHandlers } from "./handlers/scene-drawings.js";
-import { createSceneLightHandlers } from "./handlers/scene-lights.js";
-import { createSceneTemplateHandlers } from "./handlers/scene-templates.js";
+import { createStandardScenePlaceableHandlers } from "./handlers/scene-placeables.js";
 import { createSceneRegionHandlers } from "./handlers/scene-regions.js";
 import { createSceneFogHandlers } from "./handlers/scene-fog.js";
 import { createSceneSnapshotHandlers } from "./handlers/scene-snapshot.js";
 import { createSceneThumbnailHandlers } from "./handlers/scene-thumbnails.js";
-import { createSceneTokenItemEffectHandlers } from "./handlers/scene-token-item-effects.js";
-import { createSceneTokenItemHandlers } from "./handlers/scene-token-items.js";
 import { createSceneTokenHandlers } from "./handlers/scene-tokens.js";
 import { createSceneHandlers } from "./handlers/scenes.js";
 import { createSearchHandlers } from "./handlers/search.js";
@@ -142,12 +130,9 @@ export function createCommandRouter({ bridgeClient, approvalStoreOptions = {}, o
   const handlers = /** @type {Record<string, (params: any, context: any) => Promise<any>>} */ ({
     ...createApprovalHandlers({ approvalStore }),
     ...createActorHandlers(),
-    ...createActorItemHandlers(),
-    ...createActorEffectHandlers(),
+    ...createEmbeddedItemHandlers(),
+    ...createEffectHandlers(),
     ...createAuditHandlers(),
-    ...createActorItemEffectHandlers(),
-    ...createItemEffectHandlers(),
-    ...createSceneTokenEffectHandlers(),
     ...createStatusEffectHandlers(),
     ...createCardsHandlers(),
     ...createChatHandlers(),
@@ -177,17 +162,8 @@ export function createCommandRouter({ bridgeClient, approvalStoreOptions = {}, o
     ...createSceneSnapshotHandlers(),
     ...createSceneFogHandlers(),
     ...createSceneTokenHandlers(),
-    ...createSceneTokenItemHandlers(),
-    ...createSceneTokenItemEffectHandlers(),
-    ...createSceneTileHandlers(),
-    ...createSceneWallHandlers(),
-    ...createSceneLevelHandlers(),
-    ...createSceneNoteHandlers(),
-    ...createSceneDrawingHandlers(),
-    ...createSceneLightHandlers(),
-    ...createSceneTemplateHandlers(),
+    ...createStandardScenePlaceableHandlers(),
     ...createSceneRegionHandlers(),
-    ...createSceneSoundHandlers(),
     ...createItemHandlers(),
 
     ...createCompendiumImportHandlers()

@@ -11,21 +11,15 @@ import {
   playPlaylistSound,
   playlistPlayNext,
   previewPlaylistCreate,
-  previewPlaylistSoundCreate,
   stopPlaylist,
   stopPlaylistSound,
   updatePlaylistSound,
   withDerivedPlaylistSoundNames,
   withDerivedSoundName
 } from "../lib/playlist-docs.js";
-import { cloneDocument, deleteDocument, previewDocumentUpdate } from "../lib/world-docs.js";
-import { BATCH_GET_MAX_IDS, ERROR_CODES } from "../generated/protocol.js";
-import { createBridgeError } from "../lib/errors.js";
-import {
-  applyConfirmedUpdate,
-  assertDocumentDeleteCommitted,
-  assertRequestedWriteStorable
-} from "../lib/write-confirmation.js";
+import { cloneDocument } from "../lib/world-docs.js";
+import { assertGetManyWithinLimit } from "../lib/batch-write.js";
+import { deleteWorldDocument, updateDocument } from "../lib/write-confirmation.js";
 import { dryRunResponse, isDryRun } from "../lib/dry-run.js";
 import { canonicalizeFilePathFields } from "../lib/file-access.js";
 import {
@@ -75,13 +69,7 @@ export function createPlaylistHandlers() {
 
     async "playlist.get-many"(params) {
       const ids = params.ids;
-      if (ids.length > BATCH_GET_MAX_IDS) {
-        throw createBridgeError(
-          ERROR_CODES.INVALID_PARAMS,
-          `playlist.get-many accepts at most ${BATCH_GET_MAX_IDS} ids`,
-          { max: BATCH_GET_MAX_IDS, received: ids.length }
-        );
-      }
+      assertGetManyWithinLimit(ids, "playlist.get-many");
 
       const playlists = ids.map((id) => serializePlaylist(getPlaylistById(id), { ownership: true }));
       return { playlists };
@@ -102,28 +90,16 @@ export function createPlaylistHandlers() {
 
     async "playlist.update"(params) {
       const playlist = getPlaylistById(params.playlistId);
-      if (isDryRun(params)) {
-        await assertRequestedWriteStorable({
-          document: playlist,
-          patch: params.patch,
-          subject: `Playlist ${playlist.id ?? params.playlistId}`,
-          details: { playlistId: playlist.id ?? params.playlistId }
-        });
-        const preview = await previewDocumentUpdate(playlist, params.patch);
-        return dryRunResponse({ playlist: serializePlaylist(preview) });
-      }
-
-      await applyConfirmedUpdate({
+      const updated = await updateDocument({
         document: playlist,
+        type: "Playlist",
         patch: params.patch,
-        write: (payload) => playlist.update(payload, { diff: true, render: true }),
         subject: `Playlist ${playlist.id ?? params.playlistId}`,
-        hookName: "preUpdatePlaylist",
-        details: { playlistId: playlist.id ?? params.playlistId }
+        details: { playlistId: playlist.id ?? params.playlistId },
+        dryRun: isDryRun(params)
       });
-      return {
-        playlist: serializePlaylist(playlist)
-      };
+      const result = { playlist: serializePlaylist(updated) };
+      return isDryRun(params) ? dryRunResponse(result) : result;
     },
 
     async "playlist.clone"(params) {
@@ -145,11 +121,10 @@ export function createPlaylistHandlers() {
         return dryRunResponse({ id, deleted: false });
       }
 
-      const deletedDocument = await deleteDocument(playlist);
-      assertDocumentDeleteCommitted({
-        committed: Boolean(deletedDocument),
+      await deleteWorldDocument({
+        document: playlist,
+        type: "Playlist",
         subject: `Playlist ${id}`,
-        hookName: "preDeletePlaylist",
         details: { playlistId: id }
       });
       return {
@@ -195,11 +170,7 @@ export function createPlaylistHandlers() {
       const data = withDerivedSoundName(params.data);
       const sound = await createPlaylistSound(playlist, data, { dryRun: isDryRun(params) });
       const result = { playlistId: params.playlistId, sound: serializePlaylistSound(sound) };
-      if (isDryRun(params)) {
-        const preview = previewPlaylistSoundCreate(playlist, data);
-        return dryRunResponse({ ...result, sound: serializePlaylistSound(preview) });
-      }
-      return result;
+      return isDryRun(params) ? dryRunResponse(result) : result;
     },
 
     async "playlist.sound.update"(params) {
@@ -208,17 +179,7 @@ export function createPlaylistHandlers() {
         dryRun: isDryRun(params)
       });
       const result = { playlistId: params.playlistId, sound: serializePlaylistSound(sound) };
-      if (isDryRun(params)) {
-        await assertRequestedWriteStorable({
-          document: sound,
-          patch,
-          subject: `Playlist sound ${params.soundId} of playlist ${params.playlistId}`,
-          details: { playlistId: params.playlistId, soundId: params.soundId }
-        });
-        const preview = await previewDocumentUpdate(sound, patch);
-        return dryRunResponse({ ...result, sound: serializePlaylistSound(preview) });
-      }
-      return result;
+      return isDryRun(params) ? dryRunResponse(result) : result;
     },
 
     async "playlist.sound.clone"(params) {

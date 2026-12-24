@@ -1,12 +1,7 @@
 import { ERROR_CODES } from "../generated/protocol.js";
 import { createBridgeError } from "./errors.js";
 import { canonicalizeFilePathFields } from "./file-access.js";
-import {
-  applyConfirmedUpdate,
-  assertDocumentDeleteCommitted,
-  assertRequestedWriteStorable,
-  writeCommitted
-} from "./write-confirmation.js";
+import { deleteEmbeddedDocument, updateEmbeddedDocument } from "./write-confirmation.js";
 
 import { hasSceneLevels } from "./foundry-capabilities.js";
 import { getActorById, getSceneById } from "./game-collections.js";
@@ -19,21 +14,8 @@ import {
   cloneDocument,
   createReturnedNothingError,
   previewDocumentCreate,
-  previewDocumentUpdate,
   resolveEmbeddedDocumentClass
 } from "./world-docs.js";
-
-export async function previewSceneEmbeddedUpdate(document, patch) {
-  const canonical = canonicalizeFilePathFields(patch ?? {}, document?.documentName);
-  return previewDocumentUpdate(
-    document,
-    sanitizeEmbeddedData(canonical, { preserveNestedBehaviorIds: true })
-  );
-}
-
-export function previewSceneEmbeddedCreate(scene, type, data) {
-  return previewPreparedSceneEmbeddedCreate(scene, type, prepareSceneEmbeddedCreateData(type, data));
-}
 
 /**
  * @param {any} scene
@@ -42,7 +24,7 @@ export function previewSceneEmbeddedCreate(scene, type, data) {
  */
 export function previewPreparedSceneEmbeddedCreate(scene, type, preparedData) {
   return previewDocumentCreate(
-    resolveEmbeddedDocumentClass(sceneEmbeddedCollection(scene, type), type),
+    resolveEmbeddedDocumentClass(getSceneEmbeddedCollection(scene, type), type),
     preparedData,
     {
       parent: scene
@@ -55,7 +37,8 @@ export function previewPreparedSceneEmbeddedCreate(scene, type, preparedData) {
  * @param {string} type
  */
 export function getSceneEmbeddedCollection(scene, type) {
-  return sceneEmbeddedCollection(scene, type);
+  const key = SCENE_PLACEABLE_KEYS[type];
+  return key ? (scene[`${key}s`] ?? null) : null;
 }
 
 export async function createSceneEmbeddedMany(scene, type, payloads) {
@@ -79,36 +62,18 @@ export async function deleteSceneEmbeddedMany(scene, type, ids) {
   return scene.deleteEmbeddedDocuments(type, ids, { render: true });
 }
 
-const SCENE_EMBEDDED_COLLECTIONS = Object.freeze({
-  Token: "tokens",
-  Tile: "tiles",
-  AmbientSound: "sounds",
-  Wall: "walls",
-  Note: "notes",
-  Drawing: "drawings",
-  AmbientLight: "lights",
-  MeasuredTemplate: "templates",
-  Region: "regions",
-  Level: "levels"
+export const SCENE_PLACEABLE_KEYS = Object.freeze({
+  Token: "token",
+  Tile: "tile",
+  AmbientSound: "sound",
+  Wall: "wall",
+  Note: "note",
+  Drawing: "drawing",
+  AmbientLight: "light",
+  MeasuredTemplate: "template",
+  Region: "region",
+  Level: "level"
 });
-
-const SCENE_EMBEDDED_LIST_COMMANDS = Object.freeze({
-  Token: "scene.token.list",
-  Tile: "scene.tile.list",
-  AmbientSound: "scene.sound.list",
-  Wall: "scene.wall.list",
-  Note: "scene.note.list",
-  Drawing: "scene.drawing.list",
-  AmbientLight: "scene.light.list",
-  MeasuredTemplate: "scene.template.list",
-  Region: "scene.region.list",
-  Level: "scene.level.list"
-});
-
-function sceneEmbeddedCollection(scene, type) {
-  const property = SCENE_EMBEDDED_COLLECTIONS[type];
-  return property ? (scene[property] ?? null) : null;
-}
 
 export function assertSceneTemplatesSupported(scene) {
   const source = typeof scene?.toObject === "function" ? scene.toObject() : scene;
@@ -176,7 +141,7 @@ function assertPlaceableLevelFieldsSupported(type, data) {
   throw createBridgeError(
     ERROR_CODES.UNSUPPORTED_OPERATION,
     `Placeable level membership exists only on Foundry v14 and later: ${type} documents on this Foundry version have no \`level\` or \`levels\` field, and Foundry would silently discard the value. Remove ${fields.join(" and ")} from the data; on v13 every placeable belongs to the scene's single map. Nothing was written`,
-    { family: SCENE_EMBEDDED_LIST_COMMANDS[type].slice(0, -".list".length), fields }
+    { family: `scene.${SCENE_PLACEABLE_KEYS[type]}`, fields }
   );
 }
 
@@ -217,10 +182,10 @@ export function resolveSceneLevel(scene, levelId, command) {
 
 export function getSceneEmbeddedById(sceneId, type, embeddedId, notFoundCode, idField) {
   const scene = getSceneById(sceneId);
-  const document = sceneEmbeddedCollection(scene, type)?.get?.(embeddedId) ?? null;
+  const document = getSceneEmbeddedCollection(scene, type)?.get?.(embeddedId) ?? null;
   if (!document) {
-    const listCommand = SCENE_EMBEDDED_LIST_COMMANDS[type];
-    const hint = listCommand ? `; use ${listCommand} to find valid ids` : "";
+    const key = SCENE_PLACEABLE_KEYS[type];
+    const hint = key ? `; use scene.${key}.list to find valid ids` : "";
     throw createBridgeError(notFoundCode, `${type} ${embeddedId} was not found${hint}`, {
       sceneId,
       [idField]: embeddedId
@@ -257,10 +222,6 @@ export function prepareSceneEmbeddedUpdateData(type, patch, existingDocument = n
   return sanitizeEmbeddedData(canonicalizeFilePathFields(patch, type), { preserveNestedBehaviorIds: true });
 }
 
-export async function createSceneEmbedded(scene, type, data, options) {
-  return createPreparedSceneEmbedded(scene, type, prepareSceneEmbeddedCreateData(type, data), options);
-}
-
 /**
  * @param {any} scene
  * @param {string} type
@@ -272,7 +233,7 @@ export async function createPreparedSceneEmbedded(scene, type, prepared, { dryRu
     throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Scene embedded document API is not available");
   }
   if (dryRun) {
-    return prepared;
+    return previewPreparedSceneEmbeddedCreate(scene, type, prepared);
   }
 
   const results = await scene.createEmbeddedDocuments(type, [prepared], {
@@ -299,30 +260,19 @@ export async function updateSceneEmbedded(
 
   const preparedPatch = prepareSceneEmbeddedUpdateData(type, patch, document);
 
-  if (dryRun) {
-    await assertRequestedWriteStorable({
-      document,
-      patch: preparedPatch,
-      subject: `${type} ${embeddedId} of scene ${sceneId}`,
-      details: { sceneId, [idField]: embeddedId }
-    });
-    return document;
-  }
-
-  await applyConfirmedUpdate({
+  const updated = await updateEmbeddedDocument({
+    parent: scene,
     document,
+    type,
     patch: preparedPatch,
-    write: (payload) =>
-      scene.updateEmbeddedDocuments(type, [{ _id: embeddedId, ...payload }], {
-        diff: true,
-        render: true
-      }),
     subject: `${type} ${embeddedId} of scene ${sceneId}`,
-    hookName: `preUpdate${type}`,
-    details: { sceneId, [idField]: embeddedId }
+    details: { sceneId, [idField]: embeddedId },
+    dryRun
   });
-
-  return sceneEmbeddedCollection(scene, type).get(embeddedId);
+  return {
+    document: dryRun ? updated : getSceneEmbeddedCollection(scene, type).get(embeddedId),
+    stored: document
+  };
 }
 
 export async function deleteSceneEmbedded(
@@ -339,11 +289,11 @@ export async function deleteSceneEmbedded(
     return;
   }
 
-  const results = await scene.deleteEmbeddedDocuments(type, [embeddedId], { render: true });
-  assertDocumentDeleteCommitted({
-    committed: writeCommitted(results),
+  await deleteEmbeddedDocument({
+    parent: scene,
+    type,
+    id: embeddedId,
     subject: `${type} ${embeddedId} of scene ${sceneId}`,
-    hookName: `preDelete${type}`,
     details: { sceneId, [idField]: embeddedId }
   });
 }

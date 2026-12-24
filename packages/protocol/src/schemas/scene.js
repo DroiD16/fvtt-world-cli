@@ -9,31 +9,22 @@ import {
 import { ownershipLevelSchema, ownershipSetSchema } from "./ownership-users.js";
 import { levelCreateSchema } from "./scene-embedded.js";
 import {
-  batchIdsProperty,
+  closedObjectSchema,
   cmd,
   compendiumImportSchema,
+  crudCommands,
   dryRunProperty,
   folderFilteredListSchema,
   freeformObjectSchema,
-  idempotencyKeyProperty,
+  nonEmptyStringSchema,
   nullableStringSchema,
   patchFrom,
+  sceneScopeProperties,
   userIdsProperty
 } from "./shared.js";
 
-const sceneIdSchema = {
-  type: "object",
-  required: ["sceneId"],
-  properties: {
-    sceneId: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false
-};
-
 const sceneBackgroundSchema = {
-  type: "object",
-  required: [],
-  properties: {
+  ...closedObjectSchema({
     src: { type: ["string", "null"], minLength: 1 },
     offsetX: { type: "number" },
     offsetY: { type: "number" },
@@ -42,37 +33,30 @@ const sceneBackgroundSchema = {
     rotation: { type: "number" },
     anchorX: { type: "number" },
     anchorY: { type: "number" },
-    fit: { type: "string", minLength: 1 },
+    fit: nonEmptyStringSchema,
     alphaThreshold: { type: "number" },
-
-    tint: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false,
+    tint: nonEmptyStringSchema
+  }),
   minProperties: 1
 };
 
 const sceneGridSchema = {
-  type: "object",
-  required: [],
-  properties: {
+  ...closedObjectSchema({
     type: { type: "number" },
     size: { type: "number" },
     distance: { type: "number" },
     units: { type: "string" },
     style: { type: "string" },
     thickness: { type: "number" },
-    color: { type: "string", minLength: 1 },
+    color: nonEmptyStringSchema,
     alpha: { type: "number" }
-  },
-  additionalProperties: false,
+  }),
   minProperties: 1
 };
 
-const sceneCreateSchema = {
-  type: "object",
-  required: ["name"],
-  properties: {
-    name: { type: "string", minLength: 1 },
+const sceneCreateSchema = closedObjectSchema(
+  {
+    name: nonEmptyStringSchema,
     folder: nullableStringSchema,
     active: { type: "boolean" },
     navigation: { type: "boolean" },
@@ -81,7 +65,7 @@ const sceneCreateSchema = {
     height: { type: ["number", "null"] },
     grid: sceneGridSchema,
     background: sceneBackgroundSchema,
-    backgroundColor: { type: "string", minLength: 1 },
+    backgroundColor: nonEmptyStringSchema,
     tokenVision: { type: "boolean" },
     weather: nullableStringSchema,
     padding: { type: "number" },
@@ -91,107 +75,53 @@ const sceneCreateSchema = {
     thumb: nullableStringSchema,
     sort: { type: "number" },
     levels: { type: "array", minItems: 1, items: levelCreateSchema },
-
     playlist: nullableStringSchema,
     playlistSound: nullableStringSchema,
     journal: nullableStringSchema,
     journalEntryPage: nullableStringSchema,
-
     environment: freeformObjectSchema,
     fog: freeformObjectSchema,
     initial: freeformObjectSchema,
     transition: freeformObjectSchema,
-
     foreground: nullableStringSchema,
     foregroundElevation: { type: ["number", "null"] },
     flags: freeformObjectSchema
   },
-  additionalProperties: false
-};
+  ["name"]
+);
 
 const scenePatchSchema = patchFrom(sceneCreateSchema, {
   omit: ["levels"],
   prepend: { initialLevel: nullableStringSchema }
 });
 
+const sceneMutationSchema = closedObjectSchema({ ...sceneScopeProperties, ...dryRunProperty }, ["sceneId"]);
+
 export const sceneCommands = {
-  "scene.list": cmd(folderFilteredListSchema, {
-    description: "List the scenes of the world with optional name and folder filters and pagination."
+  ...crudCommands("scene", {
+    idKey: "sceneId",
+    createSchema: sceneCreateSchema,
+    patchSchema: scenePatchSchema,
+    listSchema: folderFilteredListSchema,
+    deleteExtra: { force: { type: "boolean" } },
+    descriptions: {
+      list: "List the scenes of the world with optional name and folder filters and pagination.",
+      get: "Read one scene by id.",
+      "get-many": "Read several scenes by id in one request.",
+      update: "Patch the stored fields of a scene.",
+      create: "Create a scene.",
+      delete: "Delete a scene.",
+      clone: "Duplicate a scene, optionally with field overrides."
+    }
   }),
-  "scene.get": cmd(sceneIdSchema, { description: "Read one scene by id." }),
-  "scene.get-many": cmd(
-    {
-      type: "object",
-      required: ["ids"],
-      properties: { ...batchIdsProperty },
-      additionalProperties: false
-    },
-    { description: "Read several scenes by id in one request." }
-  ),
-  "scene.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        patch: scenePatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a scene.", mutation: true }
-  ),
-  "scene.create": cmd(
-    {
-      type: "object",
-      required: ["data"],
-      properties: {
-        data: sceneCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a scene.", mutation: true }
-  ),
-  "scene.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        force: { type: "boolean" },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete a scene.", mutation: true }
-  ),
-  "scene.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        patch: scenePatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a scene, optionally with field overrides.", mutation: true }
-  ),
   "scene.import-from-compendium": cmd(compendiumImportSchema(scenePatchSchema), {
     description: "Import a scene from a compendium pack into the world.",
     mutation: true
   }),
   "scene.thumbnail.generate": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-
+    closedObjectSchema(
+      {
+        ...sceneScopeProperties,
         width: {
           type: "integer",
           minimum: SCENE_THUMBNAIL_MIN_DIMENSION,
@@ -202,21 +132,18 @@ export const sceneCommands = {
           minimum: SCENE_THUMBNAIL_MIN_DIMENSION,
           maximum: SCENE_THUMBNAIL_MAX_DIMENSION
         },
-
         includeThumb: { type: "boolean" },
         ...dryRunProperty
       },
-      additionalProperties: false
-    },
+      ["sceneId"]
+    ),
     { description: "Render and store a thumbnail image for a scene.", mutation: true }
   ),
   "scene.snapshot": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        levelId: { type: "string", minLength: 1 },
+    closedObjectSchema(
+      {
+        ...sceneScopeProperties,
+        levelId: nonEmptyStringSchema,
         size: {
           type: "integer",
           minimum: RENDERED_IMAGE_MIN_DIMENSION,
@@ -226,49 +153,25 @@ export const sceneCommands = {
         layers: { type: "array", items: { type: "string", enum: SCENE_SNAPSHOT_LAYERS } },
         tokenImages: { type: "boolean" }
       },
-      additionalProperties: false
-    },
+      ["sceneId"]
+    ),
     {
       description:
         "Render a scene to an image with its walls, lights, sounds, tokens, regions, drawings, notes and grid drawn over it."
     }
   ),
-  "scene.fog.reset": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Reset the explored fog of war of a scene for every user.", mutation: true }
-  ),
-  "scene.activate": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Make a scene the active one for the whole world.", mutation: true }
-  ),
-  "scene.pull-users": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...userIdsProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Pull the views of currently online users to a scene.", sideEffect: true }
-  ),
+  "scene.fog.reset": cmd(sceneMutationSchema, {
+    description: "Reset the explored fog of war of a scene for every user.",
+    mutation: true
+  }),
+  "scene.activate": cmd(sceneMutationSchema, {
+    description: "Make a scene the active one for the whole world.",
+    mutation: true
+  }),
+  "scene.pull-users": cmd(closedObjectSchema({ ...sceneScopeProperties, ...userIdsProperty }, ["sceneId"]), {
+    description: "Pull the views of currently online users to a scene.",
+    sideEffect: true
+  }),
   "scene.ownership.set": cmd(ownershipSetSchema("sceneId", { levelSchema: ownershipLevelSchema }), {
     description: "Set the default and per-user ownership levels of a scene.",
     mutation: true

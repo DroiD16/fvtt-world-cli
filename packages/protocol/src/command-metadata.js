@@ -1,10 +1,4 @@
-import {
-  COMMAND_DEFINITIONS,
-  COMMAND_NAMES,
-  DISCOVERABLE_COMMAND_NAMES,
-  getCommandDefinition
-} from "./commands.js";
-import { deepFreeze } from "./schemas/shared.js";
+import { COMMAND_DEFINITIONS, DISCOVERABLE_COMMAND_NAMES, getCommandDefinition } from "./commands.js";
 
 /** @param {string} name */
 export function familyOf(name) {
@@ -12,16 +6,9 @@ export function familyOf(name) {
   return separator === -1 ? name : name.slice(0, separator);
 }
 
-export const COMMAND_FAMILIES = deepFreeze([...new Set(COMMAND_NAMES.map((name) => familyOf(name)))]);
-
 /** @param {string} name */
 export function getCommandDescription(name) {
   return getCommandDefinition(name)?.description ?? null;
-}
-
-/** @param {string} name */
-export function isMutationCommand(name) {
-  return getCommandDefinition(name)?.mutation === true;
 }
 
 /** @param {string} name */

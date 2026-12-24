@@ -1,4 +1,4 @@
-import { BATCH_GET_MAX_IDS, ERROR_CODES, MACRO_EXECUTE_TIMEOUT_DEFAULT_MS } from "../generated/protocol.js";
+import { ERROR_CODES, MACRO_EXECUTE_TIMEOUT_DEFAULT_MS } from "../generated/protocol.js";
 import { deriveChatCaptureStatus, startAuthoredChatCapture } from "../lib/chat-capture.js";
 import { filterByFolder } from "../lib/folders.js";
 import { hasMacroApproval } from "../lib/foundry-capabilities.js";
@@ -9,13 +9,13 @@ import {
   cloneDocument,
   computeDocumentUpdateDiff,
   createMacro,
-  deleteDocument,
   getWorldDocumentClass,
   previewDocumentUpdate,
   previewMacroCreate,
   updateWorldDocumentMany
 } from "../lib/world-docs.js";
 import {
+  assertGetManyWithinLimit,
   BATCH_STATUS,
   annotateBatchElementFailure,
   assertBatchWithinLimit,
@@ -25,8 +25,9 @@ import {
 import { BridgeError, createBridgeError, toFailureSummary } from "../lib/errors.js";
 import {
   applyConfirmedUpdate,
-  assertDocumentDeleteCommitted,
-  assertRequestedWriteStorable
+  assertRequestedWriteStorable,
+  deleteWorldDocument,
+  updateDocument
 } from "../lib/write-confirmation.js";
 import { dryRunResponse, isDryRun } from "../lib/dry-run.js";
 import { canonicalizeFilePathFields } from "../lib/file-access.js";
@@ -371,13 +372,7 @@ export function createMacroHandlers() {
 
     async "macro.get-many"(params) {
       const ids = params.ids;
-      if (ids.length > BATCH_GET_MAX_IDS) {
-        throw createBridgeError(
-          ERROR_CODES.INVALID_PARAMS,
-          `macro.get-many accepts at most ${BATCH_GET_MAX_IDS} ids`,
-          { max: BATCH_GET_MAX_IDS, received: ids.length }
-        );
-      }
+      assertGetManyWithinLimit(ids, "macro.get-many");
 
       const macros = ids.map((id) => serializeMacro(getMacroById(id), { ownership: true }));
       return { macros };
@@ -399,28 +394,16 @@ export function createMacroHandlers() {
     async "macro.update"(params) {
       const macro = getMacroById(params.macroId);
       const patch = canonicalizeFilePathFields(params.patch, "Macro");
-      if (isDryRun(params)) {
-        await assertRequestedWriteStorable({
-          document: macro,
-          patch,
-          subject: `Macro ${macro.id ?? params.macroId}`,
-          details: { macroId: macro.id ?? params.macroId }
-        });
-        const preview = await previewDocumentUpdate(macro, patch);
-        return dryRunResponse({ macro: serializeMacro(preview) });
-      }
-
-      await applyConfirmedUpdate({
+      const updated = await updateDocument({
         document: macro,
+        type: "Macro",
         patch,
-        write: (payload) => macro.update(payload, { diff: true, render: true }),
         subject: `Macro ${macro.id ?? params.macroId}`,
-        hookName: "preUpdateMacro",
-        details: { macroId: macro.id ?? params.macroId }
+        details: { macroId: macro.id ?? params.macroId },
+        dryRun: isDryRun(params)
       });
-      return {
-        macro: serializeMacro(macro)
-      };
+      const result = { macro: serializeMacro(updated) };
+      return isDryRun(params) ? dryRunResponse(result) : result;
     },
 
     async "macro.clone"(params) {
@@ -438,11 +421,10 @@ export function createMacroHandlers() {
         return dryRunResponse({ id, deleted: false });
       }
 
-      const deletedDocument = await deleteDocument(macro);
-      assertDocumentDeleteCommitted({
-        committed: Boolean(deletedDocument),
+      await deleteWorldDocument({
+        document: macro,
+        type: "Macro",
         subject: `Macro ${id}`,
-        hookName: "preDeleteMacro",
         details: { macroId: id }
       });
       return {

@@ -1,4 +1,5 @@
-import { BATCH_GET_MAX_IDS, ERROR_CODES } from "../generated/protocol.js";
+import { ERROR_CODES } from "../generated/protocol.js";
+import { assertGetManyWithinLimit } from "../lib/batch-write.js";
 import { filterByFolder } from "../lib/folders.js";
 import { getJournalById, getJournalsCollection } from "../lib/game-collections.js";
 import {
@@ -23,12 +24,12 @@ import { resolveBroadcastUsers } from "../lib/broadcast-targets.js";
 import {
   applyConfirmedUpdate,
   assertDocumentDeleteCommitted,
-  assertRequestedWriteStorable
+  assertRequestedWriteStorable,
+  deleteWorldDocument
 } from "../lib/write-confirmation.js";
 import {
   cloneDocument,
   createJournalEntry,
-  deleteDocument,
   previewDocumentUpdate,
   previewJournalEntryCreate
 } from "../lib/world-docs.js";
@@ -270,13 +271,7 @@ export function createJournalHandlers() {
 
     async "journal.get-many"(params) {
       const ids = params.ids;
-      if (ids.length > BATCH_GET_MAX_IDS) {
-        throw createBridgeError(
-          ERROR_CODES.INVALID_PARAMS,
-          `journal.get-many accepts at most ${BATCH_GET_MAX_IDS} ids`,
-          { max: BATCH_GET_MAX_IDS, received: ids.length }
-        );
-      }
+      assertGetManyWithinLimit(ids, "journal.get-many");
 
       const journals = ids.map((id) => serializeJournal(getJournalById(id), { ownership: true }));
       return { journals };
@@ -332,11 +327,10 @@ export function createJournalHandlers() {
         return dryRunResponse({ id, deleted: false });
       }
 
-      const deletedDocument = await deleteDocument(journal);
-      assertDocumentDeleteCommitted({
-        committed: Boolean(deletedDocument),
+      await deleteWorldDocument({
+        document: journal,
+        type: "JournalEntry",
         subject: `Journal ${id}`,
-        hookName: "preDeleteJournalEntry",
         details: { journalId: id }
       });
       return {

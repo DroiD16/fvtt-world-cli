@@ -17,8 +17,7 @@ import {
   createCombatDocument,
   createCombatantDocument,
   createRequest,
-  installFakeFoundry,
-  makeDataModelValidationError
+  installFakeFoundry
 } from "./helpers/fake-foundry.js";
 
 describe("command router", () => {
@@ -2949,7 +2948,7 @@ describe("command router", () => {
       ).toBe(true);
       expect(stored(matching)).toEqual({ round: 2, turn: 2 });
 
-      const nullTurn = seedCombat("cbt-precondition-null", { round: 2, turn: null });
+      seedCombat("cbt-precondition-null", { round: 2, turn: null });
       expect(
         (
           await router().route(

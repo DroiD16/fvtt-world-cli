@@ -16,7 +16,6 @@ import {
   APPROVAL_AWAIT_PARK_CAP_MS,
   AUDIT_FILE_SCOPES,
   APPROVAL_PENDING_MAX,
-  COMMAND_FAMILIES,
   DAEMON_HTTP_BODY_MAX_BYTES,
   DAEMON_HTTP_ERROR_SCHEMA,
   DAEMON_HTTP_ROUTES,
@@ -35,7 +34,6 @@ import {
   getCommandDescription,
   getCommandMetadata,
   hasSideEffect,
-  isMutationCommand,
   isReadOnlyCommand,
   parseDaemonStopCloseReason,
   supportsDryRun,
@@ -1996,10 +1994,6 @@ describe("protocol contract", () => {
         }).ok
       ).toBe(false);
     });
-
-    it("exposes FILE_ALREADY_EXISTS in ERROR_CODES", () => {
-      expect(ERROR_CODES.FILE_ALREADY_EXISTS).toBe("FILE_ALREADY_EXISTS");
-    });
   });
 
   describe("world.references params", () => {
@@ -2082,13 +2076,6 @@ describe("protocol contract", () => {
       expect(COMMAND_DEFINITIONS["scene.fog.reset"].mutation).toBe(true);
       expect(isWriteCommand("scene.thumbnail.generate")).toBe(true);
       expect(isWriteCommand("scene.fog.reset")).toBe(true);
-    });
-
-    it("exposes the four new error codes", () => {
-      expect(ERROR_CODES.THUMBNAIL_RENDER_FAILED).toBe("THUMBNAIL_RENDER_FAILED");
-      expect(ERROR_CODES.THUMBNAIL_UPLOAD_DENIED).toBe("THUMBNAIL_UPLOAD_DENIED");
-      expect(ERROR_CODES.SCENE_NOT_VIEWED).toBe("SCENE_NOT_VIEWED");
-      expect(ERROR_CODES.FOG_RESET_UNCONFIRMED).toBe("FOG_RESET_UNCONFIRMED");
     });
 
     it("pins the enumerated allowed param field sets", () => {
@@ -2418,6 +2405,47 @@ describe("protocol contract", () => {
     expect(lockfile.packages["packages/protocol"].version).toBe(version);
     expect(lockfile.packages["packages/foundry-module"].version).toBe(version);
     expect(lockfile.packages["packages/cli"].devDependencies["@fvtt-world-cli/protocol"]).toBe(version);
+  });
+
+  it("keeps the error codes callers branch on", () => {
+    expect(Object.keys(ERROR_CODES)).toEqual(
+      expect.arrayContaining([
+        "CARDS_NOT_FOUND",
+        "CARD_NOT_FOUND",
+        "CHAT_MESSAGE_NOT_FOUND",
+        "COMBATANT_GROUP_NOT_FOUND",
+        "COMBATANT_NOT_FOUND",
+        "COMBAT_NOT_FOUND",
+        "COMBAT_NOT_STARTED",
+        "COMBAT_SCENE_MISMATCH",
+        "COMBAT_STATE_DIVERGED",
+        "DRAWING_NOT_FOUND",
+        "FILE_ALREADY_EXISTS",
+        "FOG_RESET_UNCONFIRMED",
+        "INSUFFICIENT_CARDS",
+        "JOURNAL_CATEGORY_NOT_FOUND",
+        "LIGHT_NOT_FOUND",
+        "MACRO_NOT_FOUND",
+        "NOTE_NOT_FOUND",
+        "PAYLOAD_TOO_LARGE",
+        "PLAYLIST_NOT_FOUND",
+        "PLAYLIST_SOUND_NOT_FOUND",
+        "PRECONDITION_FAILED",
+        "QUERY_TOO_BROAD",
+        "REGION_BEHAVIOR_NOT_FOUND",
+        "REGION_NOT_FOUND",
+        "SCENE_NOT_VIEWED",
+        "SEARCH_INDEX_OVERFLOW",
+        "SETTING_NOT_FOUND",
+        "SETTING_READ_FAILED",
+        "TABLE_NOT_FOUND",
+        "TEMPLATE_NOT_FOUND",
+        "THUMBNAIL_RENDER_FAILED",
+        "THUMBNAIL_UPLOAD_DENIED",
+        "USER_NOT_FOUND",
+        "WALL_NOT_FOUND"
+      ])
+    );
   });
 
   it("keeps every error code a self-named entry with no duplicate value", () => {
@@ -3291,10 +3319,6 @@ describe("protocol contract", () => {
     const createDataSchema = COMMAND_DEFINITIONS["journal.category.create"].paramsSchema.properties.data;
     const patchSchema = COMMAND_DEFINITIONS["journal.category.update"].paramsSchema.properties.patch;
 
-    it("exposes JOURNAL_CATEGORY_NOT_FOUND in ERROR_CODES", () => {
-      expect(ERROR_CODES.JOURNAL_CATEGORY_NOT_FOUND).toBe("JOURNAL_CATEGORY_NOT_FOUND");
-    });
-
     it("declares exactly the FIVE verbs — no clone, no get-many", () => {
       expect(COMMAND_NAMES.filter((name) => name.startsWith("journal.category.")).sort()).toEqual([
         "journal.category.create",
@@ -3394,10 +3418,6 @@ describe("protocol contract", () => {
     const createDataSchema = COMMAND_DEFINITIONS["scene.region.behavior.create"].paramsSchema.properties.data;
     const patchSchema = COMMAND_DEFINITIONS["scene.region.behavior.update"].paramsSchema.properties.patch;
     const clonePatchSchema = COMMAND_DEFINITIONS["scene.region.behavior.clone"].paramsSchema.properties.patch;
-
-    it("exposes REGION_BEHAVIOR_NOT_FOUND in ERROR_CODES", () => {
-      expect(ERROR_CODES.REGION_BEHAVIOR_NOT_FOUND).toBe("REGION_BEHAVIOR_NOT_FOUND");
-    });
 
     it("declares exactly the SIX verbs — no get-many", () => {
       expect(
@@ -3544,10 +3564,6 @@ describe("protocol contract", () => {
   });
 
   describe("macro command family", () => {
-    it("exposes MACRO_NOT_FOUND in ERROR_CODES", () => {
-      expect(ERROR_CODES.MACRO_NOT_FOUND).toBe("MACRO_NOT_FOUND");
-    });
-
     it("accepts a minimal name-only create (type/scope have Foundry defaults)", () => {
       expect(validate("macro.create", { data: { name: "Heal" } })).toEqual({ ok: true, errors: [] });
     });
@@ -3610,11 +3626,6 @@ describe("protocol contract", () => {
   });
 
   describe("playlist command family", () => {
-    it("exposes PLAYLIST_NOT_FOUND / PLAYLIST_SOUND_NOT_FOUND in ERROR_CODES", () => {
-      expect(ERROR_CODES.PLAYLIST_NOT_FOUND).toBe("PLAYLIST_NOT_FOUND");
-      expect(ERROR_CODES.PLAYLIST_SOUND_NOT_FOUND).toBe("PLAYLIST_SOUND_NOT_FOUND");
-    });
-
     it("accepts a minimal name-only create", () => {
       expect(validate("playlist.create", { data: { name: "Ambience" } })).toEqual({ ok: true, errors: [] });
     });
@@ -3799,10 +3810,6 @@ describe("protocol contract", () => {
   });
 
   describe("table world family", () => {
-    it("exposes TABLE_NOT_FOUND in ERROR_CODES", () => {
-      expect(ERROR_CODES.TABLE_NOT_FOUND).toBe("TABLE_NOT_FOUND");
-    });
-
     it("declares the full CRUD + ownership surface with the right mutation flags", () => {
       for (const command of ["table.list", "table.get", "table.get-many"]) {
         expect(COMMAND_DEFINITIONS[command].mutation).toBe(false);
@@ -4127,12 +4134,6 @@ describe("protocol contract", () => {
   });
 
   describe("cards world family", () => {
-    it("exposes CARDS_NOT_FOUND and CARD_NOT_FOUND in ERROR_CODES", () => {
-      expect(ERROR_CODES.CARDS_NOT_FOUND).toBe("CARDS_NOT_FOUND");
-
-      expect(ERROR_CODES.CARD_NOT_FOUND).toBe("CARD_NOT_FOUND");
-    });
-
     it("declares the eight cards.* CRUD verbs, the ownership setter, the five action verbs and the six cards.card.* verbs", () => {
       expect(COMMAND_NAMES.filter((name) => name.startsWith("cards.")).sort()).toEqual([
         "cards.card.clone",
@@ -4542,10 +4543,6 @@ describe("protocol contract", () => {
   });
 
   describe("cards action verbs", () => {
-    it("exposes INSUFFICIENT_CARDS in ERROR_CODES", () => {
-      expect(ERROR_CODES.INSUFFICIENT_CARDS).toBe("INSUFFICIENT_CARDS");
-    });
-
     it("pins the `how` enum as STRINGS covering Foundry's three numeric draw modes", () => {
       expect(CARDS_DRAW_MODES).toEqual(["top", "bottom", "random"]);
       for (const how of CARDS_DRAW_MODES) {
@@ -4664,11 +4661,6 @@ describe("protocol contract", () => {
   });
 
   describe("combat world family", () => {
-    it("exposes COMBAT_NOT_FOUND and COMBAT_SCENE_MISMATCH in ERROR_CODES", () => {
-      expect(ERROR_CODES.COMBAT_NOT_FOUND).toBe("COMBAT_NOT_FOUND");
-      expect(ERROR_CODES.COMBAT_SCENE_MISMATCH).toBe("COMBAT_SCENE_MISMATCH");
-    });
-
     it("declares exactly the five CRUD verbs with the right mutation flags", () => {
       for (const command of ["combat.list", "combat.get"]) {
         expect(COMMAND_DEFINITIONS[command].mutation).toBe(false);
@@ -4769,11 +4761,6 @@ describe("protocol contract", () => {
   });
 
   describe("combat embedded families: combatant + group", () => {
-    it("exposes COMBATANT_NOT_FOUND and COMBATANT_GROUP_NOT_FOUND in ERROR_CODES", () => {
-      expect(ERROR_CODES.COMBATANT_NOT_FOUND).toBe("COMBATANT_NOT_FOUND");
-      expect(ERROR_CODES.COMBATANT_GROUP_NOT_FOUND).toBe("COMBATANT_GROUP_NOT_FOUND");
-    });
-
     it("declares five verbs per family with the right mutation flags and no clone/get-many", () => {
       for (const command of [
         "combat.combatant.list",
@@ -5140,15 +5127,6 @@ describe("protocol contract", () => {
       );
     });
 
-    it("exposes COMBAT_NOT_STARTED and keeps PRECONDITION_FAILED distinct from it", () => {
-      expect(ERROR_CODES.COMBAT_NOT_STARTED).toBe("COMBAT_NOT_STARTED");
-      expect(ERROR_CODES.PRECONDITION_FAILED).toBe("PRECONDITION_FAILED");
-      expect(ERROR_CODES.COMBAT_SCENE_MISMATCH).toBe("COMBAT_SCENE_MISMATCH");
-
-      expect(ERROR_CODES.COMBAT_STATE_DIVERGED).toBe("COMBAT_STATE_DIVERGED");
-      expect(new Set(Object.values(ERROR_CODES)).size).toBe(Object.keys(ERROR_CODES).length);
-    });
-
     it("declares dryRun on all nine and accepts it alongside the required key", () => {
       for (const command of [
         "combat.start",
@@ -5170,10 +5148,6 @@ describe("protocol contract", () => {
   });
 
   describe("chat command family", () => {
-    it("exposes CHAT_MESSAGE_NOT_FOUND in ERROR_CODES", () => {
-      expect(ERROR_CODES.CHAT_MESSAGE_NOT_FOUND).toBe("CHAT_MESSAGE_NOT_FOUND");
-    });
-
     it("accepts a minimal content-only create", () => {
       expect(validate("chat.create", { data: { content: "hello" } })).toEqual({ ok: true, errors: [] });
     });
@@ -5400,113 +5374,6 @@ describe("protocol contract", () => {
       expectRejected("scene.create", { data: { name: "Tower", initialLevel: "lvl-a" } }, "initialLevel");
       expectValid("scene.update", { sceneId: "scene-1", patch: { initialLevel: null } });
       expectValid("scene.clone", { sceneId: "scene-1", patch: { initialLevel: "lvl-a" } });
-    });
-  });
-
-  describe("scene.wall.* + scene.note.* embedded families", () => {
-    const WALL_COMMANDS = [
-      "scene.wall.list",
-      "scene.wall.get",
-      "scene.wall.create",
-      "scene.wall.update",
-      "scene.wall.delete",
-      "scene.wall.clone"
-    ];
-    const NOTE_COMMANDS = [
-      "scene.note.list",
-      "scene.note.get",
-      "scene.note.create",
-      "scene.note.update",
-      "scene.note.delete",
-      "scene.note.clone"
-    ];
-
-    it("defines both full command sets", () => {
-      for (const command of [...WALL_COMMANDS, ...NOTE_COMMANDS]) {
-        expect(COMMAND_DEFINITIONS[command], `${command} must be defined`).toBeDefined();
-      }
-    });
-
-    it("exposes WALL_NOT_FOUND / NOTE_NOT_FOUND in ERROR_CODES", () => {
-      expect(ERROR_CODES.WALL_NOT_FOUND).toBe("WALL_NOT_FOUND");
-      expect(ERROR_CODES.NOTE_NOT_FOUND).toBe("NOTE_NOT_FOUND");
-    });
-
-    it("keeps the create `data` schemas open (additionalProperties:true, minProperties:1)", () => {
-      for (const command of ["scene.wall.create", "scene.note.create"]) {
-        const dataSchema = COMMAND_DEFINITIONS[command].paramsSchema.properties.data;
-        expect(dataSchema.additionalProperties, `${command} data must stay open`).toBe(true);
-        expect(dataSchema.minProperties, `${command} data must require at least one field`).toBe(1);
-      }
-    });
-
-    it("keeps the update/clone `patch` schemas open (additionalProperties:true, minProperties:1)", () => {
-      for (const command of [
-        "scene.wall.update",
-        "scene.wall.clone",
-        "scene.note.update",
-        "scene.note.clone"
-      ]) {
-        const patchSchema = COMMAND_DEFINITIONS[command].paramsSchema.properties.patch;
-        expect(patchSchema.additionalProperties, `${command} patch must stay open`).toBe(true);
-        expect(patchSchema.minProperties, `${command} patch must require at least one field`).toBe(1);
-      }
-    });
-
-    it("passes an unknown extra field through the open wall update patch", () => {
-      expectValid("scene.wall.update", {
-        sceneId: "scene-1",
-        wallId: "wall-1",
-        patch: { doorSound: "woodBasic", totallyUnknownWallField: 42 }
-      });
-    });
-
-    it("passes an unknown extra field through the open note create data", () => {
-      expectValid("scene.note.create", {
-        sceneId: "scene-1",
-        data: { text: "Trapdoor", entryId: "j-1", totallyUnknownNoteField: true }
-      });
-    });
-
-    it("rejects an empty wall patch (minProperties:1)", () => {
-      const result = validate("scene.wall.update", { sceneId: "scene-1", wallId: "wall-1", patch: {} });
-      expect(result.ok).toBe(false);
-    });
-
-    it("rejects an empty note patch (minProperties:1)", () => {
-      const result = validate("scene.note.update", { sceneId: "scene-1", noteId: "note-1", patch: {} });
-      expect(result.ok).toBe(false);
-    });
-
-    it("accepts a boolean door filter on scene.wall.list and has NO name filter", () => {
-      expectValid("scene.wall.list", { sceneId: "scene-1", door: true });
-      expectValid("scene.wall.list", { sceneId: "scene-1", door: false });
-      const wallProps = /** @type {Record<string, unknown>} */ (
-        COMMAND_DEFINITIONS["scene.wall.list"].paramsSchema.properties
-      );
-      expect(wallProps.door).toEqual({ type: "boolean" });
-      expect(wallProps.name).toBeUndefined();
-    });
-
-    it("rejects a non-boolean door filter on scene.wall.list", () => {
-      const result = validate("scene.wall.list", { sceneId: "scene-1", door: "yes" });
-      expect(result.ok).toBe(false);
-      expect(result.errors).toContain("$.params.door must be boolean");
-    });
-
-    it("has no door filter on scene.note.list (mirror of tile/sound: no list filter)", () => {
-      const noteProps = /** @type {Record<string, unknown>} */ (
-        COMMAND_DEFINITIONS["scene.note.list"].paramsSchema.properties
-      );
-      expect(noteProps.door).toBeUndefined();
-      expect(noteProps.name).toBeUndefined();
-    });
-
-    it("requires sceneId + wallId / noteId on the *.get reads", () => {
-      expect(COMMAND_DEFINITIONS["scene.wall.get"].paramsSchema.required).toEqual(["sceneId", "wallId"]);
-      expect(COMMAND_DEFINITIONS["scene.note.get"].paramsSchema.required).toEqual(["sceneId", "noteId"]);
-      const missingWallId = validate("scene.wall.get", { sceneId: "scene-1" });
-      expect(missingWallId.ok).toBe(false);
     });
   });
 
@@ -5856,8 +5723,10 @@ describe("protocol contract", () => {
     });
   });
 
-  describe("scene.drawing.* / scene.light.* / scene.template.* / scene.region.* families", () => {
+  describe("open scene-embedded families", () => {
     const FAMILIES = [
+      { family: "wall", idKey: "wallId" },
+      { family: "note", idKey: "noteId" },
       { family: "drawing", idKey: "drawingId" },
       { family: "light", idKey: "lightId" },
       { family: "template", idKey: "templateId" },
@@ -5865,20 +5734,13 @@ describe("protocol contract", () => {
     ];
     const ACTIONS = ["list", "get", "create", "update", "delete", "clone"];
 
-    it("defines all four full command sets", () => {
+    it("defines every full command set", () => {
       for (const { family } of FAMILIES) {
         for (const action of ACTIONS) {
           const command = `scene.${family}.${action}`;
           expect(COMMAND_DEFINITIONS[command], `${command} must be defined`).toBeDefined();
         }
       }
-    });
-
-    it("exposes the four *_NOT_FOUND codes in ERROR_CODES", () => {
-      expect(ERROR_CODES.DRAWING_NOT_FOUND).toBe("DRAWING_NOT_FOUND");
-      expect(ERROR_CODES.LIGHT_NOT_FOUND).toBe("LIGHT_NOT_FOUND");
-      expect(ERROR_CODES.TEMPLATE_NOT_FOUND).toBe("TEMPLATE_NOT_FOUND");
-      expect(ERROR_CODES.REGION_NOT_FOUND).toBe("REGION_NOT_FOUND");
     });
 
     it("keeps the create `data` schemas open (additionalProperties:true, minProperties:1)", () => {
@@ -5899,6 +5761,36 @@ describe("protocol contract", () => {
           expect(patchSchema.minProperties, `${command} patch must require at least one field`).toBe(1);
         }
       }
+    });
+
+    it("passes an unknown extra field through the open wall update patch", () => {
+      expectValid("scene.wall.update", {
+        sceneId: "scene-1",
+        wallId: "wall-1",
+        patch: { doorSound: "woodBasic", totallyUnknownWallField: 42 }
+      });
+    });
+
+    it("passes an unknown extra field through the open note create data", () => {
+      expectValid("scene.note.create", {
+        sceneId: "scene-1",
+        data: { text: "Trapdoor", entryId: "j-1", totallyUnknownNoteField: true }
+      });
+    });
+
+    it("accepts a boolean door filter on scene.wall.list", () => {
+      expectValid("scene.wall.list", { sceneId: "scene-1", door: true });
+      expectValid("scene.wall.list", { sceneId: "scene-1", door: false });
+      const wallProps = /** @type {Record<string, unknown>} */ (
+        COMMAND_DEFINITIONS["scene.wall.list"].paramsSchema.properties
+      );
+      expect(wallProps.door).toEqual({ type: "boolean" });
+    });
+
+    it("rejects a non-boolean door filter on scene.wall.list", () => {
+      const result = validate("scene.wall.list", { sceneId: "scene-1", door: "yes" });
+      expect(result.ok).toBe(false);
+      expect(result.errors).toContain("$.params.door must be boolean");
     });
 
     it("validates a well-known nested config update and an unknown extra field on scene.light.update", () => {
@@ -5927,17 +5819,20 @@ describe("protocol contract", () => {
       }
     });
 
-    it("gives scene.region.list a name filter but drawing/light/template lists none (wall precedent)", () => {
+    it("gives only scene.region.list a name filter and only scene.wall.list a door filter", () => {
       expectValid("scene.region.list", { sceneId: "scene-1", name: "Zone" });
       const regionProps = /** @type {Record<string, unknown>} */ (
         COMMAND_DEFINITIONS["scene.region.list"].paramsSchema.properties
       );
       expect(regionProps.name).toEqual({ type: "string", minLength: 1 });
-      for (const family of ["drawing", "light", "template"]) {
+      for (const family of ["wall", "note", "drawing", "light", "template"]) {
         const props = /** @type {Record<string, unknown>} */ (
           COMMAND_DEFINITIONS[`scene.${family}.list`].paramsSchema.properties
         );
         expect(props.name, `scene.${family}.list must have NO name filter`).toBeUndefined();
+        if (family !== "wall") {
+          expect(props.door, `scene.${family}.list must have NO door filter`).toBeUndefined();
+        }
       }
     });
 
@@ -6338,233 +6233,11 @@ describe("protocol contract", () => {
   });
 
   describe("idempotencyKey on create/upload/clone commands", () => {
-    const IDEMPOTENT_BASES = Object.freeze({
-      "scene.create": { data: { name: "X" } },
-      "scene.token.create": { sceneId: "scene-1", data: { name: "X" } },
-      "scene.token.item.create": { sceneId: "scene-1", tokenId: "tok-1", data: { name: "X", type: "loot" } },
-      "scene.token.item.clone": { sceneId: "scene-1", tokenId: "tok-1", itemId: "item-1" },
-      "scene.token.effect.create": { sceneId: "scene-1", tokenId: "tok-1", data: { name: "Aura" } },
-      "scene.token.item.effect.create": {
-        sceneId: "scene-1",
-        tokenId: "tok-1",
-        itemId: "item-1",
-        data: { name: "Aura" }
-      },
-      "scene.tile.create": { sceneId: "scene-1", data: { x: 1 } },
-      "scene.sound.create": { sceneId: "scene-1", data: { path: "a.ogg" } },
-      "scene.wall.create": { sceneId: "scene-1", data: { c: [0, 0, 100, 0] } },
-      "scene.note.create": { sceneId: "scene-1", data: { x: 10, y: 20 } },
-      "scene.drawing.create": { sceneId: "scene-1", data: { x: 10, y: 20 } },
-      "scene.light.create": { sceneId: "scene-1", data: { x: 10, y: 20 } },
-      "scene.template.create": { sceneId: "scene-1", data: { t: "circle", x: 10, y: 20 } },
-      "scene.region.create": { sceneId: "scene-1", data: { name: "Zone" } },
-      "item.create": { data: { name: "X", type: "loot" } },
-      "journal.create": { data: { name: "X" } },
-      "macro.create": { data: { name: "X" } },
-      "actor.create": { data: { name: "X", type: "npc" } },
-      "actor.item.create": { actorId: "actor-1", data: { name: "X", type: "loot" } },
-      "actor.effect.create": { actorId: "actor-1", data: { name: "Aura" } },
-      "item.effect.create": { itemId: "item-1", data: { name: "Aura" } },
-      "actor.item.effect.create": { actorId: "actor-1", itemId: "item-1", data: { name: "Aura" } },
-      "folder.create": { data: { name: "X", type: "Item" } },
-      "actor.import-from-compendium": { pack: "world.x", entryId: "e-1" },
-      "actor.item.import-from-compendium": { actorId: "actor-1", pack: "world.x", entryId: "e-1" },
-      "item.import-from-compendium": { pack: "world.x", entryId: "e-1" },
-      "journal.import-from-compendium": { pack: "world.x", entryId: "e-1" },
+    const IDEMPOTENT_COMMANDS = COMMAND_NAMES.filter(
+      (command) => COMMAND_DEFINITIONS[command].paramsSchema.properties?.idempotencyKey
+    );
 
-      "journal.category.create": { journalId: "j-1", data: { name: "Chapter One" } },
-      "journal.page.create": { journalId: "j-1", data: { name: "Intro", type: "text" } },
-
-      "scene.region.behavior.create": {
-        sceneId: "scene-1",
-        regionId: "region-1",
-        data: { type: "pauseGame" }
-      },
-      "scene.region.behavior.clone": { sceneId: "scene-1", regionId: "region-1", behaviorId: "beh-1" },
-      "scene.region.behavior.executable.create": {
-        sceneId: "scene-1",
-        regionId: "region-1",
-        data: { type: "executeMacro" }
-      },
-      "scene.region.behavior.executable.clone": {
-        sceneId: "scene-1",
-        regionId: "region-1",
-        behaviorId: "beh-1"
-      },
-      "user.create": { data: { name: "Scribe" } },
-      "scene.import-from-compendium": { pack: "world.x", entryId: "e-1" },
-      "macro.import-from-compendium": { pack: "world.x", entryId: "e-1" },
-      "playlist.import-from-compendium": { pack: "world.x", entryId: "e-1" },
-      "table.import-from-compendium": { pack: "world.x", entryId: "e-1" },
-      "cards.import-from-compendium": { pack: "world.x", entryId: "e-1" },
-      "file.upload": { path: "worlds/w/fvtt-world-cli/x.txt", contentBase64: "QQ==" },
-
-      "file.move": { from: "worlds/w/fvtt-world-cli/a.txt", to: "worlds/w/fvtt-world-cli/b.txt" },
-
-      "folder.delete": { folderId: "folder-1" },
-
-      "scene.clone": { sceneId: "scene-1" },
-      "scene.token.clone": { sceneId: "scene-1", tokenId: "tok-1" },
-      "scene.token.effect.clone": { sceneId: "scene-1", tokenId: "tok-1", effectId: "eff-1" },
-      "scene.token.item.effect.clone": {
-        sceneId: "scene-1",
-        tokenId: "tok-1",
-        itemId: "item-1",
-        effectId: "eff-1"
-      },
-      "scene.tile.clone": { sceneId: "scene-1", tileId: "tile-1" },
-      "scene.sound.clone": { sceneId: "scene-1", soundId: "sound-1" },
-      "scene.wall.clone": { sceneId: "scene-1", wallId: "wall-1" },
-      "scene.level.create": { sceneId: "scene-1", data: { name: "Upstairs" } },
-      "scene.level.clone": { sceneId: "scene-1", levelId: "level-1" },
-      "scene.level.create-many": { sceneId: "scene-1", data: [{ name: "Upstairs" }] },
-      "scene.level.update-many": {
-        sceneId: "scene-1",
-        patches: [{ id: "level-1", patch: { name: "Attic" } }]
-      },
-      "scene.level.delete-many": { sceneId: "scene-1", ids: ["level-1"] },
-
-      "scene.wall.create-many": { sceneId: "scene-1", data: [{ c: [0, 0, 100, 0] }] },
-      "scene.wall.update-many": { sceneId: "scene-1", patches: [{ id: "wall-1", patch: { door: 1 } }] },
-      "scene.wall.delete-many": { sceneId: "scene-1", ids: ["wall-1"] },
-      "scene.token.create-many": { sceneId: "scene-1", data: [{ actorId: "actor-1" }] },
-      "scene.token.update-many": { sceneId: "scene-1", patches: [{ id: "tok-1", patch: { x: 5 } }] },
-      "scene.token.delete-many": { sceneId: "scene-1", ids: ["tok-1"] },
-      "scene.tile.create-many": { sceneId: "scene-1", data: [{ x: 1, y: 2 }] },
-      "scene.tile.update-many": { sceneId: "scene-1", patches: [{ id: "tile-1", patch: { x: 1 } }] },
-      "scene.tile.delete-many": { sceneId: "scene-1", ids: ["tile-1"] },
-      "scene.sound.create-many": { sceneId: "scene-1", data: [{ path: "a.ogg" }] },
-      "scene.sound.update-many": { sceneId: "scene-1", patches: [{ id: "snd-1", patch: { volume: 1 } }] },
-      "scene.sound.delete-many": { sceneId: "scene-1", ids: ["snd-1"] },
-      "scene.note.create-many": { sceneId: "scene-1", data: [{ x: 10, y: 20 }] },
-      "scene.note.update-many": { sceneId: "scene-1", patches: [{ id: "note-1", patch: { text: "X" } }] },
-      "scene.note.delete-many": { sceneId: "scene-1", ids: ["note-1"] },
-
-      "scene.drawing.create-many": { sceneId: "scene-1", data: [{ x: 1, y: 2 }] },
-      "scene.drawing.update-many": { sceneId: "scene-1", patches: [{ id: "drw-1", patch: { x: 1 } }] },
-      "scene.drawing.delete-many": { sceneId: "scene-1", ids: ["drw-1"] },
-      "scene.light.create-many": { sceneId: "scene-1", data: [{ x: 1, y: 2 }] },
-      "scene.light.update-many": { sceneId: "scene-1", patches: [{ id: "lgt-1", patch: { x: 1 } }] },
-      "scene.light.delete-many": { sceneId: "scene-1", ids: ["lgt-1"] },
-      "scene.template.create-many": { sceneId: "scene-1", data: [{ t: "circle", x: 1, y: 2, distance: 5 }] },
-      "scene.template.update-many": {
-        sceneId: "scene-1",
-        patches: [{ id: "tpl-1", patch: { distance: 9 } }]
-      },
-      "scene.template.delete-many": { sceneId: "scene-1", ids: ["tpl-1"] },
-      "scene.region.create-many": { sceneId: "scene-1", data: [{ name: "Zone" }] },
-      "scene.region.update-many": { sceneId: "scene-1", patches: [{ id: "rgn-1", patch: { name: "Zone" } }] },
-      "scene.region.delete-many": { sceneId: "scene-1", ids: ["rgn-1"] },
-
-      "actor.effect.create-many": { actorId: "actor-1", data: [{ name: "Bless" }] },
-      "actor.effect.update-many": {
-        actorId: "actor-1",
-        patches: [{ id: "eff-1", patch: { disabled: true } }]
-      },
-      "actor.effect.delete-many": { actorId: "actor-1", ids: ["eff-1"] },
-      "item.effect.create-many": { itemId: "item-1", data: [{ name: "Bless" }] },
-      "item.effect.update-many": { itemId: "item-1", patches: [{ id: "eff-1", patch: { disabled: true } }] },
-      "item.effect.delete-many": { itemId: "item-1", ids: ["eff-1"] },
-      "actor.item.effect.create-many": { actorId: "actor-1", itemId: "item-1", data: [{ name: "Bless" }] },
-      "actor.item.effect.update-many": {
-        actorId: "actor-1",
-        itemId: "item-1",
-        patches: [{ id: "eff-1", patch: { disabled: true } }]
-      },
-      "actor.item.effect.delete-many": { actorId: "actor-1", itemId: "item-1", ids: ["eff-1"] },
-      "actor.item.create-many": { actorId: "actor-1", data: [{ name: "Torch", type: "loot" }] },
-      "actor.item.update-many": { actorId: "actor-1", patches: [{ id: "item-1", patch: { name: "Lamp" } }] },
-      "actor.item.delete-many": { actorId: "actor-1", ids: ["item-1"] },
-      "scene.token.effect.create-many": { sceneId: "scene-1", tokenId: "token-1", data: [{ name: "Bless" }] },
-      "scene.token.effect.update-many": {
-        sceneId: "scene-1",
-        tokenId: "token-1",
-        patches: [{ id: "eff-1", patch: { disabled: true } }]
-      },
-      "scene.token.effect.delete-many": { sceneId: "scene-1", tokenId: "token-1", ids: ["eff-1"] },
-      "scene.token.item.effect.create-many": {
-        sceneId: "scene-1",
-        tokenId: "token-1",
-        itemId: "item-1",
-        data: [{ name: "Bless" }]
-      },
-      "scene.token.item.effect.update-many": {
-        sceneId: "scene-1",
-        tokenId: "token-1",
-        itemId: "item-1",
-        patches: [{ id: "eff-1", patch: { disabled: true } }]
-      },
-      "scene.token.item.effect.delete-many": {
-        sceneId: "scene-1",
-        tokenId: "token-1",
-        itemId: "item-1",
-        ids: ["eff-1"]
-      },
-      "item.update-many": { patches: [{ id: "item-1", patch: { name: "Sword" } }] },
-      "item.delete-many": { ids: ["item-1"] },
-      "actor.update-many": { patches: [{ id: "actor-1", patch: { name: "Hero" } }] },
-      "actor.delete-many": { ids: ["actor-1"] },
-      "journal.update-many": { patches: [{ id: "journal-1", patch: { name: "Notes" } }] },
-      "journal.delete-many": { ids: ["journal-1"] },
-      "scene.note.clone": { sceneId: "scene-1", noteId: "note-1" },
-      "scene.drawing.clone": { sceneId: "scene-1", drawingId: "draw-1" },
-      "scene.light.clone": { sceneId: "scene-1", lightId: "light-1" },
-      "scene.template.clone": { sceneId: "scene-1", templateId: "tmpl-1" },
-      "scene.region.clone": { sceneId: "scene-1", regionId: "region-1" },
-      "item.clone": { itemId: "item-1" },
-      "item.effect.clone": { itemId: "item-1", effectId: "eff-1" },
-      "journal.clone": { journalId: "journal-1" },
-      "macro.clone": { macroId: "macro-1" },
-      "actor.clone": { actorId: "actor-1" },
-      "actor.item.clone": { actorId: "actor-1", itemId: "item-1" },
-      "actor.effect.clone": { actorId: "actor-1", effectId: "eff-1" },
-      "actor.item.effect.clone": { actorId: "actor-1", itemId: "item-1", effectId: "eff-1" },
-      "playlist.create": { data: { name: "X" } },
-      "playlist.clone": { playlistId: "pl-1" },
-      "playlist.sound.create": { playlistId: "pl-1", data: { path: "a.ogg" } },
-      "playlist.sound.clone": { playlistId: "pl-1", soundId: "s-1" },
-      "table.create": { data: { name: "X" } },
-      "table.clone": { tableId: "tbl-1" },
-      "table.result.create": { tableId: "tbl-1", data: { range: [1, 1] } },
-      "table.result.clone": { tableId: "tbl-1", resultId: "res-1" },
-
-      "table.draw": { tableId: "tbl-1", idempotencyKey: "draw-1" },
-
-      "table.reset": { tableId: "tbl-1" },
-      "chat.create": { data: { content: "hi" } },
-
-      "cards.create": { data: { name: "Deck", type: "deck" } },
-      "cards.clone": { cardsId: "crd-1" },
-      "cards.delete": { cardsId: "crd-1" },
-
-      "cards.card.create": { cardsId: "crd-1", data: { name: "Ace of Spades" } },
-      "cards.card.clone": { cardsId: "crd-1", cardId: "crd-card-1" },
-
-      "cards.shuffle": { cardsId: "crd-1" },
-      "cards.reset": { cardsId: "crd-1" },
-      "cards.deal": { cardsId: "crd-1", to: ["crd-2"], idempotencyKey: "deal-1" },
-      "cards.draw": { cardsId: "crd-1", from: "crd-2", idempotencyKey: "draw-1" },
-      "cards.pass": { cardsId: "crd-1", to: "crd-2", cardIds: ["crd-card-1"], idempotencyKey: "pass-1" },
-
-      "combat.create": { data: {} },
-
-      "combat.combatant.create": { combatId: "cbt-1", data: {} },
-      "combat.group.create": { combatId: "cbt-1", data: {} },
-
-      "combat.start": { combatId: "cbt-1" },
-      "combat.activate": { combatId: "cbt-1" },
-      "combat.next-turn": { combatId: "cbt-1", idempotencyKey: "adv-1" },
-      "combat.previous-turn": { combatId: "cbt-1", idempotencyKey: "adv-2" },
-      "combat.next-round": { combatId: "cbt-1", idempotencyKey: "adv-3" },
-      "combat.previous-round": { combatId: "cbt-1", idempotencyKey: "adv-4" },
-      "combat.reset-initiative": { combatId: "cbt-1" },
-      "combat.roll-initiative": { combatId: "cbt-1", select: "all", idempotencyKey: "roll-1" },
-      "combat.set-initiative": { combatId: "cbt-1", combatantId: "cmb-1", initiative: 12 }
-    });
-
-    const IDEMPOTENT_COMMANDS = Object.freeze(Object.keys(IDEMPOTENT_BASES));
-
-    it("declares idempotencyKey on exactly the create/upload/clone commands and accepts it alongside valid params", () => {
+    it("declares the same optional-or-required idempotencyKey everywhere and accepts it alongside valid params", () => {
       for (const command of IDEMPOTENT_COMMANDS) {
         const schema = COMMAND_DEFINITIONS[command].paramsSchema;
         expect(schema.properties?.idempotencyKey, `${command} must declare idempotencyKey`).toEqual({
@@ -6572,23 +6245,20 @@ describe("protocol contract", () => {
           minLength: 1
         });
 
-        const base = IDEMPOTENT_BASES[command];
+        const base = MUTATION_BASES[command];
         expectValid(command, base);
         expectValid(command, { ...base, idempotencyKey: "key-1" });
       }
     });
 
     it("pins the RULE: every *.create/*.clone carries idempotencyKey, plus exactly the named action verbs", () => {
-      const carriers = COMMAND_NAMES.filter(
-        (command) => COMMAND_DEFINITIONS[command].paramsSchema.properties?.idempotencyKey
-      );
       const createLike = (command) => command.endsWith(".create") || command.endsWith(".clone");
 
       expect(
-        COMMAND_NAMES.filter((command) => createLike(command) && !carriers.includes(command)),
+        COMMAND_NAMES.filter((command) => createLike(command) && !IDEMPOTENT_COMMANDS.includes(command)),
         "every *.create/*.clone must declare idempotencyKey"
       ).toEqual([]);
-      expect(carriers.filter((command) => !createLike(command)).sort()).toEqual([
+      expect(IDEMPOTENT_COMMANDS.filter((command) => !createLike(command)).sort()).toEqual([
         "actor.delete-many",
         "actor.effect.create-many",
         "actor.effect.delete-many",
@@ -6713,18 +6383,6 @@ describe("protocol contract", () => {
         { data: { name: "X", type: "loot" }, idempotencyKey: 5 },
         "$.params.idempotencyKey must be string"
       );
-    });
-
-    it("does NOT declare idempotencyKey on any non-idempotent command", () => {
-      for (const command of COMMAND_NAMES) {
-        if (IDEMPOTENT_COMMANDS.includes(command)) {
-          continue;
-        }
-        expect(
-          COMMAND_DEFINITIONS[command].paramsSchema.properties?.idempotencyKey,
-          `${command} must NOT carry idempotencyKey`
-        ).toBeUndefined();
-      }
     });
 
     it("rejects idempotencyKey on update/delete and read commands (clones now accept it)", () => {
@@ -7767,14 +7425,6 @@ describe("protocol contract", () => {
       expect(filesChecked).toBeGreaterThanOrEqual(5);
     });
 
-    it("exposes USER_NOT_FOUND in ERROR_CODES", () => {
-      expect(ERROR_CODES.USER_NOT_FOUND).toBe("USER_NOT_FOUND");
-    });
-
-    it("exposes PRECONDITION_FAILED in ERROR_CODES (wired by the combat advancement verbs)", () => {
-      expect(ERROR_CODES.PRECONDITION_FAILED).toBe("PRECONDITION_FAILED");
-    });
-
     it("declares the user.list / user.get read commands (mutation:false)", () => {
       expect(COMMAND_DEFINITIONS["user.list"].mutation).toBe(false);
       expect(COMMAND_DEFINITIONS["user.get"].mutation).toBe(false);
@@ -7905,13 +7555,6 @@ describe("protocol contract", () => {
       for (const leak of [{ dryRun: true }, { limit: 1 }, { include: ["flags"] }]) {
         expectRejected("setting.get", { namespace: "core", key: "time", ...leak }, "is not allowed");
       }
-    });
-
-    it("exposes the setting error codes and keeps them distinct", () => {
-      expect(ERROR_CODES.SETTING_NOT_FOUND).toBe("SETTING_NOT_FOUND");
-      expect(ERROR_CODES.SETTING_READ_FAILED).toBe("SETTING_READ_FAILED");
-      expect(ERROR_CODES.PAYLOAD_TOO_LARGE).toBe("PAYLOAD_TOO_LARGE");
-      expect(new Set(Object.values(ERROR_CODES)).size).toBe(Object.keys(ERROR_CODES).length);
     });
 
     it("pins the value-walk bounds and mirrors them into the module", () => {
@@ -8363,12 +8006,6 @@ describe("protocol contract", () => {
       expectRejected("world.search", { query: "x", offset: -1 }, "$.params.offset must be >= 0");
     });
 
-    it("exposes the two new error codes and keeps every code unique", () => {
-      expect(ERROR_CODES.SEARCH_INDEX_OVERFLOW).toBe("SEARCH_INDEX_OVERFLOW");
-      expect(ERROR_CODES.QUERY_TOO_BROAD).toBe("QUERY_TOO_BROAD");
-      expect(new Set(Object.values(ERROR_CODES)).size).toBe(Object.keys(ERROR_CODES).length);
-    });
-
     it("pins every search cap + the byte estimator, and mirrors them into the module", () => {
       expect(SEARCH_WORLD_INDEX_MAX_BYTES).toBe(32 * 1024 * 1024);
       expect(SEARCH_WORLD_INDEX_MAX_ENTRIES).toBe(100_000);
@@ -8483,18 +8120,9 @@ describe("command descriptions and metadata", () => {
     expect(() => cmd({ type: "object" }, { description: "   " })).toThrow(/description/);
   });
 
-  it("derives the family list from the registry prefixes", () => {
-    expect([...COMMAND_FAMILIES]).toEqual([...new Set(COMMAND_NAMES.map((name) => name.split(".")[0]))]);
+  it("names a command family by its first segment", () => {
     expect(familyOf("scene.token.item.effect.list")).toBe("scene");
-    for (const name of COMMAND_NAMES) expect(COMMAND_FAMILIES).toContain(familyOf(name));
-  });
-
-  it("keeps isMutationCommand aligned with the mutation flag of every entry", () => {
-    for (const name of COMMAND_NAMES) {
-      expect(isMutationCommand(name), name).toBe(COMMAND_DEFINITIONS[name].mutation === true);
-      expect(isMutationCommand(name), name).toBe(WRITE_COMMANDS.includes(name));
-    }
-    expect(isMutationCommand("nope.command")).toBe(false);
+    for (const name of COMMAND_NAMES) expect(familyOf(name)).toBe(name.split(".")[0]);
   });
 
   it("stores sideEffect only on non-mutating commands whose effect is not a document write", () => {

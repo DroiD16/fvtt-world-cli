@@ -200,6 +200,47 @@ const scenePrefix = (result: any) => [`scene: ${result.sceneId}`];
 const actorPrefixLines = (result: any) => [`actor: ${result.actorId ?? "unknown"}`];
 const sceneSuffix = (result: any) => ` (scene: ${result.sceneId})`;
 
+function crudDetailCommands(prefix: string, extras: string[] = []): string[] {
+  return ["get", "create", "update", "clone", ...extras].map((verb) => `${prefix}.${verb}`);
+}
+
+function effectCrudRenderers(
+  prefix: string,
+  noun: string,
+  header: (result: any) => string[],
+  deleteSpec: DeleteRendererSpec
+): RendererEntry[] {
+  return [
+    ...detailRenderer(crudDetailCommands(prefix), (result) =>
+      renderEffectDetails(result.effect, header(result))
+    ),
+    ...deleteRenderer(`${prefix}.delete`, noun, deleteSpec)
+  ];
+}
+
+function scenePlaceableRenderers(
+  key: string,
+  spec: {
+    heading: string;
+    row: (entry: any) => string;
+    details: (sceneId: string, document: any) => string;
+  }
+): RendererEntry[] {
+  const plural = `${key}s`;
+  const prefix = `scene.${key}`;
+  return [
+    ...listRenderer(`${prefix}.list`, {
+      key: plural,
+      empty: `No ${plural} found.`,
+      heading: spec.heading,
+      prefix: scenePrefix,
+      row: spec.row
+    }),
+    ...detailRenderer(crudDetailCommands(prefix), (result) => spec.details(result.sceneId, result[key])),
+    ...deleteRenderer(`${prefix}.delete`, key, { suffix: sceneSuffix })
+  ];
+}
+
 export const BATCH_WRITE_COMMANDS = COMMAND_NAMES.filter((name) =>
   /\.(create|update|delete)-many$/.test(name)
 );
@@ -516,14 +557,9 @@ export const RENDERERS = registerRenderers([
   detailRenderer("setting.set", (result) => renderSettingWriteResult(result)),
   detailRenderer("setting.set-many", (result) => renderSettingWriteOutcomes(result)),
 
-  detailRenderer("actor.ownership.set", (result) => renderOwnershipSetResult("actor", result.actor)),
-  detailRenderer("item.ownership.set", (result) => renderOwnershipSetResult("item", result.item)),
-  detailRenderer("scene.ownership.set", (result) => renderOwnershipSetResult("scene", result.scene)),
-  detailRenderer("macro.ownership.set", (result) => renderOwnershipSetResult("macro", result.macro)),
-  detailRenderer("playlist.ownership.set", (result) => renderOwnershipSetResult("playlist", result.playlist)),
-  detailRenderer("table.ownership.set", (result) => renderOwnershipSetResult("table", result.table)),
-  detailRenderer("journal.ownership.set", (result) => renderOwnershipSetResult("journal", result.journal)),
-  detailRenderer("cards.ownership.set", (result) => renderOwnershipSetResult("cards", result.cards)),
+  ...["actor", "item", "scene", "macro", "playlist", "table", "journal", "cards"].map((kind) =>
+    detailRenderer(`${kind}.ownership.set`, (result) => renderOwnershipSetResult(kind, result[kind]))
+  ),
 
   listRenderer("table.list", {
     key: "tables",
@@ -1145,72 +1181,29 @@ export const RENDERERS = registerRenderers([
     prefix: (result, command) => effectListPrefix(command, result),
     row: (effect) => renderAppliedEffectLine(effect)
   }),
-  detailRenderer(
-    ["actor.effect.get", "actor.effect.create", "actor.effect.update", "actor.effect.clone"],
-    (result) => renderEffectDetails(result.effect, [`actor: ${result.actorId ?? "unknown"}`])
-  ),
-  detailRenderer(
-    ["item.effect.get", "item.effect.create", "item.effect.update", "item.effect.clone"],
-    (result) => renderEffectDetails(result.effect, [`item: ${result.itemId ?? "unknown"}`])
-  ),
-  detailRenderer(
-    [
-      "actor.item.effect.get",
-      "actor.item.effect.create",
-      "actor.item.effect.update",
-      "actor.item.effect.clone"
-    ],
-    (result) =>
-      renderEffectDetails(result.effect, [
-        `actor: ${result.actorId ?? "unknown"}`,
-        `item: ${result.itemId ?? "unknown"}`
-      ])
-  ),
-  deleteRenderer("actor.effect.delete", "actor effect", {
+  effectCrudRenderers("actor.effect", "actor effect", actorPrefixLines, {
     suffix: (result) => ` (actor: ${result.actorId ?? "unknown"})`
   }),
-  deleteRenderer("item.effect.delete", "item effect", {
+  effectCrudRenderers("item.effect", "item effect", (result) => [`item: ${result.itemId ?? "unknown"}`], {
     suffix: (result) => ` (item: ${result.itemId ?? "unknown"})`
   }),
-  deleteRenderer("actor.item.effect.delete", "actor-item effect", {
-    suffix: (result) => ` (actor: ${result.actorId ?? "unknown"}, item: ${result.itemId ?? "unknown"})`
-  }),
-  detailRenderer(
-    [
-      "scene.token.effect.get",
-      "scene.token.effect.create",
-      "scene.token.effect.update",
-      "scene.token.effect.clone"
-    ],
-    (result) => renderEffectDetails(result.effect, tokenItemPrefix(result))
+  effectCrudRenderers(
+    "actor.item.effect",
+    "actor-item effect",
+    (result) => [`actor: ${result.actorId ?? "unknown"}`, `item: ${result.itemId ?? "unknown"}`],
+    { suffix: (result) => ` (actor: ${result.actorId ?? "unknown"}, item: ${result.itemId ?? "unknown"})` }
   ),
-  deleteRenderer("scene.token.effect.delete", "token effect", { prefix: tokenItemPrefix }),
-  detailRenderer(
-    [
-      "scene.token.item.effect.get",
-      "scene.token.item.effect.create",
-      "scene.token.item.effect.update",
-      "scene.token.item.effect.clone"
-    ],
-    (result) => renderEffectDetails(result.effect, tokenItemEffectPrefix(result))
-  ),
-  deleteRenderer("scene.token.item.effect.delete", "token-item effect", {
+  effectCrudRenderers("scene.token.effect", "token effect", tokenItemPrefix, { prefix: tokenItemPrefix }),
+  effectCrudRenderers("scene.token.item.effect", "token-item effect", tokenItemEffectPrefix, {
     prefix: tokenItemEffectPrefix
   }),
 
-  listRenderer("scene.token.list", {
-    key: "tokens",
-    empty: "No tokens found.",
+  scenePlaceableRenderers("token", {
     heading: "Tokens",
-    prefix: scenePrefix,
     row: (token) =>
-      `${token.id}\t${token.name}\tactor=${token.actorId ?? "-"}\tlinked=${String(Boolean(token.actorLink))}\t(${token.x},${token.y})${levelMembershipCell(token)}${tokenDeltaSummaryCell(token)}`
+      `${token.id}\t${token.name}\tactor=${token.actorId ?? "-"}\tlinked=${String(Boolean(token.actorLink))}\t(${token.x},${token.y})${levelMembershipCell(token)}${tokenDeltaSummaryCell(token)}`,
+    details: renderTokenDetails
   }),
-  detailRenderer(
-    ["scene.token.get", "scene.token.create", "scene.token.update", "scene.token.clone"],
-    (result) => renderTokenDetails(result.sceneId, result.token)
-  ),
-  deleteRenderer("scene.token.delete", "token", { suffix: sceneSuffix }),
   detailRenderer("scene.token.restore-delta", (result) => renderTokenDeltaRestore(result)),
   detailRenderer(["actor.status.set", "scene.token.status.set"], (result) => renderStatusSetResult(result)),
   listRenderer("scene.token.item.list", {
@@ -1220,135 +1213,67 @@ export const RENDERERS = registerRenderers([
     prefix: tokenItemPrefix,
     row: (item) => renderItemSummaryLine(item)
   }),
-  detailRenderer(
-    ["scene.token.item.get", "scene.token.item.create", "scene.token.item.update", "scene.token.item.clone"],
-    (result) => renderItemDetails(result.item, tokenItemPrefix(result))
+  detailRenderer(crudDetailCommands("scene.token.item"), (result) =>
+    renderItemDetails(result.item, tokenItemPrefix(result))
   ),
   deleteRenderer("scene.token.item.delete", "token item", { prefix: tokenItemPrefix }),
 
-  listRenderer("scene.tile.list", {
-    key: "tiles",
-    empty: "No tiles found.",
+  scenePlaceableRenderers("tile", {
     heading: "Tiles",
-    prefix: scenePrefix,
     row: (tile) =>
-      `${tile.id}\t(${tile.x},${tile.y})\t${tile.width}x${tile.height}\thidden=${String(Boolean(tile.hidden))}${levelMembershipCell(tile)}`
+      `${tile.id}\t(${tile.x},${tile.y})\t${tile.width}x${tile.height}\thidden=${String(Boolean(tile.hidden))}${levelMembershipCell(tile)}`,
+    details: renderTileDetails
   }),
-  detailRenderer(["scene.tile.get", "scene.tile.create", "scene.tile.update", "scene.tile.clone"], (result) =>
-    renderTileDetails(result.sceneId, result.tile)
-  ),
-  deleteRenderer("scene.tile.delete", "tile", { suffix: sceneSuffix }),
-
-  listRenderer("scene.sound.list", {
-    key: "sounds",
-    empty: "No sounds found.",
+  scenePlaceableRenderers("sound", {
     heading: "Sounds",
-    prefix: scenePrefix,
     row: (sound) =>
-      `${sound.id}\t${sound.path ?? ""}\t(${sound.x},${sound.y})\tr=${sound.radius}\thidden=${String(Boolean(sound.hidden))}${levelMembershipCell(sound)}`
+      `${sound.id}\t${sound.path ?? ""}\t(${sound.x},${sound.y})\tr=${sound.radius}\thidden=${String(Boolean(sound.hidden))}${levelMembershipCell(sound)}`,
+    details: renderSoundDetails
   }),
-  detailRenderer(
-    ["scene.sound.get", "scene.sound.create", "scene.sound.update", "scene.sound.clone"],
-    (result) => renderSoundDetails(result.sceneId, result.sound)
-  ),
-  deleteRenderer("scene.sound.delete", "sound", { suffix: sceneSuffix }),
-
-  listRenderer("scene.wall.list", {
-    key: "walls",
-    empty: "No walls found.",
+  scenePlaceableRenderers("wall", {
     heading: "Walls",
-    prefix: scenePrefix,
     row: (wall) =>
-      `${wall.id}\t${wall.door ?? 0}/${wall.ds ?? 0}/${wall.doorSound ?? ""}\tc=[${(wall.c ?? []).join(",")}]${levelMembershipCell(wall)}`
+      `${wall.id}\t${wall.door ?? 0}/${wall.ds ?? 0}/${wall.doorSound ?? ""}\tc=[${(wall.c ?? []).join(",")}]${levelMembershipCell(wall)}`,
+    details: renderWallDetails
   }),
-  detailRenderer(["scene.wall.get", "scene.wall.create", "scene.wall.update", "scene.wall.clone"], (result) =>
-    renderWallDetails(result.sceneId, result.wall)
-  ),
-  deleteRenderer("scene.wall.delete", "wall", { suffix: sceneSuffix }),
-
-  listRenderer("scene.level.list", {
-    key: "levels",
-    empty: "No levels found.",
+  scenePlaceableRenderers("level", {
     heading: "Levels",
-    prefix: scenePrefix,
-    row: (level) => renderLevelRow(level)
+    row: (level) => renderLevelRow(level),
+    details: renderLevelDetails
   }),
-  detailRenderer(
-    ["scene.level.get", "scene.level.create", "scene.level.update", "scene.level.clone"],
-    (result) => renderLevelDetails(result.sceneId, result.level)
-  ),
-  deleteRenderer("scene.level.delete", "level", { suffix: sceneSuffix }),
 
   detailRenderer(BATCH_WRITE_COMMANDS, (result, command) => renderBatchWriteResult(command, result)),
 
-  listRenderer("scene.note.list", {
-    key: "notes",
-    empty: "No notes found.",
+  scenePlaceableRenderers("note", {
     heading: "Notes",
-    prefix: scenePrefix,
     row: (note) =>
-      `${note.id}\t${note.text ?? ""}\t(${note.x},${note.y})\t${note.texture?.src ?? ""}\t${note.iconSize ?? ""}${levelMembershipCell(note)}`
+      `${note.id}\t${note.text ?? ""}\t(${note.x},${note.y})\t${note.texture?.src ?? ""}\t${note.iconSize ?? ""}${levelMembershipCell(note)}`,
+    details: renderNoteDetails
   }),
-  detailRenderer(["scene.note.get", "scene.note.create", "scene.note.update", "scene.note.clone"], (result) =>
-    renderNoteDetails(result.sceneId, result.note)
-  ),
-  deleteRenderer("scene.note.delete", "note", { suffix: sceneSuffix }),
-
-  listRenderer("scene.drawing.list", {
-    key: "drawings",
-    empty: "No drawings found.",
+  scenePlaceableRenderers("drawing", {
     heading: "Drawings",
-    prefix: scenePrefix,
     row: (drawing) =>
-      `${drawing.id}\t${drawing.text ?? ""}\t(${drawing.x},${drawing.y})\t${drawing.shape?.type ?? ""}\t${String(Boolean(drawing.hidden))}\t${drawing.name ?? "(no name)"}${levelMembershipCell(drawing)}`
+      `${drawing.id}\t${drawing.text ?? ""}\t(${drawing.x},${drawing.y})\t${drawing.shape?.type ?? ""}\t${String(Boolean(drawing.hidden))}\t${drawing.name ?? "(no name)"}${levelMembershipCell(drawing)}`,
+    details: renderDrawingDetails
   }),
-  detailRenderer(
-    ["scene.drawing.get", "scene.drawing.create", "scene.drawing.update", "scene.drawing.clone"],
-    (result) => renderDrawingDetails(result.sceneId, result.drawing)
-  ),
-  deleteRenderer("scene.drawing.delete", "drawing", { suffix: sceneSuffix }),
-
-  listRenderer("scene.light.list", {
-    key: "lights",
-    empty: "No lights found.",
+  scenePlaceableRenderers("light", {
     heading: "Lights",
-    prefix: scenePrefix,
     row: (light) =>
-      `${light.id}\t(${light.x},${light.y})\t${light.config?.dim ?? ""}/${light.config?.bright ?? ""}\t${String(Boolean(light.hidden))}\t${light.name ?? "(no name)"}${levelMembershipCell(light)}`
+      `${light.id}\t(${light.x},${light.y})\t${light.config?.dim ?? ""}/${light.config?.bright ?? ""}\t${String(Boolean(light.hidden))}\t${light.name ?? "(no name)"}${levelMembershipCell(light)}`,
+    details: renderLightDetails
   }),
-  detailRenderer(
-    ["scene.light.get", "scene.light.create", "scene.light.update", "scene.light.clone"],
-    (result) => renderLightDetails(result.sceneId, result.light)
-  ),
-  deleteRenderer("scene.light.delete", "light", { suffix: sceneSuffix }),
-
-  listRenderer("scene.template.list", {
-    key: "templates",
-    empty: "No templates found.",
+  scenePlaceableRenderers("template", {
     heading: "Templates",
-    prefix: scenePrefix,
     row: (template) =>
-      `${template.id}\t${template.t ?? ""}\t(${template.x},${template.y})\t${template.distance ?? 0}\t${String(Boolean(template.hidden))}`
+      `${template.id}\t${template.t ?? ""}\t(${template.x},${template.y})\t${template.distance ?? 0}\t${String(Boolean(template.hidden))}`,
+    details: renderTemplateDetails
   }),
-  detailRenderer(
-    ["scene.template.get", "scene.template.create", "scene.template.update", "scene.template.clone"],
-    (result) => renderTemplateDetails(result.sceneId, result.template)
-  ),
-  deleteRenderer("scene.template.delete", "template", { suffix: sceneSuffix }),
-
-  listRenderer("scene.region.list", {
-    key: "regions",
-    empty: "No regions found.",
+  scenePlaceableRenderers("region", {
     heading: "Regions",
-    prefix: scenePrefix,
     row: (region) =>
-      `${region.id}\t${region.name ?? ""}\t${region.visibility ?? ""}\tshapes=${region.shapesCount ?? 0}\tbehaviors=${region.behaviorsCount ?? 0}${levelMembershipCell(region)}`
+      `${region.id}\t${region.name ?? ""}\t${region.visibility ?? ""}\tshapes=${region.shapesCount ?? 0}\tbehaviors=${region.behaviorsCount ?? 0}${levelMembershipCell(region)}`,
+    details: renderRegionDetails
   }),
-  detailRenderer(
-    ["scene.region.get", "scene.region.create", "scene.region.update", "scene.region.clone"],
-    (result) => renderRegionDetails(result.sceneId, result.region)
-  ),
-  deleteRenderer("scene.region.delete", "region", { suffix: sceneSuffix }),
 
   listRenderer("scene.region.behavior.list", {
     key: "behaviors",

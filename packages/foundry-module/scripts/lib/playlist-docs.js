@@ -1,7 +1,7 @@
 import { ERROR_CODES } from "../generated/protocol.js";
 import { createBridgeError } from "./errors.js";
 import { canonicalizeFilePathFields } from "./file-access.js";
-import { applyConfirmedUpdate, assertDocumentDeleteCommitted, writeCommitted } from "./write-confirmation.js";
+import { deleteEmbeddedDocument, updateEmbeddedDocument } from "./write-confirmation.js";
 
 import { getPlaylistsCollection } from "./game-collections.js";
 import {
@@ -80,7 +80,9 @@ export async function createPlaylistSound(playlist, data, { dryRun = false } = {
   }
 
   if (dryRun) {
-    return data;
+    return previewDocumentCreate(resolveEmbeddedDocumentClass(playlist.sounds, "PlaylistSound"), data, {
+      parent: playlist
+    });
   }
   const results = await playlist.createEmbeddedDocuments("PlaylistSound", [data], { render: true });
   return getCreateResult(results, "PlaylistSound creation");
@@ -88,22 +90,16 @@ export async function createPlaylistSound(playlist, data, { dryRun = false } = {
 
 export async function updatePlaylistSound(playlistId, soundId, patch, { dryRun = false } = {}) {
   const { playlist, sound } = getPlaylistSoundById(playlistId, soundId);
-  if (dryRun) {
-    return playlist.sounds.get(soundId);
-  }
-  await applyConfirmedUpdate({
+  const updated = await updateEmbeddedDocument({
+    parent: playlist,
     document: sound,
+    type: "PlaylistSound",
     patch,
-    write: (payload) =>
-      playlist.updateEmbeddedDocuments("PlaylistSound", [{ _id: soundId, ...payload }], {
-        diff: true,
-        render: true
-      }),
     subject: `Playlist sound ${soundId} of playlist ${playlistId}`,
-    hookName: "preUpdatePlaylistSound",
-    details: { playlistId, soundId }
+    details: { playlistId, soundId },
+    dryRun
   });
-  return playlist.sounds.get(soundId);
+  return dryRun ? updated : playlist.sounds.get(soundId);
 }
 
 export async function deletePlaylistSound(playlistId, soundId, { dryRun = false } = {}) {
@@ -111,18 +107,12 @@ export async function deletePlaylistSound(playlistId, soundId, { dryRun = false 
   if (dryRun) {
     return;
   }
-  const results = await playlist.deleteEmbeddedDocuments("PlaylistSound", [soundId], { render: true });
-  assertDocumentDeleteCommitted({
-    committed: writeCommitted(results),
+  await deleteEmbeddedDocument({
+    parent: playlist,
+    type: "PlaylistSound",
+    id: soundId,
     subject: `Playlist sound ${soundId} of playlist ${playlistId}`,
-    hookName: "preDeletePlaylistSound",
     details: { playlistId, soundId }
-  });
-}
-
-export function previewPlaylistSoundCreate(playlist, data) {
-  return previewDocumentCreate(resolveEmbeddedDocumentClass(playlist?.sounds, "PlaylistSound"), data, {
-    parent: playlist
   });
 }
 

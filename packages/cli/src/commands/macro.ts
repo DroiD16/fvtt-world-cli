@@ -13,21 +13,19 @@ import {
   resolveMacroCommandBody
 } from "../params.js";
 import { DEFAULT_REQUEST_TIMEOUT_MS } from "../bridge/session-store.js";
-import { executeRemoteCommand } from "../exec.js";
 import { AWAIT_FLOOR_MARGIN_MS } from "../park-polling.js";
 import { parseIdList, parsePositiveInt } from "../parse.js";
 import { addMacroFieldOptions } from "./field-options.js";
 import {
   type RegistrationContext,
-  type WorldListOptions,
   addWorldListOptions,
   createSharedRegistrars,
   addIdempotencyKeyOption,
   bindProtocolCommand,
   worldListParams,
-  DELETE_RESULT_KEY_HELP
+  DELETE_RESULT_KEY_HELP,
+  remoteActions
 } from "./shared.js";
-import { write } from "../deps.js";
 
 interface MacroScopeOptions {
   macroId: string;
@@ -63,18 +61,12 @@ interface CloneMacroOptions extends MacroScopeOptions, MacroFieldOptions {
   patchJson?: string;
 }
 
-interface ExecuteMacroOptions extends MacroScopeOptions {
-  actorId?: string;
-  sceneId?: string;
-  tokenId?: string;
-  argsJson?: string;
-  macroTimeoutMs?: number;
-}
-
 interface ApproveManyMacrosOptions {
   ids: string[];
 }
+
 export function registerMacro({ program, dependencies }: RegistrationContext) {
+  const remote = remoteActions(dependencies);
   const { registerOwnershipSet, registerCompendiumImport } = createSharedRegistrars(dependencies);
   const macro = program.command("macro").description("Foundry macro commands");
   macro.addHelpText(
@@ -92,35 +84,14 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
     noun: "macro"
   });
   addWorldListOptions(bindProtocolCommand(macro.command("list"), "macro.list")).action(
-    async function listMacros(options: WorldListOptions) {
-      await executeRemoteCommand({
-        commandName: "macro.list",
-        params: worldListParams(options),
-        command: this,
-        dependencies
-      });
-    }
+    remote(worldListParams)
   );
   bindProtocolCommand(macro.command("get"), "macro.get")
     .requiredOption("--macro-id <macroId>", "Macro id")
-    .action(async function getMacro(options: MacroScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "macro.get",
-        params: { macroId: options.macroId },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: MacroScopeOptions) => ({ macroId: options.macroId })));
   bindProtocolCommand(macro.command("get-many"), "macro.get-many")
     .requiredOption("--ids <list>", "Comma-separated macro ids (atomic: all must exist)", parseIdList)
-    .action(async function getManyMacros(options: GetManyMacrosOptions) {
-      await executeRemoteCommand({
-        commandName: "macro.get-many",
-        params: { ids: options.ids },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: GetManyMacrosOptions) => ({ ids: options.ids })));
   addMacroFieldOptions(
     addIdempotencyKeyOption(bindProtocolCommand(macro.command("create"), "macro.create")).requiredOption(
       "--name <name>",
@@ -129,15 +100,11 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
     "create"
   )
     .option("--data-json <json>", "Extra macro fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createMacroCommand(options: CreateMacroOptions) {
-      const command = await resolveMacroCommandBody(options, dependencies);
-      await executeRemoteCommand({
-        commandName: "macro.create",
-        params: createMacroCreateParams({ ...options, command }),
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote(async (options: CreateMacroOptions) =>
+        createMacroCreateParams({ ...options, command: await resolveMacroCommandBody(options, dependencies) })
+      )
+    );
   addMacroFieldOptions(
     bindProtocolCommand(macro.command("update"), "macro.update")
       .requiredOption("--macro-id <macroId>", "Macro id")
@@ -145,15 +112,11 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
     "update"
   )
     .option("--patch-json <json>", "Extra macro patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updateMacroCommand(options: UpdateMacroOptions) {
-      const command = await resolveMacroCommandBody(options, dependencies);
-      await executeRemoteCommand({
-        commandName: "macro.update",
-        params: createMacroUpdateParams({ ...options, command }),
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote(async (options: UpdateMacroOptions) =>
+        createMacroUpdateParams({ ...options, command: await resolveMacroCommandBody(options, dependencies) })
+      )
+    );
   addMacroFieldOptions(
     addIdempotencyKeyOption(bindProtocolCommand(macro.command("clone"), "macro.clone"))
       .requiredOption("--macro-id <macroId>", "Source macro id")
@@ -161,26 +124,15 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
     "clone"
   )
     .option("--patch-json <json>", "Override fields for the clone as a JSON object (merged last)")
-    .action(async function cloneMacroCommand(options: CloneMacroOptions) {
-      const command = await resolveMacroCommandBody(options, dependencies);
-      await executeRemoteCommand({
-        commandName: "macro.clone",
-        params: createMacroCloneParams({ ...options, command }),
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote(async (options: CloneMacroOptions) =>
+        createMacroCloneParams({ ...options, command: await resolveMacroCommandBody(options, dependencies) })
+      )
+    );
   bindProtocolCommand(macro.command("delete"), "macro.delete")
     .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--macro-id <macroId>", "Macro id")
-    .action(async function deleteMacro(options: MacroScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "macro.delete",
-        params: { macroId: options.macroId },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: MacroScopeOptions) => ({ macroId: options.macroId })));
 
   bindProtocolCommand(macro.command("execute"), "macro.execute")
     .requiredOption("--macro-id <macroId>", "Macro id")
@@ -199,14 +151,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
       `\nResult key (--json): .result.returned (the macro's return value), .result.macroId, .result.type, .result.chatMessageIds and .result.chatCapture.` +
         `\nA return value node with no JSON form (a function, an own accessor, a circular reference) comes back as {"$unserializable": "<reason>"} and is listed in .result.returnedOmissions (at most ${SERIALIZE_OMISSIONS_MAX} entries); a return value over the size limits is dropped and explained in .result.returnedOmitted.`
     )
-    .action(async function executeMacroCommand(options: ExecuteMacroOptions) {
-      await executeRemoteCommand({
-        commandName: "macro.execute",
-        params: createMacroExecuteParams(options),
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote(createMacroExecuteParams));
 
   bindProtocolCommand(macro.command("approve"), "macro.approve")
     .requiredOption("--macro-id <macroId>", "Macro id")
@@ -214,14 +159,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
       "after",
       "\nResult key (--json): .result.macro and .result.changed (false for a macro Foundry already counts as approved; nothing is written then)."
     )
-    .action(async function approveMacroCommand(options: MacroScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "macro.approve",
-        params: { macroId: options.macroId },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: MacroScopeOptions) => ({ macroId: options.macroId })));
   bindProtocolCommand(macro.command("approve-many"), "macro.approve-many")
     .requiredOption("--ids <list>", "Comma-separated macro ids", parseIdList)
     .addHelpText(
@@ -229,14 +167,7 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
       "\nA macro Foundry already counts as approved reports `unchanged`." +
         "\nResult key (--json): .result.complete and .result.outcomes[] ({index, id, status, name} per element), plus .result.failure on a partial commit."
     )
-    .action(async function approveManyMacros(options: ApproveManyMacrosOptions) {
-      await executeRemoteCommand({
-        commandName: "macro.approve-many",
-        params: { ids: options.ids },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: ApproveManyMacrosOptions) => ({ ids: options.ids })));
 
   registerCompendiumImport(macro, {
     commandName: "macro.import-from-compendium",

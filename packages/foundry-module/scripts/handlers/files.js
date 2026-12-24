@@ -53,11 +53,11 @@ export function createFileHandlers() {
     },
 
     async "file.delete"(params) {
-      return deleteDataFile(params.path, { dryRun: params.dryRun === true });
+      return deleteDataFile(params.path);
     },
 
     async "file.move"(params) {
-      return moveDataFile(params.from, params.to, { dryRun: params.dryRun === true });
+      return moveDataFile(params.from, params.to);
     }
   };
 }

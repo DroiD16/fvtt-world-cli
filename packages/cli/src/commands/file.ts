@@ -2,7 +2,6 @@ import { READ_ENCODING_CEILING_BYTES } from "@fvtt-world-cli/protocol";
 import { CommanderError, Option } from "commander";
 
 import { createFileUploadParams } from "../params.js";
-import { executeRemoteCommand } from "../exec.js";
 import { getEffectiveUploadLimitBytes } from "../config-io.js";
 import { parsePositiveInt } from "../parse.js";
 import {
@@ -11,7 +10,8 @@ import {
   addIdempotencyKeyOption,
   addPaginationOptions,
   paginationParams,
-  bindProtocolCommand
+  bindProtocolCommand,
+  remoteActions
 } from "./shared.js";
 
 interface FilePathOptions {
@@ -42,7 +42,9 @@ interface RenameFileOptions {
   from: string;
   toName: string;
 }
+
 export function registerFile({ program, dependencies }: RegistrationContext) {
+  const remote = remoteActions(dependencies);
   const file = program.command("file").description("Foundry data source file commands");
   file.addHelpText(
     "afterAll",
@@ -63,44 +65,25 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
           "Hard cap on returned entries (1-2000, default 500; recursive only)"
         ).argParser(parsePositiveInt)
       )
-  ).action(async function listFiles(options: ListFilesOptions) {
-    await executeRemoteCommand({
-      commandName: "file.list",
-      params: {
-        path: options.path,
-        ...(options.recursive ? { recursive: true } : {}),
-        ...(options.maxDepth != null ? { maxDepth: options.maxDepth } : {}),
-        ...(options.maxEntries != null ? { maxEntries: options.maxEntries } : {}),
-        ...paginationParams(options)
-      },
-      command: this,
-      dependencies
-    });
-  });
+  ).action(
+    remote((options: ListFilesOptions) => ({
+      path: options.path,
+      ...(options.recursive ? { recursive: true } : {}),
+      ...(options.maxDepth != null ? { maxDepth: options.maxDepth } : {}),
+      ...(options.maxEntries != null ? { maxEntries: options.maxEntries } : {}),
+      ...paginationParams(options)
+    }))
+  );
   bindProtocolCommand(file.command("stat"), "file.stat")
     .option("--path <path>", "Data-relative file or directory path", "")
-    .action(async function statFile(options: FilePathOptions) {
-      await executeRemoteCommand({
-        commandName: "file.stat",
-        params: { path: options.path },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: FilePathOptions) => ({ path: options.path })));
   bindProtocolCommand(file.command("size"), "file.size")
     .addHelpText(
       "after",
       "\nThe size is the Content-Length the server sends for an HTTP HEAD request on the file."
     )
     .requiredOption("--path <path>", "Data-relative file path")
-    .action(async function sizeFile(options: FilePathOptions) {
-      await executeRemoteCommand({
-        commandName: "file.size",
-        params: { path: options.path },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: FilePathOptions) => ({ path: options.path })));
   bindProtocolCommand(file.command("read"), "file.read")
     .requiredOption("--path <path>", "Data-relative file path")
     .addOption(
@@ -112,49 +95,27 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
         "\nThe CLI's receive limit follows the persisted limit (config set-upload-limit), not bridge serve --upload-limit-bytes; a larger response closes this command's connection." +
         "\nText escapes control bytes in JSON and refuses bytes that are not UTF-8 with INVALID_PARAMS; read a binary file as base64."
     )
-    .action(async function readFileCommand(options: ReadFileOptions) {
-      await executeRemoteCommand({
-        commandName: "file.read",
-        params: {
-          path: options.path,
-          encoding: options.encoding
-        },
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote((options: ReadFileOptions) => ({
+        path: options.path,
+        encoding: options.encoding
+      }))
+    );
   bindProtocolCommand(file.command("mkdir"), "file.mkdir")
     .requiredOption("--path <path>", "Data-relative directory path")
-    .action(async function mkdirFile(options: FilePathOptions) {
-      await executeRemoteCommand({
-        commandName: "file.mkdir",
-        params: { path: options.path },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: FilePathOptions) => ({ path: options.path })));
   addIdempotencyKeyOption(bindProtocolCommand(file.command("upload"), "file.upload"))
     .requiredOption("--path <path>", "Data-relative destination file path")
     .requiredOption("--from-file <localPath>", "Read upload content from a local file")
     .option("--mime-type <type>", "Optional MIME type override")
-    .action(async function uploadFile(options: UploadFileOptions) {
-      await executeRemoteCommand({
-        commandName: "file.upload",
-        params: createFileUploadParams(options, getEffectiveUploadLimitBytes(dependencies)),
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote((options: UploadFileOptions) =>
+        createFileUploadParams(options, getEffectiveUploadLimitBytes(dependencies))
+      )
+    );
   bindProtocolCommand(file.command("delete"), "file.delete")
     .requiredOption("--path <path>", "Data-relative file path to delete")
-    .action(async function deleteFileCommand(options: FilePathOptions) {
-      await executeRemoteCommand({
-        commandName: "file.delete",
-        params: { path: options.path },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: FilePathOptions) => ({ path: options.path })));
   addIdempotencyKeyOption(
     bindProtocolCommand(file.command("move"), "file.move").addHelpText(
       "after",
@@ -163,14 +124,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
   )
     .requiredOption("--from <path>", "Data-relative source file path")
     .requiredOption("--to <path>", "Data-relative destination file path")
-    .action(async function moveFileCommand(options: MoveFileOptions) {
-      await executeRemoteCommand({
-        commandName: "file.move",
-        params: { from: options.from, to: options.to },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: MoveFileOptions) => ({ from: options.from, to: options.to })));
 
   addIdempotencyKeyOption(
     bindProtocolCommand(file.command("rename"), "file.move").addHelpText(
@@ -180,22 +134,18 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
   )
     .requiredOption("--from <path>", "Data-relative source file path")
     .requiredOption("--to-name <name>", "New leaf filename (no path separators)")
-    .action(async function renameFileCommand(options: RenameFileOptions) {
-      if (options.toName.includes("/") || options.toName.includes("\\")) {
-        throw new CommanderError(
-          1,
-          "invalidRenameLeaf",
-          "--to-name must be a bare filename with no path separators; use `file move --to <path>` to change directories"
-        );
-      }
-      const lastSlash = options.from.replace(/\\/g, "/").lastIndexOf("/");
-      const parent = lastSlash === -1 ? "" : options.from.slice(0, lastSlash);
-      const to = parent ? `${parent}/${options.toName}` : options.toName;
-      await executeRemoteCommand({
-        commandName: "file.move",
-        params: { from: options.from, to },
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote((options: RenameFileOptions) => {
+        if (options.toName.includes("/") || options.toName.includes("\\")) {
+          throw new CommanderError(
+            1,
+            "invalidRenameLeaf",
+            "--to-name must be a bare filename with no path separators; use `file move --to <path>` to change directories"
+          );
+        }
+        const lastSlash = options.from.replace(/\\/g, "/").lastIndexOf("/");
+        const parent = lastSlash === -1 ? "" : options.from.slice(0, lastSlash);
+        return { from: options.from, to: parent ? `${parent}/${options.toName}` : options.toName };
+      })
+    );
 }

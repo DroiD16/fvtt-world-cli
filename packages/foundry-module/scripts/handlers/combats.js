@@ -25,8 +25,6 @@ import {
   createCombat,
   createCombatant,
   createCombatantGroup,
-  deleteCombatant,
-  deleteCombatantGroup,
   detachedCombatantRow,
   getCombatById,
   getCombatantById,
@@ -49,10 +47,11 @@ import {
 import { getCombatsCollection } from "../lib/game-collections.js";
 import {
   applyConfirmedUpdate,
-  assertDocumentDeleteCommitted,
-  assertRequestedWriteStorable
+  assertRequestedWriteStorable,
+  deleteEmbeddedDocument,
+  deleteWorldDocument
 } from "../lib/write-confirmation.js";
-import { deleteDocument, previewDocumentUpdate } from "../lib/world-docs.js";
+import { previewDocumentUpdate } from "../lib/world-docs.js";
 import { createBridgeError, toFailureSummary } from "../lib/errors.js";
 import { buildMismatchReport, createMismatchError } from "../lib/mismatch-report.js";
 import {
@@ -274,11 +273,10 @@ export function createCombatHandlers() {
           });
         }
 
-        const deletedDocument = await deleteDocument(combat);
-        assertDocumentDeleteCommitted({
-          committed: Boolean(deletedDocument),
+        await deleteWorldDocument({
+          document: combat,
+          type: "Combat",
           subject: `Combat ${id}`,
-          hookName: "preDeleteCombat",
           details: { combatId: id },
           remedy: COMBAT_VETO_REMEDY
         });
@@ -926,11 +924,11 @@ export function createCombatHandlers() {
           });
         }
 
-        const { committed } = await deleteCombatant(combat, params.combatantId);
-        assertDocumentDeleteCommitted({
-          committed,
+        await deleteEmbeddedDocument({
+          parent: combat,
+          type: "Combatant",
+          id: params.combatantId,
           subject: `Combatant ${params.combatantId} of combat ${combatId}`,
-          hookName: "preDeleteCombatant",
           details: { combatId, combatantId: params.combatantId },
           remedy: COMBAT_VETO_REMEDY
         });
@@ -1055,11 +1053,11 @@ export function createCombatHandlers() {
           });
         }
 
-        const { committed } = await deleteCombatantGroup(combat, params.groupId);
-        assertDocumentDeleteCommitted({
-          committed,
+        await deleteEmbeddedDocument({
+          parent: combat,
+          type: "CombatantGroup",
+          id: params.groupId,
           subject: `Combatant group ${params.groupId} of combat ${combatId}`,
-          hookName: "preDeleteCombatantGroup",
           details: { combatId, groupId: params.groupId },
           remedy: COMBAT_VETO_REMEDY
         });

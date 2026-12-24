@@ -1,22 +1,13 @@
-import { BATCH_GET_MAX_IDS, ERROR_CODES } from "../generated/protocol.js";
+import { ERROR_CODES } from "../generated/protocol.js";
+import { assertGetManyWithinLimit } from "../lib/batch-write.js";
 import { filterByFolder } from "../lib/folders.js";
 import { getSceneById, getScenesCollection } from "../lib/game-collections.js";
 import { assertInitialLevelExists, assertSceneLevelsFieldsSupported } from "../lib/scene-embedded.js";
-import {
-  cloneDocument,
-  createScene,
-  deleteDocument,
-  previewDocumentUpdate,
-  previewSceneCreate
-} from "../lib/world-docs.js";
+import { cloneDocument, createScene, previewSceneCreate } from "../lib/world-docs.js";
 import { resolveBroadcastUsers } from "../lib/broadcast-targets.js";
 import { createBridgeError } from "../lib/errors.js";
 import { buildMismatchReport, createMismatchError } from "../lib/mismatch-report.js";
-import {
-  applyConfirmedUpdate,
-  assertDocumentDeleteCommitted,
-  assertRequestedWriteStorable
-} from "../lib/write-confirmation.js";
+import { deleteWorldDocument, updateDocument } from "../lib/write-confirmation.js";
 import { dryRunResponse, isDryRun } from "../lib/dry-run.js";
 import { canonicalizeFilePathFields } from "../lib/file-access.js";
 import { filterByName, paginate, serializeScene } from "../lib/serializers.js";
@@ -56,13 +47,7 @@ export function createSceneHandlers() {
 
     async "scene.get-many"(params) {
       const ids = params.ids;
-      if (ids.length > BATCH_GET_MAX_IDS) {
-        throw createBridgeError(
-          ERROR_CODES.INVALID_PARAMS,
-          `scene.get-many accepts at most ${BATCH_GET_MAX_IDS} ids`,
-          { max: BATCH_GET_MAX_IDS, received: ids.length }
-        );
-      }
+      assertGetManyWithinLimit(ids, "scene.get-many");
 
       const scenes = ids.map((id) =>
         serializeScene(getSceneById(id), { ...SCENE_DETAIL, counts: true, ownership: true })
@@ -105,28 +90,16 @@ export function createSceneHandlers() {
       const scene = getSceneById(params.sceneId);
       assertScenePatch(scene, params.patch);
       const patch = canonicalizeFilePathFields(params.patch, "Scene");
-      if (isDryRun(params)) {
-        await assertRequestedWriteStorable({
-          document: scene,
-          patch,
-          subject: `Scene ${scene.id ?? params.sceneId}`,
-          details: { sceneId: scene.id ?? params.sceneId }
-        });
-        const preview = await previewDocumentUpdate(scene, patch);
-        return dryRunResponse({ scene: serializeScene(preview, SCENE_DETAIL) });
-      }
-
-      await applyConfirmedUpdate({
+      const updated = await updateDocument({
         document: scene,
+        type: "Scene",
         patch,
-        write: (payload) => scene.update(payload, { diff: true, render: true }),
         subject: `Scene ${scene.id ?? params.sceneId}`,
-        hookName: "preUpdateScene",
-        details: { sceneId: scene.id ?? params.sceneId }
+        details: { sceneId: scene.id ?? params.sceneId },
+        dryRun: isDryRun(params)
       });
-      return {
-        scene: serializeScene(scene, SCENE_DETAIL)
-      };
+      const result = { scene: serializeScene(updated, SCENE_DETAIL) };
+      return isDryRun(params) ? dryRunResponse(result) : result;
     },
 
     async "scene.clone"(params) {
@@ -157,11 +130,10 @@ export function createSceneHandlers() {
         return dryRunResponse({ id, deleted: false, wasActive });
       }
 
-      const deletedDocument = await deleteDocument(scene);
-      assertDocumentDeleteCommitted({
-        committed: Boolean(deletedDocument),
+      await deleteWorldDocument({
+        document: scene,
+        type: "Scene",
         subject: `Scene ${id}`,
-        hookName: "preDeleteScene",
         details: { sceneId: id }
       });
       return {

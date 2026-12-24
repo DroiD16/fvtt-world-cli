@@ -1,5 +1,3 @@
-import { join } from "node:path";
-
 import {
   AUDIT_FILE_SCOPES,
   REFERENCE_DEFAULT_SCOPES,
@@ -10,14 +8,14 @@ import {
 } from "@fvtt-world-cli/protocol";
 import { Option } from "commander";
 
-import { executeRemoteCommand } from "../exec.js";
 import { parseScopeList, parseSearchTypeList } from "../parse.js";
 import {
   type PaginationOptions,
   type RegistrationContext,
   addPaginationOptions,
   paginationParams,
-  bindProtocolCommand
+  bindProtocolCommand,
+  remoteActions
 } from "./shared.js";
 
 interface AuditFilesOptions extends PaginationOptions {
@@ -40,6 +38,7 @@ interface WorldReferencesOptions {
 }
 
 export function registerWorld({ program, dependencies }: RegistrationContext) {
+  const remote = remoteActions(dependencies);
   const world = program.command("world").description("Foundry world-wide maintenance commands");
   world.addHelpText(
     "afterAll",
@@ -74,17 +73,12 @@ export function registerWorld({ program, dependencies }: RegistrationContext) {
       `Comma-separated subset to audit: ${AUDIT_FILE_SCOPES.join(",")} (default: all)`,
       parseScopeList
     )
-  ).action(async function auditFiles(options: AuditFilesOptions) {
-    await executeRemoteCommand({
-      commandName: "world.audit-files",
-      params: {
-        ...(options.scope ? { scope: options.scope } : {}),
-        ...paginationParams(options)
-      },
-      command: this,
-      dependencies
-    });
-  });
+  ).action(
+    remote((options: AuditFilesOptions) => ({
+      ...(options.scope ? { scope: options.scope } : {}),
+      ...paginationParams(options)
+    }))
+  );
 
   addPaginationOptions(
     bindProtocolCommand(world.command("references"), "world.references")
@@ -124,18 +118,13 @@ export function registerWorld({ program, dependencies }: RegistrationContext) {
           "selfReferences. target.exists is null for a compendium target, whose pack is not loaded."
         ].join("\n")
       )
-  ).action(async function findReferences(options: WorldReferencesOptions) {
-    await executeRemoteCommand({
-      commandName: "world.references",
-      params: {
-        uuid: options.uuid,
-        ...(options.scope ? { scope: options.scope } : {}),
-        ...paginationParams(options)
-      },
-      command: this,
-      dependencies
-    });
-  });
+  ).action(
+    remote((options: WorldReferencesOptions) => ({
+      uuid: options.uuid,
+      ...(options.scope ? { scope: options.scope } : {}),
+      ...paginationParams(options)
+    }))
+  );
 
   addPaginationOptions(
     bindProtocolCommand(world.command("search"), "world.search")
@@ -162,19 +151,14 @@ export function registerWorld({ program, dependencies }: RegistrationContext) {
           'Return only one section: "world", or "pack" (which requires --include-compendia)'
         ).choices([...SEARCH_SOURCES])
       )
-  ).action(async function searchWorld(options: SearchWorldOptions) {
-    await executeRemoteCommand({
-      commandName: "world.search",
-      params: {
-        query: options.query,
-        ...(options.mode ? { mode: options.mode } : {}),
-        ...(options.types && options.types.length ? { types: options.types } : {}),
-        ...(options.includeCompendia ? { includeCompendia: true } : {}),
-        ...(options.source ? { source: options.source } : {}),
-        ...paginationParams(options)
-      },
-      command: this,
-      dependencies
-    });
-  });
+  ).action(
+    remote((options: SearchWorldOptions) => ({
+      query: options.query,
+      ...(options.mode ? { mode: options.mode } : {}),
+      ...(options.types && options.types.length ? { types: options.types } : {}),
+      ...(options.includeCompendia ? { includeCompendia: true } : {}),
+      ...(options.source ? { source: options.source } : {}),
+      ...paginationParams(options)
+    }))
+  );
 }

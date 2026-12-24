@@ -225,8 +225,6 @@ const ResolvedBridgeServeConfigSchema = z.object({
 
 export type PersistedCliConfigV3 = z.infer<typeof PersistedCliConfigSchema>;
 export type PersistedCliConfig = Partial<PersistedCliConfigV3>;
-export type ResolvedRemoteCommandConfig = z.infer<typeof ResolvedRemoteCommandConfigSchema>;
-export type ResolvedBridgeServeConfig = z.infer<typeof ResolvedBridgeServeConfigSchema>;
 
 export interface CliConfigStore {
   getConfigPath(): string;

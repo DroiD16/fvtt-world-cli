@@ -1,6 +1,5 @@
 import type { RegistrationContext } from "./shared.js";
-import { bindProtocolCommand } from "./shared.js";
-import { executeRemoteCommand } from "../exec.js";
+import { bindProtocolCommand, remoteActions } from "./shared.js";
 import { parseCsvList } from "../parse.js";
 
 interface ShowImageOptions {
@@ -10,6 +9,7 @@ interface ShowImageOptions {
 }
 
 export function registerImage({ program, dependencies }: RegistrationContext) {
+  const remote = remoteActions(dependencies);
   const image = program.command("image").description("Foundry image popout commands");
   image.addHelpText(
     "afterAll",
@@ -36,16 +36,11 @@ export function registerImage({ program, dependencies }: RegistrationContext) {
       "Comma-separated user ids to show it to (default: every user); offline users are reported as skipped",
       (value: string) => parseCsvList(value, "--user-ids")
     )
-    .action(async function showImage(options: ShowImageOptions) {
-      await executeRemoteCommand({
-        commandName: "image.show",
-        params: {
-          src: options.src,
-          ...(options.title !== undefined ? { title: options.title } : {}),
-          ...(options.userIds ? { userIds: options.userIds } : {})
-        },
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote((options: ShowImageOptions) => ({
+        src: options.src,
+        ...(options.title !== undefined ? { title: options.title } : {}),
+        ...(options.userIds ? { userIds: options.userIds } : {})
+      }))
+    );
 }

@@ -344,37 +344,39 @@ var patchFrom = (createSchema, { omit = [], prepend = {} } = {}) => ({
   additionalProperties: false,
   minProperties: 1
 });
-var emptyObjectSchema = {
-  type: "object",
-  required: [],
-  properties: {},
-  additionalProperties: false
-};
+var nonEmptyStringSchema = { type: "string", minLength: 1 };
+function closedObjectSchema(properties, required = []) {
+  return {
+    type: "object",
+    required,
+    properties,
+    additionalProperties: false
+  };
+}
+function openPayloadSchema(properties) {
+  return {
+    type: "object",
+    required: [],
+    properties,
+    additionalProperties: true,
+    minProperties: 1
+  };
+}
+var emptyObjectSchema = closedObjectSchema({});
 var paginationProperties = {
   limit: { type: "integer", minimum: 1 },
   offset: { type: "integer", minimum: 0 }
 };
-var paginatedListSchema = {
-  type: "object",
-  required: [],
-  properties: { ...paginationProperties },
-  additionalProperties: false
-};
+var paginatedListSchema = closedObjectSchema({ ...paginationProperties });
 var nameFilterProperty = {
-  name: { type: "string", minLength: 1 }
+  name: nonEmptyStringSchema
 };
-var nameFilteredListSchema = {
-  type: "object",
-  required: [],
-  properties: { ...nameFilterProperty, ...paginationProperties },
-  additionalProperties: false
-};
-var folderFilteredListSchema = {
-  type: "object",
-  required: [],
-  properties: { ...nameFilterProperty, folder: { type: "string", minLength: 1 }, ...paginationProperties },
-  additionalProperties: false
-};
+var nameFilteredListSchema = closedObjectSchema({ ...nameFilterProperty, ...paginationProperties });
+var folderFilteredListSchema = closedObjectSchema({
+  ...nameFilterProperty,
+  folder: nonEmptyStringSchema,
+  ...paginationProperties
+});
 var statusSetProperties = {
   statusId: { type: "string", minLength: 1 },
   active: { type: "boolean" },
@@ -502,22 +504,113 @@ function batchWriteCommands(prefix, {
   };
   return Object.fromEntries(verbs.map((suffix) => [`${prefix}.${suffix}`, builders[suffix]()]));
 }
-var sceneScopeProperties = { sceneId: { type: "string", minLength: 1 } };
+function crudCommands(prefix, {
+  scopeProperties = emptyScopeProperties,
+  idKey,
+  createSchema,
+  patchSchema,
+  clonePatchSchema = patchSchema,
+  listSchema,
+  listExtra = {},
+  listAfter = {},
+  getExtra = {},
+  getManyExtra = {},
+  createExtra = {},
+  createAfter = {},
+  updateExtra = {},
+  updateAfter = {},
+  deleteExtra = {},
+  cloneExtra = {},
+  descriptions
+}) {
+  const scopeKeys = Object.keys(scopeProperties);
+  const idProperty = idKey ? { [idKey]: nonEmptyStringSchema } : {};
+  const targetKeys = idKey ? [...scopeKeys, idKey] : scopeKeys;
+  const builders = {
+    list: (description) => cmd(
+      listSchema ?? closedObjectSchema(
+        { ...scopeProperties, ...listExtra, ...paginationProperties, ...listAfter },
+        scopeKeys
+      ),
+      { description }
+    ),
+    get: (description) => cmd(closedObjectSchema({ ...scopeProperties, ...idProperty, ...getExtra }, targetKeys), {
+      description
+    }),
+    "get-many": (description) => cmd(closedObjectSchema({ ...batchIdsProperty, ...getManyExtra }, ["ids"]), { description }),
+    create: (description) => cmd(
+      closedObjectSchema(
+        {
+          ...scopeProperties,
+          data: createSchema,
+          ...createExtra,
+          ...dryRunProperty,
+          ...idempotencyKeyProperty,
+          ...createAfter
+        },
+        [...scopeKeys, "data"]
+      ),
+      { description, mutation: true }
+    ),
+    update: (description) => cmd(
+      closedObjectSchema(
+        {
+          ...scopeProperties,
+          ...idProperty,
+          patch: patchSchema,
+          ...updateExtra,
+          ...dryRunProperty,
+          ...updateAfter
+        },
+        [...targetKeys, "patch"]
+      ),
+      { description, mutation: true }
+    ),
+    delete: (description) => cmd(
+      closedObjectSchema(
+        { ...scopeProperties, ...idProperty, ...deleteExtra, ...dryRunProperty },
+        targetKeys
+      ),
+      { description, mutation: true }
+    ),
+    clone: (description) => cmd(
+      closedObjectSchema(
+        {
+          ...scopeProperties,
+          ...idProperty,
+          patch: clonePatchSchema,
+          ...cloneExtra,
+          ...dryRunProperty,
+          ...idempotencyKeyProperty
+        },
+        targetKeys
+      ),
+      { description, mutation: true }
+    )
+  };
+  return Object.fromEntries(
+    Object.entries(descriptions).map(([verb, description]) => [
+      `${prefix}.${verb}`,
+      builders[verb](description)
+    ])
+  );
+}
+var sceneScopeProperties = { sceneId: nonEmptyStringSchema };
 var emptyScopeProperties = {};
-var actorScopeProperties = { actorId: { type: "string", minLength: 1 } };
-var itemScopeProperties = { itemId: { type: "string", minLength: 1 } };
+var actorScopeProperties = { actorId: nonEmptyStringSchema };
+var itemScopeProperties = { itemId: nonEmptyStringSchema };
 var actorItemScopeProperties = {
-  actorId: { type: "string", minLength: 1 },
-  itemId: { type: "string", minLength: 1 }
+  actorId: nonEmptyStringSchema,
+  itemId: nonEmptyStringSchema
 };
 var sceneTokenScopeProperties = {
-  sceneId: { type: "string", minLength: 1 },
-  tokenId: { type: "string", minLength: 1 }
+  sceneId: nonEmptyStringSchema,
+  tokenId: nonEmptyStringSchema
 };
 var sceneTokenItemScopeProperties = {
-  sceneId: { type: "string", minLength: 1 },
-  tokenId: { type: "string", minLength: 1 },
-  itemId: { type: "string", minLength: 1 }
+  sceneId: nonEmptyStringSchema,
+  tokenId: nonEmptyStringSchema,
+  itemId: nonEmptyStringSchema
 };
 var nullableStringSchema = {
   type: ["string", "null"]
@@ -729,12 +822,10 @@ var userCommands = {
 };
 
 // packages/protocol/src/schemas/actor.js
-var actorDataSchema = {
-  type: "object",
-  required: ["name", "type"],
-  properties: {
-    name: { type: "string", minLength: 1 },
-    type: { type: "string", minLength: 1 },
+var actorDataSchema = closedObjectSchema(
+  {
+    name: nonEmptyStringSchema,
+    type: nonEmptyStringSchema,
     img: { type: ["string", "null"], minLength: 1 },
     folder: nullableStringSchema,
     sort: { type: "number" },
@@ -742,104 +833,39 @@ var actorDataSchema = {
     prototypeToken: freeformObjectSchema,
     flags: freeformObjectSchema
   },
-  additionalProperties: false
-};
+  ["name", "type"]
+);
 var actorPatchSchema = patchFrom(actorDataSchema, { omit: ["type"] });
 var actorCommands = {
-  "actor.list": cmd(
-    {
+  ...crudCommands("actor", {
+    idKey: "actorId",
+    createSchema: actorDataSchema,
+    patchSchema: actorPatchSchema,
+    listSchema: {
       ...folderFilteredListSchema,
-      properties: { ...folderFilteredListSchema.properties, type: { type: "string", minLength: 1 } }
+      properties: { ...folderFilteredListSchema.properties, type: nonEmptyStringSchema }
     },
-    { description: "List the actors with optional name, folder and type filters and pagination." }
-  ),
-  "actor.get": cmd(
-    {
-      type: "object",
-      required: ["actorId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        ...actorIncludeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Read one actor by id." }
-  ),
-  "actor.get-many": cmd(
-    {
-      type: "object",
-      required: ["ids"],
-      properties: { ...batchIdsProperty, ...actorIncludeProperty },
-      additionalProperties: false
-    },
-    { description: "Read several actors by id in one request." }
-  ),
-  "actor.create": cmd(
-    {
-      type: "object",
-      required: ["data"],
-      properties: {
-        data: actorDataSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty,
-        ...includeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create an actor.", mutation: true }
-  ),
-  "actor.update": cmd(
-    {
-      type: "object",
-      required: ["actorId", "patch"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        patch: actorPatchSchema,
-        ...dryRunProperty,
-        ...includeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of an actor.", mutation: true }
-  ),
-  "actor.delete": cmd(
-    {
-      type: "object",
-      required: ["actorId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        force: { type: "boolean" },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete an actor.", mutation: true }
-  ),
-  "actor.clone": cmd(
-    {
-      type: "object",
-      required: ["actorId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        patch: actorPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate an actor, optionally with field overrides.", mutation: true }
-  ),
+    getExtra: actorIncludeProperty,
+    getManyExtra: actorIncludeProperty,
+    createAfter: includeProperty,
+    updateAfter: includeProperty,
+    deleteExtra: { force: { type: "boolean" } },
+    descriptions: {
+      list: "List the actors with optional name, folder and type filters and pagination.",
+      get: "Read one actor by id.",
+      "get-many": "Read several actors by id in one request.",
+      create: "Create an actor.",
+      update: "Patch the stored fields of an actor.",
+      delete: "Delete an actor.",
+      clone: "Duplicate an actor, optionally with field overrides."
+    }
+  }),
   "actor.status.set": cmd(
-    {
-      type: "object",
-      required: ["actorId", "statusId", "active"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        ...statusSetProperties,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
+    closedObjectSchema({ ...actorScopeProperties, ...statusSetProperties, ...dryRunProperty }, [
+      "actorId",
+      "statusId",
+      "active"
+    ]),
     {
       description: "Turn one configured status effect on or off for an actor, as the token HUD does.",
       mutation: true
@@ -849,106 +875,38 @@ var actorCommands = {
     description: "Set the default and per-user ownership levels of an actor.",
     mutation: true
   }),
-  "actor.item.list": cmd(
-    {
-      type: "object",
-      required: ["actorId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        ...paginationProperties,
-        ...includeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "List the items owned by an actor." }
-  ),
-  "actor.item.create": cmd(
-    {
-      type: "object",
-      required: ["actorId", "data"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        data: embeddedItemDataSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty,
-        ...includeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create an item on an actor.", mutation: true }
-  ),
-  "actor.item.update": cmd(
-    {
-      type: "object",
-      required: ["actorId", "itemId", "patch"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        patch: itemPatchSchema,
-        ...dryRunProperty,
-        ...includeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch an item owned by an actor.", mutation: true }
-  ),
-  "actor.item.get": cmd(
-    {
-      type: "object",
-      required: ["actorId", "itemId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        ...itemGetIncludeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Read one item owned by an actor." }
-  ),
-  "actor.item.delete": cmd(
-    {
-      type: "object",
-      required: ["actorId", "itemId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete an item owned by an actor.", mutation: true }
-  ),
-  "actor.item.clone": cmd(
-    {
-      type: "object",
-      required: ["actorId", "itemId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        patch: itemPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate an item owned by an actor.", mutation: true }
-  ),
+  ...crudCommands("actor.item", {
+    scopeProperties: actorScopeProperties,
+    idKey: "itemId",
+    createSchema: embeddedItemDataSchema,
+    patchSchema: itemPatchSchema,
+    listExtra: nameFilterProperty,
+    listAfter: includeProperty,
+    getExtra: itemGetIncludeProperty,
+    createAfter: includeProperty,
+    updateAfter: includeProperty,
+    descriptions: {
+      list: "List the items owned by an actor.",
+      create: "Create an item on an actor.",
+      update: "Patch an item owned by an actor.",
+      get: "Read one item owned by an actor.",
+      delete: "Delete an item owned by an actor.",
+      clone: "Duplicate an item owned by an actor."
+    }
+  }),
   "actor.item.import-from-compendium": cmd(
-    {
-      type: "object",
-      required: ["actorId", "pack", "entryId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        pack: { type: "string", minLength: 1 },
-        entryId: { type: "string", minLength: 1 },
+    closedObjectSchema(
+      {
+        actorId: nonEmptyStringSchema,
+        pack: nonEmptyStringSchema,
+        entryId: nonEmptyStringSchema,
         patch: itemPatchSchema,
         ...includeProperty,
         ...dryRunProperty,
         ...idempotencyKeyProperty
       },
-      additionalProperties: false
-    },
+      ["actorId", "pack", "entryId"]
+    ),
     { description: "Import an item from a compendium pack onto an actor.", mutation: true }
   ),
   ...batchWriteCommands("actor.item", {
@@ -965,191 +923,49 @@ var actorCommands = {
     extraProperties: { "delete-many": { force: { type: "boolean" } } }
   }),
   "actor.effect.list": cmd(
-    {
-      type: "object",
-      required: ["actorId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
+    closedObjectSchema({ ...actorScopeProperties, ...nameFilterProperty, ...paginationProperties }, [
+      "actorId"
+    ]),
     { description: "List the active effects stored on an actor." }
   ),
   "actor.effect.applied": cmd(
-    {
-      type: "object",
-      required: ["actorId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
+    closedObjectSchema({ ...actorScopeProperties, ...paginationProperties }, ["actorId"]),
     { description: "List the effects currently applied to an actor, including transferred item effects." }
   ),
-  "actor.effect.get": cmd(
-    {
-      type: "object",
-      required: ["actorId", "effectId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one active effect of an actor." }
-  ),
-  "actor.effect.create": cmd(
-    {
-      type: "object",
-      required: ["actorId", "data"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        data: effectCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create an active effect on an actor.", mutation: true }
-  ),
-  "actor.effect.update": cmd(
-    {
-      type: "object",
-      required: ["actorId", "effectId", "patch"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        patch: effectPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch an active effect of an actor.", mutation: true }
-  ),
-  "actor.effect.delete": cmd(
-    {
-      type: "object",
-      required: ["actorId", "effectId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete an active effect of an actor.", mutation: true }
-  ),
-  "actor.effect.clone": cmd(
-    {
-      type: "object",
-      required: ["actorId", "effectId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        patch: effectPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate an active effect of an actor.", mutation: true }
-  ),
+  ...crudCommands("actor.effect", {
+    scopeProperties: actorScopeProperties,
+    idKey: "effectId",
+    createSchema: effectCreateSchema,
+    patchSchema: effectPatchSchema,
+    descriptions: {
+      get: "Read one active effect of an actor.",
+      create: "Create an active effect on an actor.",
+      update: "Patch an active effect of an actor.",
+      delete: "Delete an active effect of an actor.",
+      clone: "Duplicate an active effect of an actor."
+    }
+  }),
   ...batchWriteCommands("actor.effect", {
     noun: "actor effect",
     scopeProperties: actorScopeProperties,
     createSchema: effectCreateSchema,
     patchSchema: effectPatchSchema
   }),
-  "actor.item.effect.list": cmd(
-    {
-      type: "object",
-      required: ["actorId", "itemId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the active effects of an item owned by an actor." }
-  ),
-  "actor.item.effect.get": cmd(
-    {
-      type: "object",
-      required: ["actorId", "itemId", "effectId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one active effect of an item owned by an actor." }
-  ),
-  "actor.item.effect.create": cmd(
-    {
-      type: "object",
-      required: ["actorId", "itemId", "data"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        data: effectCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create an active effect on an item owned by an actor.", mutation: true }
-  ),
-  "actor.item.effect.update": cmd(
-    {
-      type: "object",
-      required: ["actorId", "itemId", "effectId", "patch"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        patch: effectPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch an active effect of an item owned by an actor.", mutation: true }
-  ),
-  "actor.item.effect.delete": cmd(
-    {
-      type: "object",
-      required: ["actorId", "itemId", "effectId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete an active effect of an item owned by an actor.", mutation: true }
-  ),
-  "actor.item.effect.clone": cmd(
-    {
-      type: "object",
-      required: ["actorId", "itemId", "effectId"],
-      properties: {
-        actorId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        patch: effectPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate an active effect of an item owned by an actor.", mutation: true }
-  ),
+  ...crudCommands("actor.item.effect", {
+    scopeProperties: actorItemScopeProperties,
+    idKey: "effectId",
+    createSchema: effectCreateSchema,
+    patchSchema: effectPatchSchema,
+    listExtra: nameFilterProperty,
+    descriptions: {
+      list: "List the active effects of an item owned by an actor.",
+      get: "Read one active effect of an item owned by an actor.",
+      create: "Create an active effect on an item owned by an actor.",
+      update: "Patch an active effect of an item owned by an actor.",
+      delete: "Delete an active effect of an item owned by an actor.",
+      clone: "Duplicate an active effect of an item owned by an actor."
+    }
+  }),
   ...batchWriteCommands("actor.item.effect", {
     noun: "actor item effect",
     scopeProperties: actorItemScopeProperties,
@@ -1261,66 +1077,38 @@ var canvasCommands = {
 };
 
 // packages/protocol/src/schemas/cards.js
-var cardBackSchema = {
-  type: "object",
-  required: [],
-  properties: {
-    name: { type: "string" },
-    // blank:true, ABSENT when unset — no minLength
-    text: { type: "string" },
-    img: { type: ["string", "null"], minLength: 1 }
-  },
-  additionalProperties: false
-};
-var cardFaceSchema = {
-  type: "object",
-  required: [],
-  properties: {
-    name: { type: "string" },
-    text: { type: "string" },
-    img: { type: ["string", "null"], minLength: 1 }
-  },
-  additionalProperties: false
-};
-var cardCreateSchema = {
-  type: "object",
-  required: ["name"],
-  // StringField blank:false with no initial (executed: "" and "   " rejected)
-  properties: {
-    name: { type: "string", minLength: 1 },
+var cardsScopeProperties = { cardsId: nonEmptyStringSchema };
+var cardFaceSchema = closedObjectSchema({
+  name: { type: "string" },
+  text: { type: "string" },
+  img: { type: ["string", "null"], minLength: 1 }
+});
+var cardCreateSchema = closedObjectSchema(
+  {
+    name: nonEmptyStringSchema,
     description: { type: "string" },
-    type: { type: "string", minLength: 1 },
+    type: nonEmptyStringSchema,
     system: freeformObjectSchema,
     suit: { type: "string" },
-    // blank IS legal in Foundry — no minLength (over-refusal otherwise)
     value: { type: ["number", "null"] },
-    // a NumberField: "K" is rejected by Foundry itself
-    back: cardBackSchema,
+    back: cardFaceSchema,
     faces: { type: "array", items: cardFaceSchema },
     face: { type: ["integer", "null"], minimum: 0 },
-    // -1 silently clamps to face 0
     width: { type: ["integer", "null"], minimum: 1 },
-    // v14 clamps 0/-2 to 1; v13 throws
     height: { type: ["integer", "null"], minimum: 1 },
     rotation: { type: "number", minimum: 0, exclusiveMaximum: 360 },
     sort: { type: "integer" },
     flags: freeformObjectSchema
-    // NO `drawn`, NO `origin` (movement state — the action verbs only), NO `img` (derived getter)
   },
-  additionalProperties: false
-};
+  ["name"]
+);
 var cardPatchSchema = patchFrom(cardCreateSchema, { omit: ["type"] });
-var cardsDataSchema = {
-  type: "object",
-  required: ["name", "type"],
-  // `type` has NO initial — Foundry throws without it
-  properties: {
-    name: { type: "string", minLength: 1 },
+var cardsDataSchema = closedObjectSchema(
+  {
+    name: nonEmptyStringSchema,
     type: { type: "string", enum: ["deck", "hand", "pile"] },
-    // bridge POLICY — see the note above
     description: { type: "string" },
     img: { type: ["string", "null"], minLength: 1 },
-    // nullable, NOT blankable (--clear-img → null)
     system: freeformObjectSchema,
     width: { type: ["integer", "null"], minimum: 1 },
     height: { type: ["integer", "null"], minimum: 1 },
@@ -1331,8 +1119,8 @@ var cardsDataSchema = {
     flags: freeformObjectSchema,
     cards: { type: "array", items: cardCreateSchema }
   },
-  additionalProperties: false
-};
+  ["name", "type"]
+);
 var cardsPatchSchema = patchFrom(cardsDataSchema, { omit: ["type", "cards"] });
 var CARDS_DELETE_CHAT_STATUSES = deepFreeze(["dispatched", "unknown", "not-requested"]);
 var CARDS_RECALL_STATUSES = deepFreeze(["not-executed", "confirmed", "unconfirmed", "not-verified"]);
@@ -1348,84 +1136,38 @@ var CARDS_ACTION_MUTATION_OUTCOMES = deepFreeze(["committed", "partial", "unknow
 var CARDS_ACTION_RECONCILIATIONS = deepFreeze(["confirmed", "best-effort", "not-executed"]);
 var cardsActionChatProperty = { chat: { type: "boolean" } };
 var cardsMoveCountProperty = { count: { type: "integer", minimum: 1 } };
-var cardsIdSchema = {
-  type: "object",
-  required: ["cardsId"],
-  properties: { cardsId: { type: "string", minLength: 1 } },
-  additionalProperties: false
-};
+var cardsActionSchema = closedObjectSchema(
+  {
+    ...cardsScopeProperties,
+    ...cardsActionChatProperty,
+    ...dryRunProperty,
+    ...idempotencyKeyProperty
+  },
+  ["cardsId"]
+);
 var cardsCommands = {
-  "cards.list": cmd(folderFilteredListSchema, {
-    description: "List the card stacks with optional name and folder filters and pagination."
-  }),
-  "cards.get": cmd(cardsIdSchema, { description: "Read one card stack with its cards." }),
-  "cards.get-many": cmd(
-    {
-      type: "object",
-      required: ["ids"],
-      properties: { ...batchIdsProperty },
-      additionalProperties: false
-    },
-    { description: "Read several card stacks by id in one request." }
-  ),
-  "cards.create": cmd(
-    {
-      type: "object",
-      required: ["data"],
-      properties: {
-        data: cardsDataSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a card stack.", mutation: true }
-  ),
-  "cards.update": cmd(
-    {
-      type: "object",
-      required: ["cardsId", "patch"],
-      properties: {
-        cardsId: { type: "string", minLength: 1 },
-        patch: cardsPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a card stack.", mutation: true }
-  ),
-  "cards.clone": cmd(
-    {
-      type: "object",
-      required: ["cardsId"],
-      properties: {
-        cardsId: { type: "string", minLength: 1 },
-        patch: cardsPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    {
-      description: "Duplicate a card stack; the copied cards get new ids and arrive undrawn while keeping their origin.",
-      mutation: true
+  ...crudCommands("cards", {
+    idKey: "cardsId",
+    createSchema: cardsDataSchema,
+    patchSchema: cardsPatchSchema,
+    listSchema: folderFilteredListSchema,
+    descriptions: {
+      list: "List the card stacks with optional name and folder filters and pagination.",
+      get: "Read one card stack with its cards.",
+      "get-many": "Read several card stacks by id in one request.",
+      create: "Create a card stack.",
+      update: "Patch the stored fields of a card stack.",
+      clone: "Duplicate a card stack; the copied cards get new ids and arrive undrawn while keeping their origin."
     }
-  ),
+  }),
   "cards.import-from-compendium": cmd(compendiumImportSchema(cardsPatchSchema), {
     description: "Import a card stack from a compendium pack into the world.",
     mutation: true
   }),
   "cards.delete": cmd(
-    {
-      type: "object",
-      required: ["cardsId"],
-      properties: {
-        cardsId: { type: "string", minLength: 1 },
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
+    closedObjectSchema({ ...cardsScopeProperties, ...dryRunProperty, ...idempotencyKeyProperty }, [
+      "cardsId"
+    ]),
     {
       description: "Delete a card stack after Foundry recalls its cards to their origin stacks.",
       mutation: true
@@ -1435,180 +1177,85 @@ var cardsCommands = {
     description: "Set the default and per-user ownership levels of a card stack.",
     mutation: true
   }),
-  "cards.shuffle": cmd(
-    {
-      type: "object",
-      required: ["cardsId"],
-      properties: {
-        cardsId: { type: "string", minLength: 1 },
-        ...cardsActionChatProperty,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Shuffle the cards of a stack.", mutation: true }
-  ),
-  "cards.reset": cmd(
-    {
-      type: "object",
-      required: ["cardsId"],
-      properties: {
-        cardsId: { type: "string", minLength: 1 },
-        ...cardsActionChatProperty,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    {
-      description: "Recall a stack: a deck pulls its cards back from every other stack, a hand or pile returns its cards to their origin deck.",
-      mutation: true
-    }
-  ),
+  "cards.shuffle": cmd(cardsActionSchema, {
+    description: "Shuffle the cards of a stack.",
+    mutation: true
+  }),
+  "cards.reset": cmd(cardsActionSchema, {
+    description: "Recall a stack: a deck pulls its cards back from every other stack, a hand or pile returns its cards to their origin deck.",
+    mutation: true
+  }),
   "cards.deal": cmd(
-    {
-      type: "object",
-      required: ["cardsId", "to", "idempotencyKey"],
-      properties: {
-        cardsId: { type: "string", minLength: 1 },
-        to: {
-          type: "array",
-          minItems: 1,
-          items: { type: "string", minLength: 1 }
-        },
+    closedObjectSchema(
+      {
+        ...cardsScopeProperties,
+        to: { type: "array", minItems: 1, items: nonEmptyStringSchema },
         ...cardsMoveCountProperty,
         how: { type: "string", enum: [...CARDS_DRAW_MODES] },
         ...cardsActionChatProperty,
         ...dryRunProperty,
         ...idempotencyKeyProperty
       },
-      additionalProperties: false
-    },
+      ["cardsId", "to", "idempotencyKey"]
+    ),
     { description: "Deal a number of cards from a stack into each destination stack.", mutation: true }
   ),
   "cards.draw": cmd(
-    {
-      type: "object",
-      required: ["cardsId", "from", "idempotencyKey"],
-      properties: {
-        cardsId: { type: "string", minLength: 1 },
-        from: { type: "string", minLength: 1 },
+    closedObjectSchema(
+      {
+        ...cardsScopeProperties,
+        from: nonEmptyStringSchema,
         ...cardsMoveCountProperty,
         how: { type: "string", enum: [...CARDS_DRAW_MODES] },
         ...cardsActionChatProperty,
         ...dryRunProperty,
         ...idempotencyKeyProperty
       },
-      additionalProperties: false
-    },
+      ["cardsId", "from", "idempotencyKey"]
+    ),
     { description: "Draw cards from a source stack into the target stack.", mutation: true }
   ),
   "cards.pass": cmd(
-    {
-      type: "object",
-      required: ["cardsId", "to", "cardIds", "idempotencyKey"],
-      properties: {
-        cardsId: { type: "string", minLength: 1 },
-        to: { type: "string", minLength: 1 },
+    closedObjectSchema(
+      {
+        ...cardsScopeProperties,
+        to: nonEmptyStringSchema,
         cardIds: {
           type: "array",
           minItems: 1,
           maxItems: CARDS_PASS_MAX_IDS,
-          items: { type: "string", minLength: 1 }
+          items: nonEmptyStringSchema
         },
         ...cardsActionChatProperty,
         ...dryRunProperty,
         ...idempotencyKeyProperty
       },
-      additionalProperties: false
-    },
+      ["cardsId", "to", "cardIds", "idempotencyKey"]
+    ),
     {
       description: "Pass named cards from a stack to a destination stack without an availability check.",
       mutation: true
     }
   ),
-  "cards.card.list": cmd(
-    {
-      type: "object",
-      required: [],
-      properties: {
-        cardsId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the cards of a stack." }
-  ),
-  "cards.card.get": cmd(
-    {
-      type: "object",
-      required: ["cardsId", "cardId"],
-      properties: {
-        cardsId: { type: "string", minLength: 1 },
-        cardId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one card of a stack." }
-  ),
-  "cards.card.create": cmd(
-    {
-      type: "object",
-      required: ["cardsId", "data"],
-      properties: {
-        cardsId: { type: "string", minLength: 1 },
-        data: cardCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Add a card to a stack.", mutation: true }
-  ),
-  "cards.card.update": cmd(
-    {
-      type: "object",
-      required: ["cardsId", "cardId", "patch"],
-      properties: {
-        cardsId: { type: "string", minLength: 1 },
-        cardId: { type: "string", minLength: 1 },
-        patch: cardPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a card.", mutation: true }
-  ),
-  "cards.card.clone": cmd(
-    {
-      type: "object",
-      required: ["cardsId", "cardId"],
-      properties: {
-        cardsId: { type: "string", minLength: 1 },
-        cardId: { type: "string", minLength: 1 },
-        patch: cardPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a card inside its stack, keeping its drawn state and origin.", mutation: true }
-  ),
-  "cards.card.delete": cmd(
-    {
-      type: "object",
-      required: ["cardsId", "cardId"],
-      properties: {
-        cardsId: { type: "string", minLength: 1 },
-        cardId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a card from a stack.", mutation: true }
-  )
+  ...crudCommands("cards.card", {
+    scopeProperties: cardsScopeProperties,
+    idKey: "cardId",
+    createSchema: cardCreateSchema,
+    patchSchema: cardPatchSchema,
+    listSchema: closedObjectSchema({
+      ...cardsScopeProperties,
+      ...nameFilterProperty,
+      ...paginationProperties
+    }),
+    descriptions: {
+      list: "List the cards of a stack.",
+      get: "Read one card of a stack.",
+      create: "Add a card to a stack.",
+      update: "Patch the stored fields of a card.",
+      clone: "Duplicate a card inside its stack, keeping its drawn state and origin.",
+      delete: "Remove a card from a stack."
+    }
+  })
 };
 
 // packages/protocol/src/schemas/chat.js
@@ -1693,30 +1340,16 @@ var chatCommands = {
 };
 
 // packages/protocol/src/schemas/combat.js
-var combatDataSchema = {
-  type: "object",
-  required: [],
-  // every field has a working Foundry initial — `combat.create {}` is legal
-  properties: {
-    name: { type: "string" },
-    // v14 only (module-gated); blank:true, initial "" → no minLength
-    type: { type: "string", minLength: 1 },
-    // NOT an enum — `choices` is a runtime function
-    system: freeformObjectSchema,
-    scene: { type: ["string", "null"], minLength: 1 },
-    // bare 16-char id; "" would clean to null
-    sort: { type: "integer" },
-    flags: freeformObjectSchema
-  },
-  additionalProperties: false
-};
+var combatScopeProperties = { combatId: nonEmptyStringSchema };
+var combatDataSchema = closedObjectSchema({
+  name: { type: "string" },
+  type: nonEmptyStringSchema,
+  system: freeformObjectSchema,
+  scene: { type: ["string", "null"], minLength: 1 },
+  sort: { type: "integer" },
+  flags: freeformObjectSchema
+});
 var combatPatchSchema = patchFrom(combatDataSchema, { omit: ["type"] });
-var combatIdSchema = {
-  type: "object",
-  required: ["combatId"],
-  properties: { combatId: { type: "string", minLength: 1 } },
-  additionalProperties: false
-};
 var combatExpectedStateProperties = {
   expectedRound: { type: "integer", minimum: 0 },
   expectedTurn: { type: ["integer", "null"], minimum: 0 }
@@ -1726,186 +1359,105 @@ var COMBAT_MUTATION_OUTCOMES = deepFreeze(["committed", "unknown", "not-executed
 var COMBAT_ROLL_MODES = deepFreeze(["public", "gm", "blind", "self"]);
 var COMBAT_INITIATIVE_SELECTIONS = deepFreeze(["all", "npc"]);
 var COMBAT_INITIATIVE_MODES = deepFreeze(["ids", ...COMBAT_INITIATIVE_SELECTIONS]);
-function combatAdvanceSchema() {
-  return {
-    type: "object",
-    required: ["combatId", "idempotencyKey"],
-    properties: {
-      combatId: { type: "string", minLength: 1 },
-      ...combatExpectedStateProperties,
-      ...dryRunProperty,
-      ...idempotencyKeyProperty
-    },
-    additionalProperties: false
-  };
-}
-function combatActionSchema() {
-  return {
-    type: "object",
-    required: ["combatId"],
-    properties: {
-      combatId: { type: "string", minLength: 1 },
-      ...dryRunProperty,
-      ...idempotencyKeyProperty
-    },
-    additionalProperties: false
-  };
-}
-var combatRollInitiativeSchema = {
-  type: "object",
-  required: ["combatId", "idempotencyKey"],
-  properties: {
-    combatId: { type: "string", minLength: 1 },
-    combatantIds: { type: "array", minItems: 1, items: { type: "string", minLength: 1 } },
+var combatAdvanceSchema = closedObjectSchema(
+  {
+    ...combatScopeProperties,
+    ...combatExpectedStateProperties,
+    ...dryRunProperty,
+    ...idempotencyKeyProperty
+  },
+  ["combatId", "idempotencyKey"]
+);
+var combatActionSchema = closedObjectSchema(
+  { ...combatScopeProperties, ...dryRunProperty, ...idempotencyKeyProperty },
+  ["combatId"]
+);
+var combatRollInitiativeSchema = closedObjectSchema(
+  {
+    ...combatScopeProperties,
+    combatantIds: { type: "array", minItems: 1, items: nonEmptyStringSchema },
     select: { type: "string", enum: [...COMBAT_INITIATIVE_SELECTIONS] },
-    formula: { type: "string", minLength: 1 },
+    formula: nonEmptyStringSchema,
     rollMode: { type: "string", enum: [...COMBAT_ROLL_MODES] },
     ...dryRunProperty,
     ...idempotencyKeyProperty
   },
-  additionalProperties: false
-};
-var combatSetInitiativeSchema = {
-  type: "object",
-  required: ["combatId", "combatantId", "initiative"],
-  properties: {
-    combatId: { type: "string", minLength: 1 },
-    combatantId: { type: "string", minLength: 1 },
+  ["combatId", "idempotencyKey"]
+);
+var combatSetInitiativeSchema = closedObjectSchema(
+  {
+    ...combatScopeProperties,
+    combatantId: nonEmptyStringSchema,
     initiative: { type: ["number", "null"] },
     ...dryRunProperty,
     ...idempotencyKeyProperty
   },
-  additionalProperties: false
-};
-var combatantCreateSchema = {
-  type: "object",
-  required: [],
-  // every field has a working Foundry initial — an EMPTY combatant is legal (executed)
-  properties: {
-    type: { type: "string", minLength: 1 },
-    // NOT an enum — `choices` is a runtime function
-    system: freeformObjectSchema,
-    actorId: { type: ["string", "null"], minLength: 1 },
-    tokenId: { type: ["string", "null"], minLength: 1 },
-    sceneId: { type: ["string", "null"], minLength: 1 },
-    name: { type: "string" },
-    // faithful + blank-meaningful → deliberately NO minLength
-    img: { type: ["string", "null"], minLength: 1 },
-    // "" silently clears → minLength is the guard
-    initiative: { type: ["number", "null"] },
-    hidden: { type: "boolean" },
-    defeated: { type: "boolean" },
-    group: { type: ["string", "null"], minLength: 1 },
-    // module checks it names a group of THIS combat
-    roundJoined: { type: "integer", minimum: 1 },
-    // v14 only (module-gated); 0/-3/null are clamped
-    flags: freeformObjectSchema
-  },
-  additionalProperties: false
-};
+  ["combatId", "combatantId", "initiative"]
+);
+var combatantCreateSchema = closedObjectSchema({
+  type: nonEmptyStringSchema,
+  system: freeformObjectSchema,
+  actorId: { type: ["string", "null"], minLength: 1 },
+  tokenId: { type: ["string", "null"], minLength: 1 },
+  sceneId: { type: ["string", "null"], minLength: 1 },
+  name: { type: "string" },
+  img: { type: ["string", "null"], minLength: 1 },
+  initiative: { type: ["number", "null"] },
+  hidden: { type: "boolean" },
+  defeated: { type: "boolean" },
+  group: { type: ["string", "null"], minLength: 1 },
+  roundJoined: { type: "integer", minimum: 1 },
+  flags: freeformObjectSchema
+});
 var combatantPatchSchema = patchFrom(combatantCreateSchema, { omit: ["type", "initiative"] });
-var combatantGroupCreateSchema = {
-  type: "object",
-  required: [],
-  // every field has a working initial — an unnamed empty group is legal (executed)
-  properties: {
-    type: { type: "string", minLength: 1 },
-    system: freeformObjectSchema,
-    name: { type: "string" },
-    // faithful + blank-meaningful → no minLength
-    img: { type: ["string", "null"], minLength: 1 },
-    // same silent blank→null coercion as Combatant
-    initiative: { type: ["number", "null"] },
-    flags: freeformObjectSchema
-    // `ownership` rejected by omission — read-only on combat.group.get, no setter.
-  },
-  additionalProperties: false
-};
+var combatantGroupCreateSchema = closedObjectSchema({
+  type: nonEmptyStringSchema,
+  system: freeformObjectSchema,
+  name: { type: "string" },
+  img: { type: ["string", "null"], minLength: 1 },
+  initiative: { type: ["number", "null"] },
+  flags: freeformObjectSchema
+});
 var combatantGroupPatchSchema = patchFrom(combatantGroupCreateSchema, { omit: ["type"] });
-var combatantIdSchema = {
-  type: "object",
-  required: ["combatId", "combatantId"],
-  properties: {
-    combatId: { type: "string", minLength: 1 },
-    combatantId: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false
-};
-var combatantGroupIdSchema = {
-  type: "object",
-  required: ["combatId", "groupId"],
-  properties: {
-    combatId: { type: "string", minLength: 1 },
-    groupId: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false
-};
 var combatCommands = {
-  "combat.list": cmd(paginatedListSchema, { description: "List the combat encounters of the world." }),
-  "combat.get": cmd(combatIdSchema, { description: "Read one combat encounter with its combatants." }),
-  "combat.create": cmd(
-    {
-      type: "object",
-      required: ["data"],
-      properties: {
-        data: combatDataSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a combat encounter.", mutation: true }
-  ),
-  "combat.update": cmd(
-    {
-      type: "object",
-      required: ["combatId", "patch"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        patch: combatPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a combat encounter.", mutation: true }
-  ),
-  "combat.delete": cmd(
-    {
-      type: "object",
-      required: ["combatId"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete a combat encounter.", mutation: true }
-  ),
-  "combat.start": cmd(combatActionSchema(), {
+  ...crudCommands("combat", {
+    idKey: "combatId",
+    createSchema: combatDataSchema,
+    patchSchema: combatPatchSchema,
+    listSchema: paginatedListSchema,
+    descriptions: {
+      list: "List the combat encounters of the world.",
+      get: "Read one combat encounter with its combatants.",
+      create: "Create a combat encounter.",
+      update: "Patch the stored fields of a combat encounter.",
+      delete: "Delete a combat encounter."
+    }
+  }),
+  "combat.start": cmd(combatActionSchema, {
     description: "Begin an encounter at round 1, turn 0.",
     mutation: true
   }),
-  "combat.activate": cmd(combatActionSchema(), {
+  "combat.activate": cmd(combatActionSchema, {
     description: "Make an encounter the world's active one, deactivating every other active encounter.",
     mutation: true
   }),
-  "combat.next-turn": cmd(combatAdvanceSchema(), {
+  "combat.next-turn": cmd(combatAdvanceSchema, {
     description: "Advance a combat encounter to the next turn, rolling into the next round at the end of the order.",
     mutation: true
   }),
-  "combat.previous-turn": cmd(combatAdvanceSchema(), {
+  "combat.previous-turn": cmd(combatAdvanceSchema, {
     description: "Rewind a combat encounter to the previous turn, which at turn 0 rewinds the round and at round 1 unstarts the encounter.",
     mutation: true
   }),
-  "combat.next-round": cmd(combatAdvanceSchema(), {
+  "combat.next-round": cmd(combatAdvanceSchema, {
     description: "Advance a combat encounter to the next round.",
     mutation: true
   }),
-  "combat.previous-round": cmd(combatAdvanceSchema(), {
+  "combat.previous-round": cmd(combatAdvanceSchema, {
     description: "Rewind a combat encounter to the previous round, which at round 1 unstarts the encounter.",
     mutation: true
   }),
-  "combat.reset-initiative": cmd(combatActionSchema(), {
+  "combat.reset-initiative": cmd(combatActionSchema, {
     description: "Clear the initiative of every combatant in an encounter.",
     mutation: true
   }),
@@ -1917,116 +1469,32 @@ var combatCommands = {
     description: "Assign an initiative value to one combatant without rolling or chat.",
     mutation: true
   }),
-  "combat.combatant.list": cmd(
-    {
-      type: "object",
-      required: ["combatId"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the combatants of an encounter." }
-  ),
-  "combat.combatant.get": cmd(combatantIdSchema, { description: "Read one combatant of an encounter." }),
-  "combat.combatant.create": cmd(
-    {
-      type: "object",
-      required: ["combatId", "data"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        data: combatantCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Add a combatant to an encounter.", mutation: true }
-  ),
-  "combat.combatant.update": cmd(
-    {
-      type: "object",
-      required: ["combatId", "combatantId", "patch"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        combatantId: { type: "string", minLength: 1 },
-        patch: combatantPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a combatant.", mutation: true }
-  ),
-  "combat.combatant.delete": cmd(
-    {
-      type: "object",
-      required: ["combatId", "combatantId"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        combatantId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a combatant from an encounter.", mutation: true }
-  ),
-  "combat.group.list": cmd(
-    {
-      type: "object",
-      required: ["combatId"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the combatant groups of an encounter." }
-  ),
-  "combat.group.get": cmd(combatantGroupIdSchema, {
-    description: "Read one combatant group of an encounter."
+  ...crudCommands("combat.combatant", {
+    scopeProperties: combatScopeProperties,
+    idKey: "combatantId",
+    createSchema: combatantCreateSchema,
+    patchSchema: combatantPatchSchema,
+    descriptions: {
+      list: "List the combatants of an encounter.",
+      get: "Read one combatant of an encounter.",
+      create: "Add a combatant to an encounter.",
+      update: "Patch the stored fields of a combatant.",
+      delete: "Remove a combatant from an encounter."
+    }
   }),
-  "combat.group.create": cmd(
-    {
-      type: "object",
-      required: ["combatId", "data"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        data: combatantGroupCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a combatant group in an encounter.", mutation: true }
-  ),
-  "combat.group.update": cmd(
-    {
-      type: "object",
-      required: ["combatId", "groupId", "patch"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        groupId: { type: "string", minLength: 1 },
-        patch: combatantGroupPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a combatant group.", mutation: true }
-  ),
-  "combat.group.delete": cmd(
-    {
-      type: "object",
-      required: ["combatId", "groupId"],
-      properties: {
-        combatId: { type: "string", minLength: 1 },
-        groupId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete a combatant group of an encounter.", mutation: true }
-  )
+  ...crudCommands("combat.group", {
+    scopeProperties: combatScopeProperties,
+    idKey: "groupId",
+    createSchema: combatantGroupCreateSchema,
+    patchSchema: combatantGroupPatchSchema,
+    descriptions: {
+      list: "List the combatant groups of an encounter.",
+      get: "Read one combatant group of an encounter.",
+      create: "Create a combatant group in an encounter.",
+      update: "Patch the stored fields of a combatant group.",
+      delete: "Delete a combatant group of an encounter."
+    }
+  })
 };
 
 // packages/protocol/src/schemas/compendium.js
@@ -2266,99 +1734,54 @@ var worldAuditCommands = {
 };
 
 // packages/protocol/src/schemas/folder.js
-var folderListSchema = {
-  type: "object",
-  required: [],
-  properties: {
-    type: { type: "string", minLength: 1 },
-    ...nameFilterProperty,
-    ...paginationProperties
-  },
-  additionalProperties: false
-};
-var folderSortingSchema = { type: "string", enum: ["a", "m"] };
-var folderColorSchema = { type: ["string", "null"], minLength: 1 };
 var folderMutableFields = {
-  name: { type: "string", minLength: 1 },
+  name: nonEmptyStringSchema,
   description: { type: "string" },
-  color: folderColorSchema,
-  sorting: folderSortingSchema,
+  color: { type: ["string", "null"], minLength: 1 },
+  sorting: { type: "string", enum: ["a", "m"] },
   sort: { type: "number" },
   folder: nullableStringSchema,
   flags: freeformObjectSchema
 };
-var folderCreateSchema = {
-  type: "object",
-  required: ["data"],
-  properties: {
-    data: {
-      type: "object",
-      required: ["name", "type"],
-      properties: {
-        ...folderMutableFields,
-        type: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    ...dryRunProperty,
-    ...idempotencyKeyProperty
-  },
-  additionalProperties: false
-};
-var folderUpdateSchema = {
-  type: "object",
-  required: ["folderId", "patch"],
-  properties: {
-    folderId: { type: "string", minLength: 1 },
-    patch: {
-      type: "object",
-      required: [],
-      properties: { ...folderMutableFields },
-      additionalProperties: false,
-      minProperties: 1
-    },
-    ...dryRunProperty
-  },
-  additionalProperties: false
-};
-var folderDeleteSchema = {
-  type: "object",
-  required: ["folderId"],
-  properties: {
-    folderId: { type: "string", minLength: 1 },
-    deleteSubfolders: { type: "boolean" },
-    deleteContents: { type: "boolean" },
-    force: { type: "boolean" },
-    ...dryRunProperty,
-    ...idempotencyKeyProperty
-  },
-  additionalProperties: false
-};
-var folderIdSchema = {
-  type: "object",
-  required: ["folderId"],
-  properties: {
-    folderId: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false
+var folderCreateDataSchema = closedObjectSchema({ ...folderMutableFields, type: nonEmptyStringSchema }, [
+  "name",
+  "type"
+]);
+var folderPatchSchema = {
+  ...closedObjectSchema({ ...folderMutableFields }),
+  minProperties: 1
 };
 var folderCommands = {
-  "folder.list": cmd(folderListSchema, {
-    description: "List the folders of the world, optionally by document type."
+  ...crudCommands("folder", {
+    idKey: "folderId",
+    createSchema: folderCreateDataSchema,
+    patchSchema: folderPatchSchema,
+    listSchema: closedObjectSchema({
+      type: nonEmptyStringSchema,
+      ...nameFilterProperty,
+      ...paginationProperties
+    }),
+    descriptions: {
+      list: "List the folders of the world, optionally by document type.",
+      get: "Read one folder by id.",
+      create: "Create a folder for a document type.",
+      update: "Patch the stored fields of a folder."
+    }
   }),
-  "folder.get": cmd(folderIdSchema, { description: "Read one folder by id." }),
-  "folder.create": cmd(folderCreateSchema, {
-    description: "Create a folder for a document type.",
-    mutation: true
-  }),
-  "folder.update": cmd(folderUpdateSchema, {
-    description: "Patch the stored fields of a folder.",
-    mutation: true
-  }),
-  "folder.delete": cmd(folderDeleteSchema, {
-    description: "Delete a folder, keeping or removing its contents as requested.",
-    mutation: true
-  })
+  "folder.delete": cmd(
+    closedObjectSchema(
+      {
+        folderId: nonEmptyStringSchema,
+        deleteSubfolders: { type: "boolean" },
+        deleteContents: { type: "boolean" },
+        force: { type: "boolean" },
+        ...dryRunProperty,
+        ...idempotencyKeyProperty
+      },
+      ["folderId"]
+    ),
+    { description: "Delete a folder, keeping or removing its contents as requested.", mutation: true }
+  )
 };
 
 // packages/protocol/src/schemas/game.js
@@ -2396,84 +1819,25 @@ var imageCommands = {
 
 // packages/protocol/src/schemas/item.js
 var itemCommands = {
-  "item.list": cmd(folderFilteredListSchema, {
-    description: "List the world items with optional name and folder filters and pagination."
+  ...crudCommands("item", {
+    idKey: "itemId",
+    createSchema: itemDataSchema,
+    patchSchema: itemPatchSchema,
+    listSchema: folderFilteredListSchema,
+    getExtra: itemGetIncludeProperty,
+    getManyExtra: itemGetIncludeProperty,
+    createAfter: includeProperty,
+    updateAfter: includeProperty,
+    descriptions: {
+      list: "List the world items with optional name and folder filters and pagination.",
+      get: "Read one world item by id.",
+      "get-many": "Read several world items by id in one request.",
+      create: "Create a world item.",
+      update: "Patch the stored fields of a world item.",
+      delete: "Delete a world item.",
+      clone: "Duplicate a world item, optionally with field overrides."
+    }
   }),
-  "item.get": cmd(
-    {
-      type: "object",
-      required: ["itemId"],
-      properties: {
-        itemId: { type: "string", minLength: 1 },
-        ...itemGetIncludeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Read one world item by id." }
-  ),
-  "item.get-many": cmd(
-    {
-      type: "object",
-      required: ["ids"],
-      properties: { ...batchIdsProperty, ...itemGetIncludeProperty },
-      additionalProperties: false
-    },
-    { description: "Read several world items by id in one request." }
-  ),
-  "item.create": cmd(
-    {
-      type: "object",
-      required: ["data"],
-      properties: {
-        data: itemDataSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty,
-        ...includeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a world item.", mutation: true }
-  ),
-  "item.update": cmd(
-    {
-      type: "object",
-      required: ["itemId", "patch"],
-      properties: {
-        itemId: { type: "string", minLength: 1 },
-        patch: itemPatchSchema,
-        ...dryRunProperty,
-        ...includeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a world item.", mutation: true }
-  ),
-  "item.delete": cmd(
-    {
-      type: "object",
-      required: ["itemId"],
-      properties: {
-        itemId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete a world item.", mutation: true }
-  ),
-  "item.clone": cmd(
-    {
-      type: "object",
-      required: ["itemId"],
-      properties: {
-        itemId: { type: "string", minLength: 1 },
-        patch: itemPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a world item, optionally with field overrides.", mutation: true }
-  ),
   "item.import-from-compendium": cmd(compendiumImportSchema(itemPatchSchema), {
     description: "Import an item from a compendium pack into the world.",
     mutation: true
@@ -2488,87 +1852,21 @@ var itemCommands = {
     patchSchema: itemPatchSchema,
     verbs: ["update-many", "delete-many"]
   }),
-  "item.effect.list": cmd(
-    {
-      type: "object",
-      required: ["itemId"],
-      properties: {
-        itemId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the active effects of a world item." }
-  ),
-  "item.effect.get": cmd(
-    {
-      type: "object",
-      required: ["itemId", "effectId"],
-      properties: {
-        itemId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one active effect of a world item." }
-  ),
-  "item.effect.create": cmd(
-    {
-      type: "object",
-      required: ["itemId", "data"],
-      properties: {
-        itemId: { type: "string", minLength: 1 },
-        data: effectCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create an active effect on a world item.", mutation: true }
-  ),
-  "item.effect.update": cmd(
-    {
-      type: "object",
-      required: ["itemId", "effectId", "patch"],
-      properties: {
-        itemId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        patch: effectPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch an active effect of a world item.", mutation: true }
-  ),
-  "item.effect.delete": cmd(
-    {
-      type: "object",
-      required: ["itemId", "effectId"],
-      properties: {
-        itemId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete an active effect of a world item.", mutation: true }
-  ),
-  "item.effect.clone": cmd(
-    {
-      type: "object",
-      required: ["itemId", "effectId"],
-      properties: {
-        itemId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        patch: effectPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate an active effect of a world item.", mutation: true }
-  ),
+  ...crudCommands("item.effect", {
+    scopeProperties: itemScopeProperties,
+    idKey: "effectId",
+    createSchema: effectCreateSchema,
+    patchSchema: effectPatchSchema,
+    listExtra: nameFilterProperty,
+    descriptions: {
+      list: "List the active effects of a world item.",
+      get: "Read one active effect of a world item.",
+      create: "Create an active effect on a world item.",
+      update: "Patch an active effect of a world item.",
+      delete: "Delete an active effect of a world item.",
+      clone: "Duplicate an active effect of a world item."
+    }
+  }),
   ...batchWriteCommands("item.effect", {
     noun: "item effect",
     scopeProperties: itemScopeProperties,
@@ -2578,48 +1876,28 @@ var itemCommands = {
 };
 
 // packages/protocol/src/schemas/journal.js
-var journalIdSchema = {
-  type: "object",
-  required: ["journalId"],
-  properties: {
-    journalId: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false
-};
+var journalScopeProperties = { journalId: nonEmptyStringSchema };
 var journalPageTextSchema = {
-  type: "object",
-  required: [],
-  properties: {
+  ...closedObjectSchema({
     content: { type: "string" },
     markdown: { type: "string" },
     format: { type: "number", enum: [1, 2] }
-  },
-  additionalProperties: false,
+  }),
   minProperties: 1
 };
 var journalPageTitleSchema = {
-  type: "object",
-  required: [],
-  properties: {
+  ...closedObjectSchema({
     show: { type: "boolean" },
     level: { type: "integer", minimum: 1, maximum: 6 }
-  },
-  additionalProperties: false,
+  }),
   minProperties: 1
 };
 var journalPageImageSchema = {
-  type: "object",
-  required: [],
-  properties: {
-    caption: { type: "string" }
-  },
-  additionalProperties: false,
+  ...closedObjectSchema({ caption: { type: "string" } }),
   minProperties: 1
 };
 var journalPageVideoSchema = {
-  type: "object",
-  required: [],
-  properties: {
+  ...closedObjectSchema({
     controls: { type: "boolean" },
     loop: { type: "boolean" },
     autoplay: { type: "boolean" },
@@ -2627,16 +1905,13 @@ var journalPageVideoSchema = {
     timestamp: { type: ["number", "null"], minimum: 0 },
     width: { type: ["integer", "null"], exclusiveMinimum: 0 },
     height: { type: ["integer", "null"], exclusiveMinimum: 0 }
-  },
-  additionalProperties: false,
+  }),
   minProperties: 1
 };
-var journalPageCreateSchema = {
-  type: "object",
-  required: ["name", "type"],
-  properties: {
-    name: { type: "string", minLength: 1 },
-    type: { type: "string", minLength: 1 },
+var journalPageCreateSchema = closedObjectSchema(
+  {
+    name: nonEmptyStringSchema,
+    type: nonEmptyStringSchema,
     sort: { type: "number" },
     text: journalPageTextSchema,
     title: journalPageTitleSchema,
@@ -2647,183 +1922,84 @@ var journalPageCreateSchema = {
     system: freeformObjectSchema,
     flags: freeformObjectSchema
   },
-  additionalProperties: false
-};
+  ["name", "type"]
+);
 var journalPagePatchSchema = patchFrom(journalPageCreateSchema, {
-  prepend: { id: { type: "string", minLength: 1 } }
+  prepend: { id: nonEmptyStringSchema }
 });
 var journalPageOwnPatchSchema = patchFrom(journalPageCreateSchema);
-var journalPageIdSchema = {
-  type: "object",
-  required: ["journalId", "pageId"],
-  properties: {
-    journalId: { type: "string", minLength: 1 },
-    pageId: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false
-};
-var journalDataSchema = {
-  type: "object",
-  required: ["name"],
-  properties: {
-    name: { type: "string", minLength: 1 },
+var journalDataSchema = closedObjectSchema(
+  {
+    name: nonEmptyStringSchema,
     folder: nullableStringSchema,
     sort: { type: "number" },
-    pages: {
-      type: "array",
-      items: journalPageCreateSchema
-    },
+    pages: { type: "array", items: journalPageCreateSchema },
     flags: freeformObjectSchema
   },
-  additionalProperties: false
-};
+  ["name"]
+);
 var journalPatchSchema = {
-  type: "object",
-  required: [],
-  properties: {
-    name: { type: "string", minLength: 1 },
+  ...closedObjectSchema({
+    name: nonEmptyStringSchema,
     folder: nullableStringSchema,
     sort: { type: "number" },
-    pages: {
-      type: "array",
-      items: journalPagePatchSchema,
-      minItems: 1
-    },
-    deletePageIds: {
-      type: "array",
-      items: { type: "string", minLength: 1 },
-      minItems: 1
-    },
+    pages: { type: "array", items: journalPagePatchSchema, minItems: 1 },
+    deletePageIds: { type: "array", items: nonEmptyStringSchema, minItems: 1 },
     flags: freeformObjectSchema
-  },
-  additionalProperties: false,
+  }),
   minProperties: 1
 };
-var journalCategoryCreateSchema = {
-  type: "object",
-  required: ["name"],
-  properties: {
+var journalCategoryCreateSchema = closedObjectSchema(
+  {
     name: { type: "string" },
     sort: { type: "integer" },
     flags: freeformObjectSchema
   },
-  additionalProperties: false
-};
+  ["name"]
+);
 var journalCategoryPatchSchema = patchFrom(journalCategoryCreateSchema);
-var journalCategoryIdSchema = {
-  type: "object",
-  required: ["journalId", "categoryId"],
-  properties: {
-    journalId: { type: "string", minLength: 1 },
-    categoryId: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false
-};
 var journalDocumentPatchSchema = {
-  type: "object",
-  required: [],
-  properties: {
-    name: { type: "string", minLength: 1 },
+  ...closedObjectSchema({
+    name: nonEmptyStringSchema,
     folder: nullableStringSchema,
     sort: { type: "number" },
     flags: freeformObjectSchema
-    // NO `pages` / `deletePageIds` — see the note above.
-  },
-  additionalProperties: false,
+  }),
   minProperties: 1
 };
 var journalClonePatchSchema = {
-  type: "object",
-  required: [],
-  properties: {
-    name: { type: "string", minLength: 1 },
+  ...closedObjectSchema({
+    name: nonEmptyStringSchema,
     folder: nullableStringSchema,
     sort: { type: "number" }
-  },
-  additionalProperties: false,
+  }),
   minProperties: 1
 };
 var journalCommands = {
-  "journal.list": cmd(folderFilteredListSchema, {
-    description: "List the journal entries with optional name and folder filters and pagination."
+  ...crudCommands("journal", {
+    idKey: "journalId",
+    createSchema: journalDataSchema,
+    patchSchema: journalPatchSchema,
+    clonePatchSchema: journalClonePatchSchema,
+    listSchema: folderFilteredListSchema,
+    descriptions: {
+      list: "List the journal entries with optional name and folder filters and pagination.",
+      get: "Read one journal entry with its pages.",
+      "get-many": "Read several journal entries by id in one request.",
+      create: "Create a journal entry with its pages.",
+      update: "Patch a journal entry and its pages.",
+      delete: "Delete a journal entry.",
+      clone: "Duplicate a journal entry, optionally with field overrides."
+    }
   }),
-  "journal.get": cmd(journalIdSchema, { description: "Read one journal entry with its pages." }),
-  "journal.get-many": cmd(
-    {
-      type: "object",
-      required: ["ids"],
-      properties: { ...batchIdsProperty },
-      additionalProperties: false
-    },
-    { description: "Read several journal entries by id in one request." }
-  ),
-  "journal.create": cmd(
-    {
-      type: "object",
-      required: ["data"],
-      properties: {
-        data: journalDataSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a journal entry with its pages.", mutation: true }
-  ),
-  "journal.update": cmd(
-    {
-      type: "object",
-      required: ["journalId", "patch"],
-      properties: {
-        journalId: { type: "string", minLength: 1 },
-        patch: journalPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch a journal entry and its pages.", mutation: true }
-  ),
-  "journal.delete": cmd(
-    {
-      type: "object",
-      required: ["journalId"],
-      properties: {
-        journalId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete a journal entry.", mutation: true }
-  ),
-  "journal.clone": cmd(
-    {
-      type: "object",
-      required: ["journalId"],
-      properties: {
-        journalId: { type: "string", minLength: 1 },
-        patch: journalClonePatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a journal entry, optionally with field overrides.", mutation: true }
-  ),
   "journal.import-from-compendium": cmd(compendiumImportSchema(journalDocumentPatchSchema), {
     description: "Import a journal entry from a compendium pack into the world.",
     mutation: true
   }),
   "journal.show": cmd(
-    {
-      type: "object",
-      required: ["journalId"],
-      properties: {
-        journalId: { type: "string", minLength: 1 },
-        force: { type: "boolean" },
-        ...userIdsProperty
-      },
-      additionalProperties: false
-    },
+    closedObjectSchema({ journalId: nonEmptyStringSchema, force: { type: "boolean" }, ...userIdsProperty }, [
+      "journalId"
+    ]),
     {
       description: "Open a journal entry or one of its pages in the browsers of connected users.",
       sideEffect: true
@@ -2832,7 +2008,7 @@ var journalCommands = {
   "journal.ownership.set": cmd(
     ownershipSetSchema("journalId", {
       levelSchema: journalOwnershipLevelSchema,
-      extraProperties: { pageId: { type: "string", minLength: 1 } }
+      extraProperties: { pageId: nonEmptyStringSchema }
     }),
     { description: "Set the ownership levels of a journal entry or one of its pages.", mutation: true }
   ),
@@ -2842,128 +2018,42 @@ var journalCommands = {
     patchSchema: journalDocumentPatchSchema,
     verbs: ["update-many", "delete-many"]
   }),
-  "journal.page.list": cmd(
-    {
-      type: "object",
-      required: ["journalId"],
-      properties: {
-        journalId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the pages of a journal entry with optional name filter and pagination." }
-  ),
-  "journal.page.get": cmd(journalPageIdSchema, { description: "Read one page of a journal entry." }),
-  "journal.page.create": cmd(
-    {
-      type: "object",
-      required: ["journalId", "data"],
-      properties: {
-        journalId: { type: "string", minLength: 1 },
-        data: journalPageCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a page in a journal entry.", mutation: true }
-  ),
-  "journal.page.update": cmd(
-    {
-      type: "object",
-      required: ["journalId", "pageId", "patch"],
-      properties: {
-        journalId: { type: "string", minLength: 1 },
-        pageId: { type: "string", minLength: 1 },
-        patch: journalPageOwnPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch one page of a journal entry.", mutation: true }
-  ),
-  "journal.page.delete": cmd(
-    {
-      type: "object",
-      required: ["journalId", "pageId"],
-      properties: {
-        journalId: { type: "string", minLength: 1 },
-        pageId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete one page of a journal entry.", mutation: true }
-  ),
-  "journal.category.list": cmd(
-    {
-      type: "object",
-      required: ["journalId"],
-      properties: {
-        journalId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the page categories of a journal entry." }
-  ),
-  "journal.category.get": cmd(journalCategoryIdSchema, {
-    description: "Read one page category of a journal entry."
+  ...crudCommands("journal.page", {
+    scopeProperties: journalScopeProperties,
+    idKey: "pageId",
+    createSchema: journalPageCreateSchema,
+    patchSchema: journalPageOwnPatchSchema,
+    listExtra: nameFilterProperty,
+    descriptions: {
+      list: "List the pages of a journal entry with optional name filter and pagination.",
+      get: "Read one page of a journal entry.",
+      create: "Create a page in a journal entry.",
+      update: "Patch one page of a journal entry.",
+      delete: "Delete one page of a journal entry."
+    }
   }),
-  "journal.category.create": cmd(
-    {
-      type: "object",
-      required: ["journalId", "data"],
-      properties: {
-        journalId: { type: "string", minLength: 1 },
-        data: journalCategoryCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a page category in a journal entry.", mutation: true }
-  ),
-  "journal.category.update": cmd(
-    {
-      type: "object",
-      required: ["journalId", "categoryId", "patch"],
-      properties: {
-        journalId: { type: "string", minLength: 1 },
-        categoryId: { type: "string", minLength: 1 },
-        patch: journalCategoryPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch a page category of a journal entry.", mutation: true }
-  ),
-  "journal.category.delete": cmd(
-    {
-      type: "object",
-      required: ["journalId", "categoryId"],
-      properties: {
-        journalId: { type: "string", minLength: 1 },
-        categoryId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete a page category of a journal entry.", mutation: true }
-  )
+  ...crudCommands("journal.category", {
+    scopeProperties: journalScopeProperties,
+    idKey: "categoryId",
+    createSchema: journalCategoryCreateSchema,
+    patchSchema: journalCategoryPatchSchema,
+    listExtra: nameFilterProperty,
+    descriptions: {
+      list: "List the page categories of a journal entry.",
+      get: "Read one page category of a journal entry.",
+      create: "Create a page category in a journal entry.",
+      update: "Patch a page category of a journal entry.",
+      delete: "Delete a page category of a journal entry."
+    }
+  })
 };
 
 // packages/protocol/src/schemas/macro.js
 var macroTypeSchema = { type: "string", enum: ["script", "chat"] };
 var macroScopeSchema = { type: "string", enum: ["global", "actors", "actor"] };
-var macroDataSchema = {
-  type: "object",
-  required: ["name"],
-  properties: {
-    name: { type: "string", minLength: 1 },
+var macroDataSchema = closedObjectSchema(
+  {
+    name: nonEmptyStringSchema,
     type: macroTypeSchema,
     command: { type: "string" },
     img: { type: ["string", "null"], minLength: 1 },
@@ -2971,143 +2061,61 @@ var macroDataSchema = {
     scope: macroScopeSchema,
     flags: freeformObjectSchema
   },
-  additionalProperties: false
-};
+  ["name"]
+);
 var macroPatchSchema = patchFrom(macroDataSchema);
 var macroExecuteArgsSchema = {
   ...freeformObjectSchema,
   propertyNames: { pattern: "^[A-Za-z_$][A-Za-z0-9_$]*$" }
 };
 var macroExecuteScopeSchema = {
-  type: "object",
-  required: [],
-  properties: {
-    actorId: { type: "string", minLength: 1 },
-    sceneId: { type: "string", minLength: 1 },
-    tokenId: { type: "string", minLength: 1 },
+  ...closedObjectSchema({
+    actorId: nonEmptyStringSchema,
+    sceneId: nonEmptyStringSchema,
+    tokenId: nonEmptyStringSchema,
     args: macroExecuteArgsSchema
-  },
-  additionalProperties: false,
+  }),
   minProperties: 1
 };
-var macroIdSchema = {
-  type: "object",
-  required: ["macroId"],
-  properties: {
-    macroId: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false
-};
 var macroCommands = {
-  "macro.list": cmd(folderFilteredListSchema, {
-    description: "List the macros with optional name and folder filters and pagination."
+  ...crudCommands("macro", {
+    idKey: "macroId",
+    createSchema: macroDataSchema,
+    patchSchema: macroPatchSchema,
+    listSchema: folderFilteredListSchema,
+    descriptions: {
+      list: "List the macros with optional name and folder filters and pagination.",
+      get: "Read one macro including its command body.",
+      "get-many": "Read several macros by id in one request.",
+      create: "Create a chat or script macro.",
+      update: "Patch the stored fields of a macro.",
+      delete: "Delete a macro.",
+      clone: "Duplicate a macro, optionally with field overrides."
+    }
   }),
-  "macro.get": cmd(macroIdSchema, { description: "Read one macro including its command body." }),
-  "macro.get-many": cmd(
-    {
-      type: "object",
-      required: ["ids"],
-      properties: { ...batchIdsProperty },
-      additionalProperties: false
-    },
-    { description: "Read several macros by id in one request." }
-  ),
-  "macro.create": cmd(
-    {
-      type: "object",
-      required: ["data"],
-      properties: {
-        data: macroDataSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a chat or script macro.", mutation: true }
-  ),
-  "macro.update": cmd(
-    {
-      type: "object",
-      required: ["macroId", "patch"],
-      properties: {
-        macroId: { type: "string", minLength: 1 },
-        patch: macroPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a macro.", mutation: true }
-  ),
-  "macro.delete": cmd(
-    {
-      type: "object",
-      required: ["macroId"],
-      properties: {
-        macroId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete a macro.", mutation: true }
-  ),
-  "macro.clone": cmd(
-    {
-      type: "object",
-      required: ["macroId"],
-      properties: {
-        macroId: { type: "string", minLength: 1 },
-        patch: macroPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a macro, optionally with field overrides.", mutation: true }
-  ),
   "macro.execute": cmd(
-    {
-      type: "object",
-      required: ["macroId"],
-      properties: {
-        macroId: { type: "string", minLength: 1 },
+    closedObjectSchema(
+      {
+        macroId: nonEmptyStringSchema,
         scope: macroExecuteScopeSchema,
         timeoutMs: { type: "integer", minimum: 1, maximum: MACRO_EXECUTE_TIMEOUT_MAX_MS },
         ...dryRunProperty
       },
-      additionalProperties: false
-    },
+      ["macroId"]
+    ),
     { description: "Run a macro in the GM client and wait for it to finish.", mutation: true }
   ),
   "macro.approve": cmd(
-    {
-      type: "object",
-      required: ["macroId"],
-      properties: {
-        macroId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
+    closedObjectSchema({ macroId: nonEmptyStringSchema, ...dryRunProperty }, ["macroId"]),
     {
       description: "Set the GM as the approver of a script macro so users other than its author can run it.",
       mutation: true
     }
   ),
-  "macro.approve-many": cmd(
-    {
-      type: "object",
-      required: ["ids"],
-      properties: {
-        ...batchWriteIdsProperty,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    {
-      description: "Set the GM as the approver of several script macros in one request and report each outcome.",
-      mutation: true
-    }
-  ),
+  "macro.approve-many": cmd(closedObjectSchema({ ...batchWriteIdsProperty, ...dryRunProperty }, ["ids"]), {
+    description: "Set the GM as the approver of several script macros in one request and report each outcome.",
+    mutation: true
+  }),
   "macro.import-from-compendium": cmd(compendiumImportSchema(macroPatchSchema), {
     description: "Import a macro from a compendium pack into the world.",
     mutation: true
@@ -3119,12 +2127,11 @@ var macroCommands = {
 };
 
 // packages/protocol/src/schemas/playlist.js
-var playlistSoundCreateSchema = {
-  type: "object",
-  required: ["path"],
-  // name optional — Foundry derives it from path
-  properties: {
-    name: { type: "string", minLength: 1 },
+var playlistScopeProperties = { playlistId: nonEmptyStringSchema };
+var playlistSoundScopeProperties = { playlistId: nonEmptyStringSchema, soundId: nonEmptyStringSchema };
+var playlistSoundCreateSchema = closedObjectSchema(
+  {
+    name: nonEmptyStringSchema,
     description: { type: "string" },
     path: { type: ["string", "null"], minLength: 1 },
     channel: { type: ["string", "null"], enum: ["music", "environment", "interface", null] },
@@ -3132,118 +2139,54 @@ var playlistSoundCreateSchema = {
     pausedTime: { type: ["number", "null"] },
     repeat: { type: "boolean" },
     volume: { type: "number" },
-    // linear 0–1; scaling verified live
     fade: { type: ["number", "null"] },
     sort: { type: "number" },
     flags: freeformObjectSchema
   },
-  additionalProperties: false
-};
+  ["path"]
+);
 var playlistSoundPatchSchema = patchFrom(playlistSoundCreateSchema);
-var playlistSoundIdSchema = {
-  type: "object",
-  required: ["playlistId", "soundId"],
-  properties: {
-    playlistId: { type: "string", minLength: 1 },
-    soundId: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false
-};
-var playlistDataSchema = {
-  type: "object",
-  required: ["name"],
-  properties: {
-    name: { type: "string", minLength: 1 },
+var playlistDataSchema = closedObjectSchema(
+  {
+    name: nonEmptyStringSchema,
     description: { type: "string" },
     mode: { type: "number", enum: [-1, 0, 1, 2] },
-    // PLAYLIST_MODES (verified v13)
     playing: { type: "boolean" },
     fade: { type: ["number", "null"] },
     channel: { type: "string", enum: ["music", "environment", "interface"] },
-    // AUDIO_CHANNELS keys (verified v13)
     sorting: { type: "string", enum: ["a", "m"] },
-    // PLAYLIST_SORT_MODES (verified v13)
     seed: { type: ["number", "null"] },
     folder: nullableStringSchema,
     sort: { type: "number" },
     flags: freeformObjectSchema,
     sounds: { type: "array", items: playlistSoundCreateSchema }
   },
-  additionalProperties: false
-};
+  ["name"]
+);
 var playlistPatchSchema = patchFrom(playlistDataSchema, { omit: ["sounds"] });
-var playlistIdSchema = {
-  type: "object",
-  required: ["playlistId"],
-  properties: { playlistId: { type: "string", minLength: 1 } },
-  additionalProperties: false
-};
+var playlistActionSchema = closedObjectSchema({ ...playlistScopeProperties, ...dryRunProperty }, [
+  "playlistId"
+]);
+var playlistSoundActionSchema = closedObjectSchema({ ...playlistSoundScopeProperties, ...dryRunProperty }, [
+  "playlistId",
+  "soundId"
+]);
 var playlistCommands = {
-  "playlist.list": cmd(folderFilteredListSchema, {
-    description: "List the playlists with optional name and folder filters and pagination."
+  ...crudCommands("playlist", {
+    idKey: "playlistId",
+    createSchema: playlistDataSchema,
+    patchSchema: playlistPatchSchema,
+    listSchema: folderFilteredListSchema,
+    descriptions: {
+      list: "List the playlists with optional name and folder filters and pagination.",
+      get: "Read one playlist with its sounds.",
+      "get-many": "Read several playlists by id in one request.",
+      create: "Create a playlist.",
+      update: "Patch the stored fields of a playlist.",
+      delete: "Delete a playlist.",
+      clone: "Duplicate a playlist, optionally with field overrides."
+    }
   }),
-  "playlist.get": cmd(playlistIdSchema, { description: "Read one playlist with its sounds." }),
-  "playlist.get-many": cmd(
-    {
-      type: "object",
-      required: ["ids"],
-      properties: { ...batchIdsProperty },
-      additionalProperties: false
-    },
-    { description: "Read several playlists by id in one request." }
-  ),
-  "playlist.create": cmd(
-    {
-      type: "object",
-      required: ["data"],
-      properties: {
-        data: playlistDataSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a playlist.", mutation: true }
-  ),
-  "playlist.update": cmd(
-    {
-      type: "object",
-      required: ["playlistId", "patch"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        patch: playlistPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a playlist.", mutation: true }
-  ),
-  "playlist.delete": cmd(
-    {
-      type: "object",
-      required: ["playlistId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete a playlist.", mutation: true }
-  ),
-  "playlist.clone": cmd(
-    {
-      type: "object",
-      required: ["playlistId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        patch: playlistPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a playlist, optionally with field overrides.", mutation: true }
-  ),
   "playlist.import-from-compendium": cmd(compendiumImportSchema(playlistPatchSchema), {
     description: "Import a playlist from a compendium pack into the world.",
     mutation: true
@@ -3252,148 +2195,61 @@ var playlistCommands = {
     description: "Set the default and per-user ownership levels of a playlist.",
     mutation: true
   }),
-  "playlist.sound.list": cmd(
-    {
-      type: "object",
-      required: [],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        path: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the sounds of a playlist." }
-  ),
-  "playlist.sound.get": cmd(playlistSoundIdSchema, { description: "Read one sound of a playlist." }),
-  "playlist.sound.create": cmd(
-    {
-      type: "object",
-      required: ["playlistId", "data"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        data: playlistSoundCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Add a sound to a playlist.", mutation: true }
-  ),
-  "playlist.sound.update": cmd(
-    {
-      type: "object",
-      required: ["playlistId", "soundId", "patch"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 },
-        patch: playlistSoundPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a playlist sound.", mutation: true }
-  ),
-  "playlist.sound.delete": cmd(
-    {
-      type: "object",
-      required: ["playlistId", "soundId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a sound from a playlist.", mutation: true }
-  ),
-  "playlist.sound.clone": cmd(
-    {
-      type: "object",
-      required: ["playlistId", "soundId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 },
-        patch: playlistSoundPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a sound within its playlist.", mutation: true }
-  ),
-  "playlist.play": cmd(
-    {
-      type: "object",
-      required: ["playlistId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Start playback of a playlist.", mutation: true }
-  ),
-  "playlist.stop": cmd(
-    {
-      type: "object",
-      required: ["playlistId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Stop playback of a playlist.", mutation: true }
-  ),
+  ...crudCommands("playlist.sound", {
+    scopeProperties: playlistScopeProperties,
+    idKey: "soundId",
+    createSchema: playlistSoundCreateSchema,
+    patchSchema: playlistSoundPatchSchema,
+    listSchema: closedObjectSchema({
+      ...playlistScopeProperties,
+      ...nameFilterProperty,
+      path: nonEmptyStringSchema,
+      ...paginationProperties
+    }),
+    descriptions: {
+      list: "List the sounds of a playlist.",
+      get: "Read one sound of a playlist.",
+      create: "Add a sound to a playlist.",
+      update: "Patch the stored fields of a playlist sound.",
+      delete: "Remove a sound from a playlist.",
+      clone: "Duplicate a sound within its playlist."
+    }
+  }),
+  "playlist.play": cmd(playlistActionSchema, {
+    description: "Start playback of a playlist.",
+    mutation: true
+  }),
+  "playlist.stop": cmd(playlistActionSchema, {
+    description: "Stop playback of a playlist.",
+    mutation: true
+  }),
   "playlist.playNext": cmd(
-    {
-      type: "object",
-      required: ["playlistId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 },
+    closedObjectSchema(
+      {
+        ...playlistScopeProperties,
+        soundId: nonEmptyStringSchema,
         direction: { enum: [1, -1] },
         ...dryRunProperty
       },
-      additionalProperties: false
-    },
+      ["playlistId"]
+    ),
     { description: "Advance a playing playlist to the next or previous sound.", mutation: true }
   ),
-  "playlist.sound.play": cmd(
-    {
-      type: "object",
-      required: ["playlistId", "soundId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Start playback of one sound in a playlist.", mutation: true }
-  ),
-  "playlist.sound.stop": cmd(
-    {
-      type: "object",
-      required: ["playlistId", "soundId"],
-      properties: {
-        playlistId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Stop playback of one sound in a playlist.", mutation: true }
-  )
+  "playlist.sound.play": cmd(playlistSoundActionSchema, {
+    description: "Start playback of one sound in a playlist.",
+    mutation: true
+  }),
+  "playlist.sound.stop": cmd(playlistSoundActionSchema, {
+    description: "Stop playback of one sound in a playlist.",
+    mutation: true
+  })
 };
 
 // packages/protocol/src/schemas/scene-embedded.js
-var tokenWriteProperties = {
+var tokenPayloadSchema = openPayloadSchema({
   actorId: { type: ["string", "null"], minLength: 1 },
   actorLink: { type: "boolean" },
-  name: { type: "string", minLength: 1 },
+  name: nonEmptyStringSchema,
   x: { type: "number" },
   y: { type: "number" },
   elevation: { type: "number" },
@@ -3408,30 +2264,11 @@ var tokenWriteProperties = {
   bar1: freeformObjectSchema,
   bar2: freeformObjectSchema,
   flags: freeformObjectSchema
-};
-var tokenCreateSchema = {
-  type: "object",
-  required: [],
-  properties: tokenWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
+});
 var tokenPlacementProperty = {
-  placement: {
-    type: "object",
-    required: [],
-    properties: { center: { type: "boolean" }, snap: { type: "boolean" } },
-    additionalProperties: false
-  }
+  placement: closedObjectSchema({ center: { type: "boolean" }, snap: { type: "boolean" } })
 };
-var tokenPatchSchema = {
-  type: "object",
-  required: [],
-  properties: tokenWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var tileWriteProperties = {
+var tilePayloadSchema = openPayloadSchema({
   texture: freeformObjectSchema,
   x: { type: "number" },
   y: { type: "number" },
@@ -3446,22 +2283,8 @@ var tileWriteProperties = {
   occlusion: freeformObjectSchema,
   restrictions: freeformObjectSchema,
   flags: freeformObjectSchema
-};
-var tileCreateSchema = {
-  type: "object",
-  required: [],
-  properties: tileWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var tilePatchSchema = {
-  type: "object",
-  required: [],
-  properties: tileWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var soundWriteProperties = {
+});
+var soundPayloadSchema = openPayloadSchema({
   path: { type: ["string", "null"], minLength: 1 },
   x: { type: "number" },
   y: { type: "number" },
@@ -3475,22 +2298,8 @@ var soundWriteProperties = {
   darkness: freeformObjectSchema,
   effects: freeformObjectSchema,
   flags: freeformObjectSchema
-};
-var soundCreateSchema = {
-  type: "object",
-  required: [],
-  properties: soundWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var soundPatchSchema = {
-  type: "object",
-  required: [],
-  properties: soundWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var wallWriteProperties = {
+});
+var wallPayloadSchema = openPayloadSchema({
   c: { type: "array", items: { type: "number" } },
   light: { type: "number" },
   sight: { type: "number" },
@@ -3502,22 +2311,8 @@ var wallWriteProperties = {
   doorSound: { type: "string" },
   threshold: freeformObjectSchema,
   flags: freeformObjectSchema
-};
-var wallCreateSchema = {
-  type: "object",
-  required: [],
-  properties: wallWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var wallPatchSchema = {
-  type: "object",
-  required: [],
-  properties: wallWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var noteWriteProperties = {
+});
+var notePayloadSchema = openPayloadSchema({
   entryId: nullableStringSchema,
   pageId: nullableStringSchema,
   x: { type: "number" },
@@ -3533,22 +2328,8 @@ var noteWriteProperties = {
   textColor: { type: "string" },
   global: { type: "boolean" },
   flags: freeformObjectSchema
-};
-var noteCreateSchema = {
-  type: "object",
-  required: [],
-  properties: noteWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var notePatchSchema = {
-  type: "object",
-  required: [],
-  properties: noteWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var drawingWriteProperties = {
+});
+var drawingPayloadSchema = openPayloadSchema({
   shape: freeformObjectSchema,
   x: { type: "number" },
   y: { type: "number" },
@@ -3572,22 +2353,8 @@ var drawingWriteProperties = {
   locked: { type: "boolean" },
   interface: { type: "boolean" },
   flags: freeformObjectSchema
-};
-var drawingCreateSchema = {
-  type: "object",
-  required: [],
-  properties: drawingWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var drawingPatchSchema = {
-  type: "object",
-  required: [],
-  properties: drawingWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var lightWriteProperties = {
+});
+var lightPayloadSchema = openPayloadSchema({
   x: { type: "number" },
   y: { type: "number" },
   elevation: { type: "number" },
@@ -3597,22 +2364,8 @@ var lightWriteProperties = {
   config: freeformObjectSchema,
   hidden: { type: "boolean" },
   flags: freeformObjectSchema
-};
-var lightCreateSchema = {
-  type: "object",
-  required: [],
-  properties: lightWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var lightPatchSchema = {
-  type: "object",
-  required: [],
-  properties: lightWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var templateWriteProperties = {
+});
+var templatePayloadSchema = openPayloadSchema({
   t: { type: "string" },
   x: { type: "number" },
   y: { type: "number" },
@@ -3627,22 +2380,8 @@ var templateWriteProperties = {
   texture: nullableStringSchema,
   hidden: { type: "boolean" },
   flags: freeformObjectSchema
-};
-var templateCreateSchema = {
-  type: "object",
-  required: [],
-  properties: templateWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var templatePatchSchema = {
-  type: "object",
-  required: [],
-  properties: templateWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var regionWriteProperties = {
+});
+var regionPayloadSchema = openPayloadSchema({
   name: { type: "string" },
   color: { type: "string" },
   shapes: { type: "array", items: freeformObjectSchema },
@@ -3651,21 +2390,7 @@ var regionWriteProperties = {
   visibility: { type: "number" },
   locked: { type: "boolean" },
   flags: freeformObjectSchema
-};
-var regionCreateSchema = {
-  type: "object",
-  required: [],
-  properties: regionWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
-var regionPatchSchema = {
-  type: "object",
-  required: [],
-  properties: regionWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
+});
 var regionBehaviorWriteProperties = {
   name: { type: "string" },
   disabled: { type: "boolean" },
@@ -3676,18 +2401,12 @@ var regionBehaviorCreateSchema = {
   type: "object",
   required: ["type"],
   properties: {
-    type: { type: "string", minLength: 1 },
+    type: nonEmptyStringSchema,
     ...regionBehaviorWriteProperties
   },
   additionalProperties: true
 };
-var regionBehaviorPatchSchema = {
-  type: "object",
-  required: [],
-  properties: regionBehaviorWriteProperties,
-  additionalProperties: true,
-  minProperties: 1
-};
+var regionBehaviorPatchSchema = openPayloadSchema(regionBehaviorWriteProperties);
 var executableBehaviorTypeSchema = { type: "string", enum: ["executeMacro"] };
 var executableBehaviorCreateSchema = {
   type: "object",
@@ -3698,177 +2417,86 @@ var executableBehaviorCreateSchema = {
   },
   additionalProperties: true
 };
-var executableBehaviorPatchSchema = {
-  type: "object",
-  required: [],
-  properties: {
-    type: executableBehaviorTypeSchema,
-    ...regionBehaviorWriteProperties
-  },
-  additionalProperties: true,
-  minProperties: 1
-};
+var executableBehaviorPatchSchema = openPayloadSchema({
+  type: executableBehaviorTypeSchema,
+  ...regionBehaviorWriteProperties
+});
 var nullableNumberSchema = { type: ["number", "null"] };
 var levelImageProperties = {
   src: nullableStringSchema,
-  tint: { type: "string", minLength: 1 },
+  tint: nonEmptyStringSchema,
   alphaThreshold: { type: "number" }
 };
-var levelCreateSchema = {
-  type: "object",
-  required: ["name"],
-  properties: {
-    name: { type: "string", minLength: 1 },
-    elevation: {
-      type: "object",
-      required: [],
-      properties: { bottom: nullableNumberSchema, top: nullableNumberSchema },
-      additionalProperties: false
-    },
-    background: {
-      type: "object",
-      required: [],
-      properties: { color: { type: "string", minLength: 1 }, ...levelImageProperties },
-      additionalProperties: false
-    },
-    foreground: {
-      type: "object",
-      required: [],
-      properties: levelImageProperties,
-      additionalProperties: false
-    },
-    fog: {
-      type: "object",
-      required: [],
-      properties: { src: nullableStringSchema },
-      additionalProperties: false
-    },
-    textures: {
-      type: "object",
-      required: [],
-      properties: {
-        anchorX: { type: "number" },
-        anchorY: { type: "number" },
-        offsetX: { type: "integer" },
-        offsetY: { type: "integer" },
-        fit: { type: "string", minLength: 1 },
-        scaleX: { type: "number" },
-        scaleY: { type: "number" },
-        rotation: { type: "number" }
-      },
-      additionalProperties: false
-    },
-    visibility: {
-      type: "object",
-      required: [],
-      properties: { levels: { type: "array", items: { type: "string", minLength: 1 } } },
-      additionalProperties: false
-    },
+var levelCreateSchema = closedObjectSchema(
+  {
+    name: nonEmptyStringSchema,
+    elevation: closedObjectSchema({ bottom: nullableNumberSchema, top: nullableNumberSchema }),
+    background: closedObjectSchema({ color: nonEmptyStringSchema, ...levelImageProperties }),
+    foreground: closedObjectSchema(levelImageProperties),
+    fog: closedObjectSchema({ src: nullableStringSchema }),
+    textures: closedObjectSchema({
+      anchorX: { type: "number" },
+      anchorY: { type: "number" },
+      offsetX: { type: "integer" },
+      offsetY: { type: "integer" },
+      fit: nonEmptyStringSchema,
+      scaleX: { type: "number" },
+      scaleY: { type: "number" },
+      rotation: { type: "number" }
+    }),
+    visibility: closedObjectSchema({ levels: { type: "array", items: nonEmptyStringSchema } }),
     sort: { type: "integer" },
     flags: freeformObjectSchema
   },
-  additionalProperties: false
-};
+  ["name"]
+);
 var levelPatchSchema = patchFrom(levelCreateSchema);
+var sceneRegionScopeProperties = {
+  sceneId: nonEmptyStringSchema,
+  regionId: nonEmptyStringSchema
+};
+function scenePlaceableCommands(key, { noun = key, createSchema, patchSchema = createSchema, listExtra = {}, descriptions }) {
+  const prefix = `scene.${key}`;
+  return {
+    ...crudCommands(prefix, {
+      scopeProperties: sceneScopeProperties,
+      idKey: `${key}Id`,
+      createSchema,
+      patchSchema,
+      listExtra,
+      descriptions
+    }),
+    ...batchWriteCommands(prefix, {
+      noun,
+      scopeProperties: sceneScopeProperties,
+      createSchema,
+      patchSchema
+    })
+  };
+}
 var sceneEmbeddedCommands = {
-  "scene.token.list": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        ...paginationProperties,
-        ...tokenDeltaIncludeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "List the tokens placed on a scene." }
-  ),
-  "scene.token.get": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        ...tokenIncludeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Read one token of a scene." }
-  ),
-  "scene.token.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        data: tokenCreateSchema,
-        ...tokenPlacementProperty,
-        ...tokenDeltaIncludeProperty,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Place a token on a scene.", mutation: true }
-  ),
-  "scene.token.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        patch: tokenPatchSchema,
-        ...tokenDeltaIncludeProperty,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a token on a scene.", mutation: true }
-  ),
-  "scene.token.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a token from a scene.", mutation: true }
-  ),
-  "scene.token.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        patch: tokenPatchSchema,
-        ...tokenDeltaIncludeProperty,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a token on its scene, optionally with field overrides.", mutation: true }
-  ),
+  ...crudCommands("scene.token", {
+    scopeProperties: sceneScopeProperties,
+    idKey: "tokenId",
+    createSchema: tokenPayloadSchema,
+    patchSchema: tokenPayloadSchema,
+    listExtra: nameFilterProperty,
+    listAfter: tokenDeltaIncludeProperty,
+    getExtra: tokenIncludeProperty,
+    createExtra: { ...tokenPlacementProperty, ...tokenDeltaIncludeProperty },
+    updateExtra: tokenDeltaIncludeProperty,
+    cloneExtra: tokenDeltaIncludeProperty,
+    descriptions: {
+      list: "List the tokens placed on a scene.",
+      get: "Read one token of a scene.",
+      create: "Place a token on a scene.",
+      update: "Patch the stored fields of a token on a scene.",
+      delete: "Remove a token from a scene.",
+      clone: "Duplicate a token on its scene, optionally with field overrides."
+    }
+  }),
   "scene.token.restore-delta": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
+    closedObjectSchema({ ...sceneTokenScopeProperties, ...dryRunProperty }, ["sceneId", "tokenId"]),
     {
       description: "Discard every token-level override of an unlinked scene token so it follows its world actor again.",
       mutation: true
@@ -3877,193 +2505,43 @@ var sceneEmbeddedCommands = {
   ...batchWriteCommands("scene.token", {
     noun: "token",
     scopeProperties: sceneScopeProperties,
-    createSchema: tokenCreateSchema,
-    patchSchema: tokenPatchSchema,
+    createSchema: tokenPayloadSchema,
+    patchSchema: tokenPayloadSchema,
     extraProperties: { "create-many": tokenPlacementProperty }
   }),
-  "scene.token.item.list": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the items of the actor behind a scene token." }
-  ),
-  "scene.token.item.get": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "itemId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        ...itemGetIncludeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Read one item of the actor behind a scene token." }
-  ),
-  "scene.token.item.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        data: embeddedItemDataSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty,
-        ...includeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create an item on the actor behind a scene token.", mutation: true }
-  ),
-  "scene.token.item.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "itemId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        patch: itemPatchSchema,
-        ...dryRunProperty,
-        ...includeProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch an item of the actor behind a scene token.", mutation: true }
-  ),
-  "scene.token.item.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "itemId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete an item of the actor behind a scene token.", mutation: true }
-  ),
-  "scene.token.item.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "itemId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        patch: itemPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate an item of the actor behind a scene token.", mutation: true }
-  ),
-  "scene.token.item.effect.list": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "itemId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the active effects of an item on a scene token's actor." }
-  ),
-  "scene.token.item.effect.get": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "itemId", "effectId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one active effect of an item on a scene token's actor." }
-  ),
-  "scene.token.item.effect.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "itemId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        data: effectCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create an active effect on an item of a scene token's actor.", mutation: true }
-  ),
-  "scene.token.item.effect.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "itemId", "effectId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        patch: effectPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch an active effect of an item on a scene token's actor.", mutation: true }
-  ),
-  "scene.token.item.effect.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "itemId", "effectId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete an active effect of an item on a scene token's actor.", mutation: true }
-  ),
-  "scene.token.item.effect.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "itemId", "effectId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        itemId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        patch: effectPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate an active effect of an item on a scene token's actor.", mutation: true }
-  ),
+  ...crudCommands("scene.token.item", {
+    scopeProperties: sceneTokenScopeProperties,
+    idKey: "itemId",
+    createSchema: embeddedItemDataSchema,
+    patchSchema: itemPatchSchema,
+    listExtra: nameFilterProperty,
+    getExtra: itemGetIncludeProperty,
+    createAfter: includeProperty,
+    updateAfter: includeProperty,
+    descriptions: {
+      list: "List the items of the actor behind a scene token.",
+      get: "Read one item of the actor behind a scene token.",
+      create: "Create an item on the actor behind a scene token.",
+      update: "Patch an item of the actor behind a scene token.",
+      delete: "Delete an item of the actor behind a scene token.",
+      clone: "Duplicate an item of the actor behind a scene token."
+    }
+  }),
+  ...crudCommands("scene.token.item.effect", {
+    scopeProperties: sceneTokenItemScopeProperties,
+    idKey: "effectId",
+    createSchema: effectCreateSchema,
+    patchSchema: effectPatchSchema,
+    listExtra: nameFilterProperty,
+    descriptions: {
+      list: "List the active effects of an item on a scene token's actor.",
+      get: "Read one active effect of an item on a scene token's actor.",
+      create: "Create an active effect on an item of a scene token's actor.",
+      update: "Patch an active effect of an item on a scene token's actor.",
+      delete: "Delete an active effect of an item on a scene token's actor.",
+      clone: "Duplicate an active effect of an item on a scene token's actor."
+    }
+  }),
   ...batchWriteCommands("scene.token.item.effect", {
     noun: "token item effect",
     scopeProperties: sceneTokenItemScopeProperties,
@@ -4071,1062 +2549,186 @@ var sceneEmbeddedCommands = {
     patchSchema: effectPatchSchema
   }),
   "scene.token.status.set": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "statusId", "active"],
-      properties: {
-        ...sceneTokenScopeProperties,
-        ...statusSetProperties,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
+    closedObjectSchema({ ...sceneTokenScopeProperties, ...statusSetProperties, ...dryRunProperty }, [
+      "sceneId",
+      "tokenId",
+      "statusId",
+      "active"
+    ]),
     {
       description: "Turn one configured status effect on or off for the actor behind a scene token, as the token HUD does.",
       mutation: true
     }
   ),
   "scene.token.effect.list": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
+    closedObjectSchema({ ...sceneTokenScopeProperties, ...nameFilterProperty, ...paginationProperties }, [
+      "sceneId",
+      "tokenId"
+    ]),
     { description: "List the active effects stored on the actor behind a scene token." }
   ),
   "scene.token.effect.applied": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
+    closedObjectSchema({ ...sceneTokenScopeProperties, ...paginationProperties }, ["sceneId", "tokenId"]),
     {
       description: "List the effects currently applied to the actor behind a scene token, including transferred item effects."
     }
   ),
-  "scene.token.effect.get": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "effectId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one active effect of the actor behind a scene token." }
-  ),
-  "scene.token.effect.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        data: effectCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create an active effect on the actor behind a scene token.", mutation: true }
-  ),
-  "scene.token.effect.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "effectId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        patch: effectPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch an active effect of the actor behind a scene token.", mutation: true }
-  ),
-  "scene.token.effect.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "effectId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete an active effect of the actor behind a scene token.", mutation: true }
-  ),
-  "scene.token.effect.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tokenId", "effectId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tokenId: { type: "string", minLength: 1 },
-        effectId: { type: "string", minLength: 1 },
-        patch: effectPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate an active effect of the actor behind a scene token.", mutation: true }
-  ),
+  ...crudCommands("scene.token.effect", {
+    scopeProperties: sceneTokenScopeProperties,
+    idKey: "effectId",
+    createSchema: effectCreateSchema,
+    patchSchema: effectPatchSchema,
+    descriptions: {
+      get: "Read one active effect of the actor behind a scene token.",
+      create: "Create an active effect on the actor behind a scene token.",
+      update: "Patch an active effect of the actor behind a scene token.",
+      delete: "Delete an active effect of the actor behind a scene token.",
+      clone: "Duplicate an active effect of the actor behind a scene token."
+    }
+  }),
   ...batchWriteCommands("scene.token.effect", {
     noun: "token effect",
     scopeProperties: sceneTokenScopeProperties,
     createSchema: effectCreateSchema,
     patchSchema: effectPatchSchema
   }),
-  "scene.tile.list": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the tiles of a scene." }
-  ),
-  "scene.tile.get": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tileId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tileId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one tile of a scene." }
-  ),
-  "scene.tile.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        data: tileCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Place a tile on a scene.", mutation: true }
-  ),
-  "scene.tile.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tileId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tileId: { type: "string", minLength: 1 },
-        patch: tilePatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a tile.", mutation: true }
-  ),
-  "scene.tile.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tileId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tileId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a tile from a scene.", mutation: true }
-  ),
-  "scene.tile.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "tileId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        tileId: { type: "string", minLength: 1 },
-        patch: tilePatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a tile on its scene, optionally with field overrides.", mutation: true }
-  ),
-  ...batchWriteCommands("scene.tile", {
-    noun: "tile",
-    scopeProperties: sceneScopeProperties,
-    createSchema: tileCreateSchema,
-    patchSchema: tilePatchSchema
-  }),
-  "scene.sound.list": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the ambient sounds of a scene." }
-  ),
-  "scene.sound.get": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "soundId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one ambient sound of a scene." }
-  ),
-  "scene.sound.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        data: soundCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Place an ambient sound on a scene.", mutation: true }
-  ),
-  "scene.sound.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "soundId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 },
-        patch: soundPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of an ambient sound.", mutation: true }
-  ),
-  "scene.sound.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "soundId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove an ambient sound from a scene.", mutation: true }
-  ),
-  "scene.sound.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "soundId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        soundId: { type: "string", minLength: 1 },
-        patch: soundPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    {
-      description: "Duplicate an ambient sound on its scene, optionally with field overrides.",
-      mutation: true
+  ...scenePlaceableCommands("tile", {
+    createSchema: tilePayloadSchema,
+    descriptions: {
+      list: "List the tiles of a scene.",
+      get: "Read one tile of a scene.",
+      create: "Place a tile on a scene.",
+      update: "Patch the stored fields of a tile.",
+      delete: "Remove a tile from a scene.",
+      clone: "Duplicate a tile on its scene, optionally with field overrides."
     }
-  ),
-  ...batchWriteCommands("scene.sound", {
+  }),
+  ...scenePlaceableCommands("sound", {
     noun: "ambient sound",
-    scopeProperties: sceneScopeProperties,
-    createSchema: soundCreateSchema,
-    patchSchema: soundPatchSchema
-  }),
-  "scene.wall.list": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        door: { type: "boolean" },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the walls of a scene." }
-  ),
-  "scene.wall.get": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "wallId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        wallId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one wall of a scene." }
-  ),
-  "scene.wall.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        data: wallCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Add a wall segment to a scene.", mutation: true }
-  ),
-  "scene.wall.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "wallId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        wallId: { type: "string", minLength: 1 },
-        patch: wallPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a wall.", mutation: true }
-  ),
-  "scene.wall.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "wallId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        wallId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a wall from a scene.", mutation: true }
-  ),
-  "scene.wall.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "wallId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        wallId: { type: "string", minLength: 1 },
-        patch: wallPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a wall on its scene, optionally with field overrides.", mutation: true }
-  ),
-  ...batchWriteCommands("scene.wall", {
-    noun: "wall",
-    scopeProperties: sceneScopeProperties,
-    createSchema: wallCreateSchema,
-    patchSchema: wallPatchSchema
-  }),
-  "scene.level.list": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the levels of a Foundry v14 scene." }
-  ),
-  "scene.level.get": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "levelId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        levelId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one level of a Foundry v14 scene." }
-  ),
-  "scene.level.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        data: levelCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Add a level to a Foundry v14 scene.", mutation: true }
-  ),
-  "scene.level.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "levelId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        levelId: { type: "string", minLength: 1 },
-        patch: levelPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a scene level.", mutation: true }
-  ),
-  "scene.level.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "levelId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        levelId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    {
-      description: "Remove a level from a scene, together with the tokens on it and the placeables that belong only to it.",
-      mutation: true
+    createSchema: soundPayloadSchema,
+    descriptions: {
+      list: "List the ambient sounds of a scene.",
+      get: "Read one ambient sound of a scene.",
+      create: "Place an ambient sound on a scene.",
+      update: "Patch the stored fields of an ambient sound.",
+      delete: "Remove an ambient sound from a scene.",
+      clone: "Duplicate an ambient sound on its scene, optionally with field overrides."
     }
-  ),
-  "scene.level.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "levelId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        levelId: { type: "string", minLength: 1 },
-        patch: levelPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a level on its scene, optionally with field overrides.", mutation: true }
-  ),
-  ...batchWriteCommands("scene.level", {
+  }),
+  ...scenePlaceableCommands("wall", {
+    createSchema: wallPayloadSchema,
+    listExtra: { door: { type: "boolean" } },
+    descriptions: {
+      list: "List the walls of a scene.",
+      get: "Read one wall of a scene.",
+      create: "Add a wall segment to a scene.",
+      update: "Patch the stored fields of a wall.",
+      delete: "Remove a wall from a scene.",
+      clone: "Duplicate a wall on its scene, optionally with field overrides."
+    }
+  }),
+  ...scenePlaceableCommands("level", {
     noun: "scene level",
-    scopeProperties: sceneScopeProperties,
     createSchema: levelCreateSchema,
-    patchSchema: levelPatchSchema
-  }),
-  "scene.note.list": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the map notes of a scene." }
-  ),
-  "scene.note.get": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "noteId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        noteId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one map note of a scene." }
-  ),
-  "scene.note.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        data: noteCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Place a map note on a scene.", mutation: true }
-  ),
-  "scene.note.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "noteId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        noteId: { type: "string", minLength: 1 },
-        patch: notePatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a map note.", mutation: true }
-  ),
-  "scene.note.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "noteId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        noteId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a map note from a scene.", mutation: true }
-  ),
-  "scene.note.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "noteId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        noteId: { type: "string", minLength: 1 },
-        patch: notePatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a map note on its scene, optionally with field overrides.", mutation: true }
-  ),
-  ...batchWriteCommands("scene.note", {
-    noun: "map note",
-    scopeProperties: sceneScopeProperties,
-    createSchema: noteCreateSchema,
-    patchSchema: notePatchSchema
-  }),
-  "scene.drawing.list": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the drawings of a scene." }
-  ),
-  "scene.drawing.get": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "drawingId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        drawingId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one drawing of a scene." }
-  ),
-  "scene.drawing.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        data: drawingCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Add a drawing to a scene.", mutation: true }
-  ),
-  "scene.drawing.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "drawingId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        drawingId: { type: "string", minLength: 1 },
-        patch: drawingPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a drawing.", mutation: true }
-  ),
-  "scene.drawing.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "drawingId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        drawingId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a drawing from a scene.", mutation: true }
-  ),
-  "scene.drawing.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "drawingId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        drawingId: { type: "string", minLength: 1 },
-        patch: drawingPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a drawing on its scene, optionally with field overrides.", mutation: true }
-  ),
-  ...batchWriteCommands("scene.drawing", {
-    noun: "drawing",
-    scopeProperties: sceneScopeProperties,
-    createSchema: drawingCreateSchema,
-    patchSchema: drawingPatchSchema
-  }),
-  "scene.light.list": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the light sources of a scene." }
-  ),
-  "scene.light.get": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "lightId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        lightId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one light source of a scene." }
-  ),
-  "scene.light.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        data: lightCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Place a light source on a scene.", mutation: true }
-  ),
-  "scene.light.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "lightId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        lightId: { type: "string", minLength: 1 },
-        patch: lightPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a light source.", mutation: true }
-  ),
-  "scene.light.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "lightId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        lightId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a light source from a scene.", mutation: true }
-  ),
-  "scene.light.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "lightId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        lightId: { type: "string", minLength: 1 },
-        patch: lightPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a light source on its scene, optionally with field overrides.", mutation: true }
-  ),
-  ...batchWriteCommands("scene.light", {
-    noun: "light",
-    scopeProperties: sceneScopeProperties,
-    createSchema: lightCreateSchema,
-    patchSchema: lightPatchSchema
-  }),
-  "scene.template.list": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the measured templates of a scene." }
-  ),
-  "scene.template.get": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "templateId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        templateId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one measured template of a scene." }
-  ),
-  "scene.template.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        data: templateCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Place a measured template on a scene.", mutation: true }
-  ),
-  "scene.template.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "templateId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        templateId: { type: "string", minLength: 1 },
-        patch: templatePatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a measured template.", mutation: true }
-  ),
-  "scene.template.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "templateId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        templateId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a measured template from a scene.", mutation: true }
-  ),
-  "scene.template.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "templateId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        templateId: { type: "string", minLength: 1 },
-        patch: templatePatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    {
-      description: "Duplicate a measured template on its scene, optionally with field overrides.",
-      mutation: true
+    patchSchema: levelPatchSchema,
+    descriptions: {
+      list: "List the levels of a Foundry v14 scene.",
+      get: "Read one level of a Foundry v14 scene.",
+      create: "Add a level to a Foundry v14 scene.",
+      update: "Patch the stored fields of a scene level.",
+      delete: "Remove a level from a scene, together with the tokens on it and the placeables that belong only to it.",
+      clone: "Duplicate a level on its scene, optionally with field overrides."
     }
-  ),
-  ...batchWriteCommands("scene.template", {
+  }),
+  ...scenePlaceableCommands("note", {
+    noun: "map note",
+    createSchema: notePayloadSchema,
+    descriptions: {
+      list: "List the map notes of a scene.",
+      get: "Read one map note of a scene.",
+      create: "Place a map note on a scene.",
+      update: "Patch the stored fields of a map note.",
+      delete: "Remove a map note from a scene.",
+      clone: "Duplicate a map note on its scene, optionally with field overrides."
+    }
+  }),
+  ...scenePlaceableCommands("drawing", {
+    createSchema: drawingPayloadSchema,
+    descriptions: {
+      list: "List the drawings of a scene.",
+      get: "Read one drawing of a scene.",
+      create: "Add a drawing to a scene.",
+      update: "Patch the stored fields of a drawing.",
+      delete: "Remove a drawing from a scene.",
+      clone: "Duplicate a drawing on its scene, optionally with field overrides."
+    }
+  }),
+  ...scenePlaceableCommands("light", {
+    createSchema: lightPayloadSchema,
+    descriptions: {
+      list: "List the light sources of a scene.",
+      get: "Read one light source of a scene.",
+      create: "Place a light source on a scene.",
+      update: "Patch the stored fields of a light source.",
+      delete: "Remove a light source from a scene.",
+      clone: "Duplicate a light source on its scene, optionally with field overrides."
+    }
+  }),
+  ...scenePlaceableCommands("template", {
     noun: "measured template",
-    scopeProperties: sceneScopeProperties,
-    createSchema: templateCreateSchema,
-    patchSchema: templatePatchSchema
+    createSchema: templatePayloadSchema,
+    descriptions: {
+      list: "List the measured templates of a scene.",
+      get: "Read one measured template of a scene.",
+      create: "Place a measured template on a scene.",
+      update: "Patch the stored fields of a measured template.",
+      delete: "Remove a measured template from a scene.",
+      clone: "Duplicate a measured template on its scene, optionally with field overrides."
+    }
   }),
-  "scene.region.list": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the regions of a scene." }
-  ),
-  "scene.region.get": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "regionId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        regionId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one region of a scene." }
-  ),
-  "scene.region.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        data: regionCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Add a region to a scene.", mutation: true }
-  ),
-  "scene.region.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "regionId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        regionId: { type: "string", minLength: 1 },
-        patch: regionPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a region.", mutation: true }
-  ),
-  "scene.region.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "regionId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        regionId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a region from a scene.", mutation: true }
-  ),
-  "scene.region.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "regionId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        regionId: { type: "string", minLength: 1 },
-        patch: regionPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a region on its scene, optionally with field overrides.", mutation: true }
-  ),
-  ...batchWriteCommands("scene.region", {
-    noun: "region",
-    scopeProperties: sceneScopeProperties,
-    createSchema: regionCreateSchema,
-    patchSchema: regionPatchSchema
+  ...scenePlaceableCommands("region", {
+    createSchema: regionPayloadSchema,
+    listExtra: nameFilterProperty,
+    descriptions: {
+      list: "List the regions of a scene.",
+      get: "Read one region of a scene.",
+      create: "Add a region to a scene.",
+      update: "Patch the stored fields of a region.",
+      delete: "Remove a region from a scene.",
+      clone: "Duplicate a region on its scene, optionally with field overrides."
+    }
   }),
-  "scene.region.behavior.list": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "regionId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        regionId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the behaviors of a scene region." }
-  ),
-  "scene.region.behavior.get": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "regionId", "behaviorId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        regionId: { type: "string", minLength: 1 },
-        behaviorId: { type: "string", minLength: 1 }
-      },
-      additionalProperties: false
-    },
-    { description: "Read one behavior of a scene region." }
-  ),
-  "scene.region.behavior.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "regionId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        regionId: { type: "string", minLength: 1 },
-        data: regionBehaviorCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Add a non-executable behavior to a scene region.", mutation: true }
-  ),
-  "scene.region.behavior.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "regionId", "behaviorId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        regionId: { type: "string", minLength: 1 },
-        behaviorId: { type: "string", minLength: 1 },
-        patch: regionBehaviorPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch a non-executable behavior of a scene region.", mutation: true }
-  ),
-  "scene.region.behavior.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "regionId", "behaviorId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        regionId: { type: "string", minLength: 1 },
-        behaviorId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a behavior from a scene region.", mutation: true }
-  ),
-  "scene.region.behavior.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "regionId", "behaviorId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        regionId: { type: "string", minLength: 1 },
-        behaviorId: { type: "string", minLength: 1 },
-        patch: regionBehaviorPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a non-executable behavior of a scene region.", mutation: true }
-  ),
-  "scene.region.behavior.executable.create": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "regionId", "data"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        regionId: { type: "string", minLength: 1 },
-        data: executableBehaviorCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Add a region behavior that runs a macro when the region fires.", mutation: true }
-  ),
-  "scene.region.behavior.executable.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "regionId", "behaviorId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        regionId: { type: "string", minLength: 1 },
-        behaviorId: { type: "string", minLength: 1 },
-        patch: executableBehaviorPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Edit a macro-running region behavior.", mutation: true }
-  ),
-  "scene.region.behavior.executable.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "regionId", "behaviorId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        regionId: { type: "string", minLength: 1 },
-        behaviorId: { type: "string", minLength: 1 },
-        patch: executableBehaviorPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a macro-running region behavior.", mutation: true }
-  )
+  ...crudCommands("scene.region.behavior", {
+    scopeProperties: sceneRegionScopeProperties,
+    idKey: "behaviorId",
+    createSchema: regionBehaviorCreateSchema,
+    patchSchema: regionBehaviorPatchSchema,
+    listExtra: nameFilterProperty,
+    descriptions: {
+      list: "List the behaviors of a scene region.",
+      get: "Read one behavior of a scene region.",
+      create: "Add a non-executable behavior to a scene region.",
+      update: "Patch a non-executable behavior of a scene region.",
+      delete: "Remove a behavior from a scene region.",
+      clone: "Duplicate a non-executable behavior of a scene region."
+    }
+  }),
+  ...crudCommands("scene.region.behavior.executable", {
+    scopeProperties: sceneRegionScopeProperties,
+    idKey: "behaviorId",
+    createSchema: executableBehaviorCreateSchema,
+    patchSchema: executableBehaviorPatchSchema,
+    descriptions: {
+      create: "Add a region behavior that runs a macro when the region fires.",
+      update: "Edit a macro-running region behavior.",
+      clone: "Duplicate a macro-running region behavior."
+    }
+  })
 };
 
 // packages/protocol/src/schemas/scene.js
-var sceneIdSchema = {
-  type: "object",
-  required: ["sceneId"],
-  properties: {
-    sceneId: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false
-};
 var sceneBackgroundSchema = {
-  type: "object",
-  required: [],
-  properties: {
+  ...closedObjectSchema({
     src: { type: ["string", "null"], minLength: 1 },
     offsetX: { type: "number" },
     offsetY: { type: "number" },
@@ -5135,34 +2737,28 @@ var sceneBackgroundSchema = {
     rotation: { type: "number" },
     anchorX: { type: "number" },
     anchorY: { type: "number" },
-    fit: { type: "string", minLength: 1 },
+    fit: nonEmptyStringSchema,
     alphaThreshold: { type: "number" },
-    tint: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false,
+    tint: nonEmptyStringSchema
+  }),
   minProperties: 1
 };
 var sceneGridSchema = {
-  type: "object",
-  required: [],
-  properties: {
+  ...closedObjectSchema({
     type: { type: "number" },
     size: { type: "number" },
     distance: { type: "number" },
     units: { type: "string" },
     style: { type: "string" },
     thickness: { type: "number" },
-    color: { type: "string", minLength: 1 },
+    color: nonEmptyStringSchema,
     alpha: { type: "number" }
-  },
-  additionalProperties: false,
+  }),
   minProperties: 1
 };
-var sceneCreateSchema = {
-  type: "object",
-  required: ["name"],
-  properties: {
-    name: { type: "string", minLength: 1 },
+var sceneCreateSchema = closedObjectSchema(
+  {
+    name: nonEmptyStringSchema,
     folder: nullableStringSchema,
     active: { type: "boolean" },
     navigation: { type: "boolean" },
@@ -5171,7 +2767,7 @@ var sceneCreateSchema = {
     height: { type: ["number", "null"] },
     grid: sceneGridSchema,
     background: sceneBackgroundSchema,
-    backgroundColor: { type: "string", minLength: 1 },
+    backgroundColor: nonEmptyStringSchema,
     tokenVision: { type: "boolean" },
     weather: nullableStringSchema,
     padding: { type: "number" },
@@ -5193,89 +2789,38 @@ var sceneCreateSchema = {
     foregroundElevation: { type: ["number", "null"] },
     flags: freeformObjectSchema
   },
-  additionalProperties: false
-};
+  ["name"]
+);
 var scenePatchSchema = patchFrom(sceneCreateSchema, {
   omit: ["levels"],
   prepend: { initialLevel: nullableStringSchema }
 });
+var sceneMutationSchema = closedObjectSchema({ ...sceneScopeProperties, ...dryRunProperty }, ["sceneId"]);
 var sceneCommands = {
-  "scene.list": cmd(folderFilteredListSchema, {
-    description: "List the scenes of the world with optional name and folder filters and pagination."
+  ...crudCommands("scene", {
+    idKey: "sceneId",
+    createSchema: sceneCreateSchema,
+    patchSchema: scenePatchSchema,
+    listSchema: folderFilteredListSchema,
+    deleteExtra: { force: { type: "boolean" } },
+    descriptions: {
+      list: "List the scenes of the world with optional name and folder filters and pagination.",
+      get: "Read one scene by id.",
+      "get-many": "Read several scenes by id in one request.",
+      update: "Patch the stored fields of a scene.",
+      create: "Create a scene.",
+      delete: "Delete a scene.",
+      clone: "Duplicate a scene, optionally with field overrides."
+    }
   }),
-  "scene.get": cmd(sceneIdSchema, { description: "Read one scene by id." }),
-  "scene.get-many": cmd(
-    {
-      type: "object",
-      required: ["ids"],
-      properties: { ...batchIdsProperty },
-      additionalProperties: false
-    },
-    { description: "Read several scenes by id in one request." }
-  ),
-  "scene.update": cmd(
-    {
-      type: "object",
-      required: ["sceneId", "patch"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        patch: scenePatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a scene.", mutation: true }
-  ),
-  "scene.create": cmd(
-    {
-      type: "object",
-      required: ["data"],
-      properties: {
-        data: sceneCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a scene.", mutation: true }
-  ),
-  "scene.delete": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        force: { type: "boolean" },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete a scene.", mutation: true }
-  ),
-  "scene.clone": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        patch: scenePatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a scene, optionally with field overrides.", mutation: true }
-  ),
   "scene.import-from-compendium": cmd(compendiumImportSchema(scenePatchSchema), {
     description: "Import a scene from a compendium pack into the world.",
     mutation: true
   }),
   "scene.thumbnail.generate": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
+    closedObjectSchema(
+      {
+        ...sceneScopeProperties,
         width: {
           type: "integer",
           minimum: SCENE_THUMBNAIL_MIN_DIMENSION,
@@ -5289,17 +2834,15 @@ var sceneCommands = {
         includeThumb: { type: "boolean" },
         ...dryRunProperty
       },
-      additionalProperties: false
-    },
+      ["sceneId"]
+    ),
     { description: "Render and store a thumbnail image for a scene.", mutation: true }
   ),
   "scene.snapshot": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        levelId: { type: "string", minLength: 1 },
+    closedObjectSchema(
+      {
+        ...sceneScopeProperties,
+        levelId: nonEmptyStringSchema,
         size: {
           type: "integer",
           minimum: RENDERED_IMAGE_MIN_DIMENSION,
@@ -5309,48 +2852,24 @@ var sceneCommands = {
         layers: { type: "array", items: { type: "string", enum: SCENE_SNAPSHOT_LAYERS } },
         tokenImages: { type: "boolean" }
       },
-      additionalProperties: false
-    },
+      ["sceneId"]
+    ),
     {
       description: "Render a scene to an image with its walls, lights, sounds, tokens, regions, drawings, notes and grid drawn over it."
     }
   ),
-  "scene.fog.reset": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Reset the explored fog of war of a scene for every user.", mutation: true }
-  ),
-  "scene.activate": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Make a scene the active one for the whole world.", mutation: true }
-  ),
-  "scene.pull-users": cmd(
-    {
-      type: "object",
-      required: ["sceneId"],
-      properties: {
-        sceneId: { type: "string", minLength: 1 },
-        ...userIdsProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Pull the views of currently online users to a scene.", sideEffect: true }
-  ),
+  "scene.fog.reset": cmd(sceneMutationSchema, {
+    description: "Reset the explored fog of war of a scene for every user.",
+    mutation: true
+  }),
+  "scene.activate": cmd(sceneMutationSchema, {
+    description: "Make a scene the active one for the whole world.",
+    mutation: true
+  }),
+  "scene.pull-users": cmd(closedObjectSchema({ ...sceneScopeProperties, ...userIdsProperty }, ["sceneId"]), {
+    description: "Pull the views of currently online users to a scene.",
+    sideEffect: true
+  }),
   "scene.ownership.set": cmd(ownershipSetSchema("sceneId", { levelSchema: ownershipLevelSchema }), {
     description: "Set the default and per-user ownership levels of a scene.",
     mutation: true
@@ -5477,54 +2996,33 @@ var systemCommands = {
 };
 
 // packages/protocol/src/schemas/table.js
-var tableResultCreateSchema = {
-  type: "object",
-  required: ["range"],
-  // Foundry's own `initial: []` fails its min:2 — see the note above
-  properties: {
+var tableScopeProperties = { tableId: nonEmptyStringSchema };
+var tableResultCreateSchema = closedObjectSchema(
+  {
     type: { type: "string", enum: ["text", "document"] },
-    // TABLE_RESULT_TYPES (executed, v13+v14)
     name: { type: "string" },
-    // blank:true, initial "" → NO minLength, not required
     img: { type: ["string", "null"], minLength: 1 },
-    // nullable but not blankable (see above)
     description: { type: "string" },
     documentUuid: { type: ["string", "null"], minLength: 1 },
-    // ditto — "" is silently DROPPED
     weight: { type: "integer", minimum: 1 },
     range: {
       type: "array",
       minItems: 2,
       maxItems: 2,
-      // advisory (validator ignores maxItems) — module-gated to exactly 2, ascending
       items: { type: "integer" }
     },
     drawn: { type: "boolean" },
     flags: freeformObjectSchema
   },
-  additionalProperties: false
-};
+  ["range"]
+);
 var tableResultPatchSchema = patchFrom(tableResultCreateSchema);
-var tableResultIdSchema = {
-  type: "object",
-  required: ["tableId", "resultId"],
-  properties: {
-    tableId: { type: "string", minLength: 1 },
-    resultId: { type: "string", minLength: 1 }
-  },
-  additionalProperties: false
-};
-var tableDataSchema = {
-  type: "object",
-  required: ["name"],
-  properties: {
-    name: { type: "string", minLength: 1 },
-    // StringField blank:false (executed: "" is rejected)
+var tableDataSchema = closedObjectSchema(
+  {
+    name: nonEmptyStringSchema,
     img: { type: ["string", "null"], minLength: 1 },
-    // nullable, NOT blankable (--clear-img → null)
     description: { type: "string" },
     formula: { type: "string" },
-    // NOT nullable
     replacement: { type: "boolean" },
     displayRoll: { type: "boolean" },
     folder: nullableStringSchema,
@@ -5532,194 +3030,78 @@ var tableDataSchema = {
     flags: freeformObjectSchema,
     results: { type: "array", items: tableResultCreateSchema }
   },
-  additionalProperties: false
-};
+  ["name"]
+);
 var tablePatchSchema = patchFrom(tableDataSchema, { omit: ["results"] });
-var tableIdSchema = {
-  type: "object",
-  required: ["tableId"],
-  properties: { tableId: { type: "string", minLength: 1 } },
-  additionalProperties: false
-};
 var TABLE_ROLL_MODES = deepFreeze(["public", "gm", "blind", "self"]);
-var tableDrawSchema = {
-  type: "object",
-  required: ["tableId", "idempotencyKey"],
-  properties: {
-    tableId: { type: "string", minLength: 1 },
-    count: { type: "integer", minimum: 1, maximum: TABLE_DRAW_MAX_COUNT },
-    rollMode: { type: "string", enum: [...TABLE_ROLL_MODES] },
-    chat: { type: "boolean" },
-    // false = `displayChat:false` (CLI `--no-chat`)
-    recursive: { type: "boolean" },
-    // false = `recursive:false` (CLI `--no-recursive`)
-    ...dryRunProperty,
-    ...idempotencyKeyProperty
-  },
-  additionalProperties: false
-};
 var TABLE_MUTATION_OUTCOMES = deepFreeze(["committed", "unknown", "not-executed"]);
 var tableCommands = {
-  "table.list": cmd(folderFilteredListSchema, {
-    description: "List the roll tables with optional name and folder filters and pagination."
+  ...crudCommands("table", {
+    idKey: "tableId",
+    createSchema: tableDataSchema,
+    patchSchema: tablePatchSchema,
+    listSchema: folderFilteredListSchema,
+    descriptions: {
+      list: "List the roll tables with optional name and folder filters and pagination.",
+      get: "Read one roll table with its results.",
+      "get-many": "Read several roll tables by id in one request.",
+      create: "Create a roll table.",
+      update: "Patch the stored fields of a roll table.",
+      delete: "Delete a roll table.",
+      clone: "Duplicate a roll table, optionally with field overrides."
+    }
   }),
-  "table.get": cmd(tableIdSchema, { description: "Read one roll table with its results." }),
-  "table.get-many": cmd(
-    {
-      type: "object",
-      required: ["ids"],
-      properties: { ...batchIdsProperty },
-      additionalProperties: false
-    },
-    { description: "Read several roll tables by id in one request." }
-  ),
-  "table.create": cmd(
-    {
-      type: "object",
-      required: ["data"],
-      properties: {
-        data: tableDataSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Create a roll table.", mutation: true }
-  ),
-  "table.update": cmd(
-    {
-      type: "object",
-      required: ["tableId", "patch"],
-      properties: {
-        tableId: { type: "string", minLength: 1 },
-        patch: tablePatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a roll table.", mutation: true }
-  ),
-  "table.delete": cmd(
-    {
-      type: "object",
-      required: ["tableId"],
-      properties: {
-        tableId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Delete a roll table.", mutation: true }
-  ),
-  "table.clone": cmd(
-    {
-      type: "object",
-      required: ["tableId"],
-      properties: {
-        tableId: { type: "string", minLength: 1 },
-        patch: tablePatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a roll table, optionally with field overrides.", mutation: true }
-  ),
   "table.import-from-compendium": cmd(compendiumImportSchema(tablePatchSchema), {
     description: "Import a roll table from a compendium pack into the world.",
     mutation: true
   }),
-  "table.draw": cmd(tableDrawSchema, {
-    description: "Draw one or more results from a roll table through Foundry's own draw.",
-    mutation: true
-  }),
-  "table.reset": cmd(
-    {
-      type: "object",
-      required: ["tableId"],
-      properties: {
-        tableId: { type: "string", minLength: 1 },
+  "table.draw": cmd(
+    closedObjectSchema(
+      {
+        ...tableScopeProperties,
+        count: { type: "integer", minimum: 1, maximum: TABLE_DRAW_MAX_COUNT },
+        rollMode: { type: "string", enum: [...TABLE_ROLL_MODES] },
+        chat: { type: "boolean" },
+        recursive: { type: "boolean" },
         ...dryRunProperty,
         ...idempotencyKeyProperty
       },
-      additionalProperties: false
-    },
+      ["tableId", "idempotencyKey"]
+    ),
+    {
+      description: "Draw one or more results from a roll table through Foundry's own draw.",
+      mutation: true
+    }
+  ),
+  "table.reset": cmd(
+    closedObjectSchema({ ...tableScopeProperties, ...dryRunProperty, ...idempotencyKeyProperty }, [
+      "tableId"
+    ]),
     { description: "Clear the drawn flag on every result of a roll table.", mutation: true }
   ),
   "table.ownership.set": cmd(ownershipSetSchema("tableId", { levelSchema: ownershipLevelSchema }), {
     description: "Set the default and per-user ownership levels of a roll table.",
     mutation: true
   }),
-  "table.result.list": cmd(
-    {
-      type: "object",
-      required: [],
-      properties: {
-        tableId: { type: "string", minLength: 1 },
-        ...nameFilterProperty,
-        ...paginationProperties
-      },
-      additionalProperties: false
-    },
-    { description: "List the results of a roll table." }
-  ),
-  "table.result.get": cmd(tableResultIdSchema, { description: "Read one result of a roll table." }),
-  "table.result.create": cmd(
-    {
-      type: "object",
-      required: ["tableId", "data"],
-      properties: {
-        tableId: { type: "string", minLength: 1 },
-        data: tableResultCreateSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Add a result to a roll table.", mutation: true }
-  ),
-  "table.result.update": cmd(
-    {
-      type: "object",
-      required: ["tableId", "resultId", "patch"],
-      properties: {
-        tableId: { type: "string", minLength: 1 },
-        resultId: { type: "string", minLength: 1 },
-        patch: tableResultPatchSchema,
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Patch the stored fields of a table result.", mutation: true }
-  ),
-  "table.result.delete": cmd(
-    {
-      type: "object",
-      required: ["tableId", "resultId"],
-      properties: {
-        tableId: { type: "string", minLength: 1 },
-        resultId: { type: "string", minLength: 1 },
-        ...dryRunProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Remove a result from a roll table.", mutation: true }
-  ),
-  "table.result.clone": cmd(
-    {
-      type: "object",
-      required: ["tableId", "resultId"],
-      properties: {
-        tableId: { type: "string", minLength: 1 },
-        resultId: { type: "string", minLength: 1 },
-        patch: tableResultPatchSchema,
-        ...dryRunProperty,
-        ...idempotencyKeyProperty
-      },
-      additionalProperties: false
-    },
-    { description: "Duplicate a result within its roll table.", mutation: true }
-  )
+  ...crudCommands("table.result", {
+    scopeProperties: tableScopeProperties,
+    idKey: "resultId",
+    createSchema: tableResultCreateSchema,
+    patchSchema: tableResultPatchSchema,
+    listSchema: closedObjectSchema({
+      ...tableScopeProperties,
+      ...nameFilterProperty,
+      ...paginationProperties
+    }),
+    descriptions: {
+      list: "List the results of a roll table.",
+      get: "Read one result of a roll table.",
+      create: "Add a result to a roll table.",
+      update: "Patch the stored fields of a table result.",
+      delete: "Remove a result from a roll table.",
+      clone: "Duplicate a result within its roll table."
+    }
+  })
 };
 
 // packages/protocol/src/commands.js
@@ -6115,12 +3497,8 @@ function familyOf(name) {
   const separator = name.indexOf(".");
   return separator === -1 ? name : name.slice(0, separator);
 }
-var COMMAND_FAMILIES = deepFreeze([...new Set(COMMAND_NAMES.map((name) => familyOf(name)))]);
 function getCommandDescription(name) {
   return getCommandDefinition(name)?.description ?? null;
-}
-function isMutationCommand(name) {
-  return getCommandDefinition(name)?.mutation === true;
 }
 function hasSideEffect(name) {
   const definition = getCommandDefinition(name);
@@ -6385,10 +3763,6 @@ function validateHelloMessage(message) {
     errors
   };
 }
-function validateClientHello(message) {
-  const errors = validateSchema(CLIENT_HELLO_SCHEMA, message);
-  return { ok: errors.length === 0, errors };
-}
 function validatePairingRequest(message) {
   const errors = validateSchema(PAIRING_REQUEST_SCHEMA, message);
   return { ok: errors.length === 0, errors };
@@ -6597,16 +3971,6 @@ function getInvalidMessageError(errors) {
     code: ERROR_CODES.INVALID_MESSAGE,
     message: "Invalid bridge message",
     details: {
-      errors
-    }
-  });
-}
-function getInvalidParamsError(command, errors) {
-  return createProtocolError({
-    code: ERROR_CODES.INVALID_PARAMS,
-    message: `Invalid params for ${command}`,
-    details: {
-      command,
       errors
     }
   });
@@ -7269,7 +4633,6 @@ export {
   COMBAT_ROLL_MODES,
   COMBAT_TRANSITIONS,
   COMMAND_DEFINITIONS,
-  COMMAND_FAMILIES,
   COMMAND_NAMES,
   COMMAND_QUERY_MISS_HINT,
   COMMAND_RESPONSE_SCHEMA,
@@ -7390,12 +4753,10 @@ export {
   getCommandMetadata,
   getInvalidCommandError,
   getInvalidMessageError,
-  getInvalidParamsError,
   getProtocolVersionError,
   hasSideEffect,
   isDestructiveCommand,
   isKnownCommand,
-  isMutationCommand,
   isReadOnlyCommand,
   isWriteCommand,
   normalizeComparableProtocolVersion,
@@ -7404,7 +4765,6 @@ export {
   parseDaemonStopCloseReason,
   resolveEffectiveLimits,
   supportsDryRun,
-  validateClientHello,
   validateCommandRequest,
   validateDaemonHttpError,
   validateDaemonInfo,

@@ -49,87 +49,9 @@ export function getFoldersCollection() {
   return game.folders ?? [];
 }
 
-export function getSceneById(sceneId) {
-  const scene = getScenesCollection().get?.(sceneId) ?? null;
-  if (!scene) {
-    throw createBridgeError(
-      ERROR_CODES.SCENE_NOT_FOUND,
-      `Scene ${sceneId} was not found; use scene.list to find valid ids`,
-      { sceneId }
-    );
-  }
-
-  return scene;
-}
-
-export function getItemById(itemId) {
-  const item = getItemsCollection().get?.(itemId) ?? null;
-  if (!item) {
-    throw createBridgeError(
-      ERROR_CODES.ITEM_NOT_FOUND,
-      `Item ${itemId} was not found; use item.list to find valid ids`,
-      { itemId }
-    );
-  }
-
-  return item;
-}
-
-export function getJournalById(journalId) {
-  const journal = getJournalsCollection().get?.(journalId) ?? null;
-  if (!journal) {
-    throw createBridgeError(
-      ERROR_CODES.JOURNAL_NOT_FOUND,
-      `Journal ${journalId} was not found; use journal.list to find valid ids`,
-      { journalId }
-    );
-  }
-
-  return journal;
-}
-
-export function getMacroById(macroId) {
-  const macro = getMacrosCollection().get?.(macroId) ?? null;
-  if (!macro) {
-    throw createBridgeError(
-      ERROR_CODES.MACRO_NOT_FOUND,
-      `Macro ${macroId} was not found; use macro.list to find valid ids`,
-      { macroId }
-    );
-  }
-
-  return macro;
-}
-
-export function getActorById(actorId) {
-  const actor = getActorsCollection().get?.(actorId) ?? null;
-  if (!actor) {
-    throw createBridgeError(
-      ERROR_CODES.ACTOR_NOT_FOUND,
-      `Actor ${actorId} was not found; use actor.list to find valid ids`,
-      { actorId }
-    );
-  }
-
-  return actor;
-}
-
 export function getUsersCollection() {
   const game = getGame();
   return game.users ?? [];
-}
-
-export function getUserById(userId) {
-  const user = getUsersCollection().get?.(userId) ?? null;
-  if (!user) {
-    throw createBridgeError(
-      ERROR_CODES.USER_NOT_FOUND,
-      `User ${userId} was not found; use user.list to find valid ids`,
-      { userId }
-    );
-  }
-
-  return user;
 }
 
 export function getCombatsCollection() {
@@ -140,4 +62,45 @@ export function getCombatsCollection() {
 export function getCardsCollection() {
   const game = getGame();
   return game.cards ?? [];
+}
+
+function getById(collection, id, code, label, family, detailKey) {
+  const document = collection.get?.(id) ?? null;
+  if (!document) {
+    throw createBridgeError(code, `${label} ${id} was not found; use ${family}.list to find valid ids`, {
+      [detailKey]: id
+    });
+  }
+  return document;
+}
+
+export function getSceneById(sceneId) {
+  return getById(getScenesCollection(), sceneId, ERROR_CODES.SCENE_NOT_FOUND, "Scene", "scene", "sceneId");
+}
+
+export function getItemById(itemId) {
+  return getById(getItemsCollection(), itemId, ERROR_CODES.ITEM_NOT_FOUND, "Item", "item", "itemId");
+}
+
+export function getJournalById(journalId) {
+  return getById(
+    getJournalsCollection(),
+    journalId,
+    ERROR_CODES.JOURNAL_NOT_FOUND,
+    "Journal",
+    "journal",
+    "journalId"
+  );
+}
+
+export function getMacroById(macroId) {
+  return getById(getMacrosCollection(), macroId, ERROR_CODES.MACRO_NOT_FOUND, "Macro", "macro", "macroId");
+}
+
+export function getActorById(actorId) {
+  return getById(getActorsCollection(), actorId, ERROR_CODES.ACTOR_NOT_FOUND, "Actor", "actor", "actorId");
+}
+
+export function getUserById(userId) {
+  return getById(getUsersCollection(), userId, ERROR_CODES.USER_NOT_FOUND, "User", "user", "userId");
 }

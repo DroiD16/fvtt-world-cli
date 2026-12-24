@@ -1,5 +1,4 @@
 import { ERROR_CODES } from "../generated/protocol.js";
-import { getSceneById } from "../lib/game-collections.js";
 import {
   assertExecutableBehaviorMacroResolves,
   assertRegionBehaviorWriteAllowed
@@ -15,14 +14,7 @@ import {
   sanitizeRegionBehaviorData,
   updateRegionBehavior
 } from "../lib/region-behaviors.js";
-import {
-  cloneSceneEmbedded,
-  createSceneEmbedded,
-  getSceneEmbeddedById,
-  previewSceneEmbeddedCreate,
-  previewSceneEmbeddedUpdate,
-  updateSceneEmbedded
-} from "../lib/scene-embedded.js";
+import { getSceneEmbeddedById } from "../lib/scene-embedded.js";
 import {
   applyConfirmedUpdate,
   assertDocumentDeleteCommitted,
@@ -248,77 +240,16 @@ export function createSceneRegionHandlers() {
   return {
     ...createScenePlaceableHandlers({
       type: REGION,
-      prefix: "scene.region",
-      idField: "regionId",
-      resultKey: "region",
-      pluralKey: "regions",
       notFoundCode: ERROR_CODES.REGION_NOT_FOUND,
       serialize: (document) => serializeRegion(document),
       serializeSummary: (document) => serializeRegionSummary(document),
+      serializePreview: (preview, _params, stored) =>
+        serializeRegion(preview, {
+          knownBehaviorIds: stored ? storedRegionBehaviorIds(stored) : new Set()
+        }),
       listFilter: (regions, params) => filterByName(regions, params.name),
-      summarize: (document) => ({ name: placeableName(document) }),
-      omitVerbs: ["create", "update", "clone"]
+      summarize: (document) => ({ name: placeableName(document) })
     }),
-
-    async "scene.region.create"(params) {
-      const scene = getSceneById(params.sceneId);
-      const region = await createSceneEmbedded(scene, REGION, params.data, { dryRun: isDryRun(params) });
-      const result = { sceneId: params.sceneId, region: serializeRegion(region) };
-      if (isDryRun(params)) {
-        const preview = previewSceneEmbeddedCreate(scene, REGION, params.data);
-
-        return dryRunResponse({
-          ...result,
-          region: serializeRegion(preview, { knownBehaviorIds: new Set() })
-        });
-      }
-      return result;
-    },
-
-    async "scene.region.update"(params) {
-      const region = await updateSceneEmbedded(
-        params.sceneId,
-        REGION,
-        params.regionId,
-        params.patch,
-        ERROR_CODES.REGION_NOT_FOUND,
-        "regionId",
-        { dryRun: isDryRun(params) }
-      );
-      const result = { sceneId: params.sceneId, region: serializeRegion(region) };
-      if (isDryRun(params)) {
-        const knownBehaviorIds = storedRegionBehaviorIds(region);
-        const preview = await previewSceneEmbeddedUpdate(region, params.patch);
-        return dryRunResponse({ ...result, region: serializeRegion(preview, { knownBehaviorIds }) });
-      }
-      return result;
-    },
-
-    async "scene.region.clone"(params) {
-      const clone = await cloneSceneEmbedded(
-        params.sceneId,
-        REGION,
-        params.regionId,
-        params.patch ?? {},
-        ERROR_CODES.REGION_NOT_FOUND,
-        "regionId",
-        { dryRun: isDryRun(params) }
-      );
-      if (isDryRun(params)) {
-        const { document: source } = getSceneEmbeddedById(
-          params.sceneId,
-          REGION,
-          params.regionId,
-          ERROR_CODES.REGION_NOT_FOUND,
-          "regionId"
-        );
-        return dryRunResponse({
-          sceneId: params.sceneId,
-          region: serializeRegion(clone, { knownBehaviorIds: storedRegionBehaviorIds(source) })
-        });
-      }
-      return { sceneId: params.sceneId, region: serializeRegion(clone) };
-    },
 
     async "scene.region.behavior.list"(params) {
       const { document: region } = getSceneEmbeddedById(

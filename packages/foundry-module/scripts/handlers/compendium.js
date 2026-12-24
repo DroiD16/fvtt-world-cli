@@ -1,11 +1,10 @@
-import { BATCH_GET_MAX_IDS, ERROR_CODES } from "../generated/protocol.js";
+import { assertGetManyWithinLimit } from "../lib/batch-write.js";
 import {
   getCompendiumDocument,
   getCompendiumDocuments,
   getCompendiumPack,
   getCompendiumPacks
 } from "../lib/compendium.js";
-import { createBridgeError } from "../lib/errors.js";
 import {
   cloneValue,
   filterByName,
@@ -71,13 +70,7 @@ export function createCompendiumHandlers() {
     },
 
     async "compendium.get-many"(params) {
-      if (params.ids.length > BATCH_GET_MAX_IDS) {
-        throw createBridgeError(
-          ERROR_CODES.INVALID_PARAMS,
-          `compendium.get-many accepts at most ${BATCH_GET_MAX_IDS} ids`,
-          { max: BATCH_GET_MAX_IDS, received: params.ids.length }
-        );
-      }
+      assertGetManyWithinLimit(params.ids, "compendium.get-many");
 
       const documents = await getCompendiumDocuments(params.pack, [...new Set(params.ids)]);
       return {

@@ -90,6 +90,31 @@ export async function deleteWorldDocumentMany(type, ids) {
   return DocumentClass.deleteDocuments(ids, { render: true });
 }
 
+/**
+ * @param {any} parent
+ * @param {"create" | "update" | "delete"} verb
+ */
+export function assertEmbeddedApi(parent, verb) {
+  if (typeof parent?.[`${verb}EmbeddedDocuments`] !== "function") {
+    throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, `Embedded document ${verb} API is not available`);
+  }
+}
+
+export async function createEmbeddedMany(parent, type, payloads) {
+  assertEmbeddedApi(parent, "create");
+  return parent.createEmbeddedDocuments(type, payloads, { keepId: true, render: true });
+}
+
+export async function updateEmbeddedMany(parent, type, entries) {
+  assertEmbeddedApi(parent, "update");
+  return parent.updateEmbeddedDocuments(type, entries, { diff: true, render: true });
+}
+
+export async function deleteEmbeddedMany(parent, type, ids) {
+  assertEmbeddedApi(parent, "delete");
+  return parent.deleteEmbeddedDocuments(type, ids, { render: true });
+}
+
 /** @param {"Item"|"Actor"|"JournalEntry"} type */
 export function getWorldDocumentCollection(type) {
   return WORLD_DOCUMENT_COLLECTIONS[type]?.() ?? null;
@@ -116,13 +141,9 @@ export async function createScene(data) {
   return createWorldDocument("Scene", data);
 }
 
-export async function deleteDocument(document, { dryRun = false } = {}) {
+export async function deleteDocument(document) {
   if (typeof document?.delete !== "function") {
     throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Foundry document delete API is not available");
-  }
-
-  if (dryRun) {
-    return undefined;
   }
 
   return document.delete({ render: true });
@@ -169,7 +190,7 @@ function expandLikeClient(patch) {
   return /** @type {any} */ (globalThis).foundry.utils.expandObject(patch ?? {});
 }
 
-export async function previewDocumentUpdate(document, patch = {}) {
+async function cloneForUpdateProbe(document, missingMessage) {
   if (typeof document?.clone !== "function" || typeof document?.updateSource !== "function") {
     throw createBridgeError(
       ERROR_CODES.BRIDGE_NOT_READY,
@@ -177,11 +198,16 @@ export async function previewDocumentUpdate(document, patch = {}) {
     );
   }
 
-  const preview = await document.clone({}, { keepId: true, save: false });
-  if (!preview || typeof preview.updateSource !== "function") {
-    throw createBridgeError(ERROR_CODES.INTERNAL_ERROR, "Document clone returned no update preview");
+  const clone = await document.clone({}, { keepId: true, save: false });
+  if (!clone || typeof clone.updateSource !== "function") {
+    throw createBridgeError(ERROR_CODES.INTERNAL_ERROR, missingMessage);
   }
 
+  return clone;
+}
+
+export async function previewDocumentUpdate(document, patch = {}) {
+  const preview = await cloneForUpdateProbe(document, "Document clone returned no update preview");
   preview.updateSource(expandLikeClient(patch));
   return preview;
 }
@@ -192,16 +218,7 @@ export async function previewDocumentUpdate(document, patch = {}) {
  * @returns {Promise<Record<string, any>>}
  */
 export async function computeDocumentUpdateDiff(document, patch = {}) {
-  if (typeof document?.clone !== "function" || typeof document?.updateSource !== "function") {
-    throw createBridgeError(
-      ERROR_CODES.BRIDGE_NOT_READY,
-      "Foundry document construction API is not available"
-    );
-  }
-  const probe = await document.clone({}, { keepId: true, save: false });
-  if (!probe || typeof probe.updateSource !== "function") {
-    throw createBridgeError(ERROR_CODES.INTERNAL_ERROR, "Document clone returned no update probe");
-  }
+  const probe = await cloneForUpdateProbe(document, "Document clone returned no update probe");
   const diff = probe.updateSource(expandLikeClient(patch), {
     dryRun: true,
     fallback: false,

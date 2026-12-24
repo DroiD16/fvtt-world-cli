@@ -135,11 +135,3 @@ export function getBridgeSettings() {
     warnDaemonUnavailable: game.settings.get(MODULE_ID, MODULE_SETTING_KEYS.WARN_DAEMON_UNAVAILABLE) !== false
   };
 }
-
-export function assertBridgeSettingsConfigured(settings) {
-  if (!settings.credential) {
-    throw createBridgeError(ERROR_CODES.PAIRING_REQUIRED, "This browser, world, and GM user must be paired", {
-      setting: MODULE_SETTING_KEYS.CREDENTIALS
-    });
-  }
-}

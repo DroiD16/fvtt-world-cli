@@ -8,11 +8,8 @@ import {
   createJournalCloneParams,
   createJournalCreateParams,
   createJournalUpdateParams,
-  booleanField,
-  type JournalCategoryFieldOptions,
-  type JournalPageFieldOptions
+  booleanField
 } from "../params.js";
-import { executeRemoteCommand } from "../exec.js";
 import { parseBoolean, parseCsvList, parseIdList } from "../parse.js";
 import {
   JOURNAL_CATEGORY_NAME_HELP,
@@ -24,7 +21,6 @@ import {
   type NameFilterOptions,
   type PaginationOptions,
   type RegistrationContext,
-  type WorldListOptions,
   addWorldListOptions,
   createSharedRegistrars,
   addIdempotencyKeyOption,
@@ -34,9 +30,9 @@ import {
   paginationParams,
   bindProtocolCommand,
   worldListParams,
-  DELETE_RESULT_KEY_HELP
+  DELETE_RESULT_KEY_HELP,
+  remoteActions
 } from "./shared.js";
-import { write } from "../deps.js";
 
 interface JournalScopeOptions {
   journalId: string;
@@ -50,62 +46,21 @@ interface JournalPageScopeOptions extends JournalScopeOptions {
   pageId: string;
 }
 
-interface JournalFieldOptions {
-  folder?: string;
-  clearFolder?: boolean;
-  sort?: number;
-}
-
 interface GetManyJournalsOptions {
   ids: string[];
 }
 
-interface CreateJournalOptions extends JournalFieldOptions {
-  name: string;
-  pagesJson?: string;
-  dataJson?: string;
-}
-
-interface UpdateJournalOptions extends JournalScopeOptions, JournalFieldOptions {
-  name?: string;
-  pagesJson?: string;
-  deletePageIds?: string[];
-  patchJson?: string;
-}
-
-interface CloneJournalOptions extends JournalScopeOptions, JournalFieldOptions {
-  name?: string;
-  patchJson?: string;
-}
-
 interface ListJournalPagesOptions extends JournalScopeOptions, NameFilterOptions, PaginationOptions {}
 
-interface CreateJournalPageOptions extends JournalPageFieldOptions, JournalScopeOptions {
-  name: string;
-  type: string;
-  dataJson?: string;
-}
-
-interface UpdateJournalPageOptions extends JournalPageFieldOptions, JournalPageScopeOptions {
-  patchJson?: string;
-}
-
 interface ListJournalCategoriesOptions extends JournalScopeOptions, NameFilterOptions, PaginationOptions {}
-
-interface CreateJournalCategoryOptions extends JournalCategoryFieldOptions, JournalScopeOptions {
-  name: string;
-  dataJson?: string;
-}
-
-interface UpdateJournalCategoryOptions extends JournalCategoryFieldOptions, JournalCategoryScopeOptions {
-  patchJson?: string;
-}
 
 interface ShowJournalOptions extends JournalScopeOptions {
   force?: boolean;
   userIds?: string[];
 }
+
 export function registerJournal({ program, dependencies }: RegistrationContext) {
+  const remote = remoteActions(dependencies);
   const { registerOwnershipSet, registerCompendiumImport, registerBatchWriteCommands } =
     createSharedRegistrars(dependencies);
   const journal = program.command("journal").description("Foundry journal commands");
@@ -128,35 +83,14 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
     withPageId: true
   });
   addWorldListOptions(bindProtocolCommand(journal.command("list"), "journal.list")).action(
-    async function listJournals(options: WorldListOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.list",
-        params: worldListParams(options),
-        command: this,
-        dependencies
-      });
-    }
+    remote(worldListParams)
   );
   bindProtocolCommand(journal.command("get"), "journal.get")
     .requiredOption("--journal-id <journalId>", "Journal id")
-    .action(async function getJournal(options: JournalScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.get",
-        params: { journalId: options.journalId },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: JournalScopeOptions) => ({ journalId: options.journalId })));
   bindProtocolCommand(journal.command("get-many"), "journal.get-many")
     .requiredOption("--ids <list>", "Comma-separated journal ids (atomic: all must exist)", parseIdList)
-    .action(async function getManyJournals(options: GetManyJournalsOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.get-many",
-        params: { ids: options.ids },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: GetManyJournalsOptions) => ({ ids: options.ids })));
   addJournalFieldOptions(
     addIdempotencyKeyOption(bindProtocolCommand(journal.command("create"), "journal.create")).requiredOption(
       "--name <name>",
@@ -169,14 +103,7 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
       "Journal pages as a JSON array; each page accepts name/type/sort/src/category/system/flags plus text(content,markdown,format)/title(show,level)/image.caption/video — see `fvtt-world-cli schema journal.create`"
     )
     .option("--data-json <json>", "Extra journal fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createJournal(options: CreateJournalOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.create",
-        params: createJournalCreateParams(options),
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote(createJournalCreateParams));
   addJournalFieldOptions(
     bindProtocolCommand(journal.command("update"), "journal.update")
       .requiredOption("--journal-id <journalId>", "Journal id")
@@ -193,14 +120,7 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
       )
     )
     .option("--patch-json <json>", "Extra journal patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updateJournal(options: UpdateJournalOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.update",
-        params: createJournalUpdateParams(options),
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote(createJournalUpdateParams));
   addJournalFieldOptions(
     addIdempotencyKeyOption(bindProtocolCommand(journal.command("clone"), "journal.clone"))
       .requiredOption("--journal-id <journalId>", "Source journal id")
@@ -208,25 +128,11 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
     "clone"
   )
     .option("--patch-json <json>", "Override fields for the clone as a JSON object (merged last)")
-    .action(async function cloneJournal(options: CloneJournalOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.clone",
-        params: createJournalCloneParams(options),
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote(createJournalCloneParams));
   bindProtocolCommand(journal.command("delete"), "journal.delete")
     .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--journal-id <journalId>", "Journal id")
-    .action(async function deleteJournal(options: JournalScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.delete",
-        params: { journalId: options.journalId },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: JournalScopeOptions) => ({ journalId: options.journalId })));
 
   const journalPage = journal
     .command("page")
@@ -246,25 +152,19 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
         "Journal id"
       )
     )
-  ).action(async function listJournalPages(options: ListJournalPagesOptions) {
-    await executeRemoteCommand({
-      commandName: "journal.page.list",
-      params: { journalId: options.journalId, ...nameFilterParams(options), ...paginationParams(options) },
-      command: this,
-      dependencies
-    });
-  });
+  ).action(
+    remote((options: ListJournalPagesOptions) => ({
+      journalId: options.journalId,
+      ...nameFilterParams(options),
+      ...paginationParams(options)
+    }))
+  );
   bindProtocolCommand(journalPage.command("get"), "journal.page.get")
     .requiredOption("--journal-id <journalId>", "Journal id")
     .requiredOption("--page-id <pageId>", "Page id")
-    .action(async function getJournalPage(options: JournalPageScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.page.get",
-        params: { journalId: options.journalId, pageId: options.pageId },
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote((options: JournalPageScopeOptions) => ({ journalId: options.journalId, pageId: options.pageId }))
+    );
   addJournalPageFieldOptions(
     addIdempotencyKeyOption(bindProtocolCommand(journalPage.command("create"), "journal.page.create"))
       .requiredOption("--journal-id <journalId>", "Journal id")
@@ -273,14 +173,7 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
     "create"
   )
     .option("--data-json <json>", "Full/extra page data as a JSON object (merged last)")
-    .action(async function createJournalPage(options: CreateJournalPageOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.page.create",
-        params: createJournalPageCreateParams(options),
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote(createJournalPageCreateParams));
   addJournalPageFieldOptions(
     bindProtocolCommand(journalPage.command("update"), "journal.page.update")
       .requiredOption("--journal-id <journalId>", "Journal id")
@@ -290,26 +183,14 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
     "update"
   )
     .option("--patch-json <json>", "Full/extra page patch as a JSON object (merged last)")
-    .action(async function updateJournalPage(options: UpdateJournalPageOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.page.update",
-        params: createJournalPageUpdateParams(options),
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote(createJournalPageUpdateParams));
   bindProtocolCommand(journalPage.command("delete"), "journal.page.delete")
     .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--journal-id <journalId>", "Journal id")
     .requiredOption("--page-id <pageId>", "Page id")
-    .action(async function deleteJournalPage(options: JournalPageScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.page.delete",
-        params: { journalId: options.journalId, pageId: options.pageId },
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote((options: JournalPageScopeOptions) => ({ journalId: options.journalId, pageId: options.pageId }))
+    );
 
   const journalCategory = journal
     .command("category")
@@ -328,29 +209,22 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
         "Journal id"
       )
     )
-  ).action(async function listJournalCategories(options: ListJournalCategoriesOptions) {
-    await executeRemoteCommand({
-      commandName: "journal.category.list",
-      params: {
-        journalId: options.journalId,
-        ...nameFilterParams(options),
-        ...paginationParams(options)
-      },
-      command: this,
-      dependencies
-    });
-  });
+  ).action(
+    remote((options: ListJournalCategoriesOptions) => ({
+      journalId: options.journalId,
+      ...nameFilterParams(options),
+      ...paginationParams(options)
+    }))
+  );
   bindProtocolCommand(journalCategory.command("get"), "journal.category.get")
     .requiredOption("--journal-id <journalId>", "Journal id")
     .requiredOption("--category-id <categoryId>", "Category id")
-    .action(async function getJournalCategory(options: JournalCategoryScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.category.get",
-        params: { journalId: options.journalId, categoryId: options.categoryId },
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote((options: JournalCategoryScopeOptions) => ({
+        journalId: options.journalId,
+        categoryId: options.categoryId
+      }))
+    );
   addJournalCategoryFieldOptions(
     addIdempotencyKeyOption(bindProtocolCommand(journalCategory.command("create"), "journal.category.create"))
       .requiredOption("--journal-id <journalId>", "Journal id")
@@ -360,14 +234,7 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
     "create"
   )
     .option("--data-json <json>", "Full/extra category data as a JSON object (merged last)")
-    .action(async function createJournalCategoryCommand(options: CreateJournalCategoryOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.category.create",
-        params: createJournalCategoryCreateParams(options),
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote(createJournalCategoryCreateParams));
   addJournalCategoryFieldOptions(
     bindProtocolCommand(journalCategory.command("update"), "journal.category.update")
       .requiredOption("--journal-id <journalId>", "Journal id")
@@ -375,26 +242,17 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
     "update"
   )
     .option("--patch-json <json>", "Full/extra category patch as a JSON object (merged last)")
-    .action(async function updateJournalCategoryCommand(options: UpdateJournalCategoryOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.category.update",
-        params: createJournalCategoryUpdateParams(options),
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote(createJournalCategoryUpdateParams));
   bindProtocolCommand(journalCategory.command("delete"), "journal.category.delete")
     .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--journal-id <journalId>", "Journal id")
     .requiredOption("--category-id <categoryId>", "Category id")
-    .action(async function deleteJournalCategory(options: JournalCategoryScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.category.delete",
-        params: { journalId: options.journalId, categoryId: options.categoryId },
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote((options: JournalCategoryScopeOptions) => ({
+        journalId: options.journalId,
+        categoryId: options.categoryId
+      }))
+    );
 
   bindProtocolCommand(journal.command("show"), "journal.show")
     .addHelpText("after", "\nA broadcast, not a mutation: nothing can be confirmed afterwards.")
@@ -414,18 +272,13 @@ export function registerJournal({ program, dependencies }: RegistrationContext) 
       "Comma-separated user ids to show it to (default: every user); offline users are reported as skipped",
       (value: string) => parseCsvList(value, "--user-ids")
     )
-    .action(async function showJournal(options: ShowJournalOptions) {
-      await executeRemoteCommand({
-        commandName: "journal.show",
-        params: {
-          journalId: options.journalId,
-          ...booleanField("force", options.force),
-          ...(options.userIds ? { userIds: options.userIds } : {})
-        },
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote((options: ShowJournalOptions) => ({
+        journalId: options.journalId,
+        ...booleanField("force", options.force),
+        ...(options.userIds ? { userIds: options.userIds } : {})
+      }))
+    );
 
   registerCompendiumImport(journal, {
     commandName: "journal.import-from-compendium",

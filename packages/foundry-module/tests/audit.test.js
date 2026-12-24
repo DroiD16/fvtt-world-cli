@@ -812,14 +812,18 @@ describe("world.audit-files", () => {
     expect(result.checkedRefs).toBe(1);
   });
 
-  it("reports a query-string ref broken when its base file is missing", async () => {
+  it.each([
+    ["with a plain value", "worlds/w/maps/gone.webp?v=7"],
+    ["containing a slash", "worlds/w/maps/gone.webp?variant=/v2"],
+    ["containing a second `?`", "worlds/w/maps/gone.webp?fallback=thumb.png?v=2"]
+  ])("strips a query string %s before the existence check", async (_label, src) => {
     globalThis.game = {
       ready: true,
       scenes: [
         makeDoc({
           _id: "scene-qm",
           name: "Map",
-          background: { src: "worlds/w/maps/gone.webp?v=7" },
+          background: { src },
           tiles: [],
           tokens: [],
           sounds: [],
@@ -843,85 +847,7 @@ describe("world.audit-files", () => {
         id: "scene-qm",
         name: "Map",
         field: "background.src",
-        path: "worlds/w/maps/gone.webp?v=7"
-      }
-    ]);
-    expect(result.skipped).toEqual([]);
-    expect(result.checkedRefs).toBe(1);
-  });
-
-  it("strips a query string containing a slash before the existence check", async () => {
-    globalThis.game = {
-      ready: true,
-      scenes: [
-        makeDoc({
-          _id: "scene-qs",
-          name: "Map",
-          background: { src: "worlds/w/maps/gone.webp?variant=/v2" },
-          tiles: [],
-          tokens: [],
-          sounds: [],
-          notes: [],
-          drawings: [],
-          templates: []
-        })
-      ],
-      actors: [],
-      items: [],
-      journal: [],
-      playlists: [],
-      macros: []
-    };
-    installFilePicker({ "worlds/w/maps": ["worlds/w/maps/map.webp"] });
-
-    const result = await runFileAudit({ scope: ["scene"] });
-
-    expect(result.broken).toEqual([
-      {
-        docType: "Scene",
-        id: "scene-qs",
-        name: "Map",
-        field: "background.src",
-        path: "worlds/w/maps/gone.webp?variant=/v2"
-      }
-    ]);
-    expect(result.skipped).toEqual([]);
-    expect(result.checkedRefs).toBe(1);
-  });
-
-  it("strips a query string whose value itself contains a `?` at the FIRST `?`", async () => {
-    globalThis.game = {
-      ready: true,
-      scenes: [
-        makeDoc({
-          _id: "scene-q2",
-          name: "Map",
-          background: { src: "worlds/w/maps/gone.webp?fallback=thumb.png?v=2" },
-          tiles: [],
-          tokens: [],
-          sounds: [],
-          notes: [],
-          drawings: [],
-          templates: []
-        })
-      ],
-      actors: [],
-      items: [],
-      journal: [],
-      playlists: [],
-      macros: []
-    };
-    installFilePicker({ "worlds/w/maps": ["worlds/w/maps/map.webp"] });
-
-    const result = await runFileAudit({ scope: ["scene"] });
-
-    expect(result.broken).toEqual([
-      {
-        docType: "Scene",
-        id: "scene-q2",
-        name: "Map",
-        field: "background.src",
-        path: "worlds/w/maps/gone.webp?fallback=thumb.png?v=2"
+        path: src
       }
     ]);
     expect(result.skipped).toEqual([]);

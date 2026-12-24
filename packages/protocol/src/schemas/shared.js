@@ -66,42 +66,47 @@ export const patchFrom = (createSchema, { omit = [], prepend = {} } = {}) => ({
   minProperties: 1
 });
 
-export const emptyObjectSchema = {
-  type: "object",
-  required: [],
-  properties: {},
-  additionalProperties: false
-};
+export const nonEmptyStringSchema = { type: "string", minLength: 1 };
+
+export function closedObjectSchema(properties, required = []) {
+  return {
+    type: "object",
+    required,
+    properties,
+    additionalProperties: false
+  };
+}
+
+export function openPayloadSchema(properties) {
+  return {
+    type: "object",
+    required: [],
+    properties,
+    additionalProperties: true,
+    minProperties: 1
+  };
+}
+
+export const emptyObjectSchema = closedObjectSchema({});
 
 export const paginationProperties = {
   limit: { type: "integer", minimum: 1 },
   offset: { type: "integer", minimum: 0 }
 };
 
-export const paginatedListSchema = {
-  type: "object",
-  required: [],
-  properties: { ...paginationProperties },
-  additionalProperties: false
-};
+export const paginatedListSchema = closedObjectSchema({ ...paginationProperties });
 
 export const nameFilterProperty = {
-  name: { type: "string", minLength: 1 }
+  name: nonEmptyStringSchema
 };
 
-export const nameFilteredListSchema = {
-  type: "object",
-  required: [],
-  properties: { ...nameFilterProperty, ...paginationProperties },
-  additionalProperties: false
-};
+export const nameFilteredListSchema = closedObjectSchema({ ...nameFilterProperty, ...paginationProperties });
 
-export const folderFilteredListSchema = {
-  type: "object",
-  required: [],
-  properties: { ...nameFilterProperty, folder: { type: "string", minLength: 1 }, ...paginationProperties },
-  additionalProperties: false
-};
+export const folderFilteredListSchema = closedObjectSchema({
+  ...nameFilterProperty,
+  folder: nonEmptyStringSchema,
+  ...paginationProperties
+});
 
 export const statusSetProperties = {
   statusId: { type: "string", minLength: 1 },
@@ -259,28 +264,155 @@ export function batchWriteCommands(
   return Object.fromEntries(verbs.map((suffix) => [`${prefix}.${suffix}`, builders[suffix]()]));
 }
 
-export const sceneScopeProperties = { sceneId: { type: "string", minLength: 1 } };
+/**
+ * @param {string} prefix
+ * @param {{
+ *   scopeProperties?: Record<string, object>,
+ *   idKey?: string,
+ *   createSchema?: object,
+ *   patchSchema?: object,
+ *   clonePatchSchema?: object,
+ *   listSchema?: object,
+ *   listExtra?: Record<string, object>,
+ *   listAfter?: Record<string, object>,
+ *   getExtra?: Record<string, object>,
+ *   getManyExtra?: Record<string, object>,
+ *   createExtra?: Record<string, object>,
+ *   createAfter?: Record<string, object>,
+ *   updateExtra?: Record<string, object>,
+ *   updateAfter?: Record<string, object>,
+ *   deleteExtra?: Record<string, object>,
+ *   cloneExtra?: Record<string, object>,
+ *   descriptions: Partial<Record<"list" | "get" | "get-many" | "create" | "update" | "delete" | "clone", string>>
+ * }} config
+ */
+export function crudCommands(
+  prefix,
+  {
+    scopeProperties = emptyScopeProperties,
+    idKey,
+    createSchema,
+    patchSchema,
+    clonePatchSchema = patchSchema,
+    listSchema,
+    listExtra = {},
+    listAfter = {},
+    getExtra = {},
+    getManyExtra = {},
+    createExtra = {},
+    createAfter = {},
+    updateExtra = {},
+    updateAfter = {},
+    deleteExtra = {},
+    cloneExtra = {},
+    descriptions
+  }
+) {
+  const scopeKeys = Object.keys(scopeProperties);
+  const idProperty = idKey ? { [idKey]: nonEmptyStringSchema } : {};
+  const targetKeys = idKey ? [...scopeKeys, idKey] : scopeKeys;
+
+  const builders = {
+    list: (description) =>
+      cmd(
+        listSchema ??
+          closedObjectSchema(
+            { ...scopeProperties, ...listExtra, ...paginationProperties, ...listAfter },
+            scopeKeys
+          ),
+        { description }
+      ),
+    get: (description) =>
+      cmd(closedObjectSchema({ ...scopeProperties, ...idProperty, ...getExtra }, targetKeys), {
+        description
+      }),
+    "get-many": (description) =>
+      cmd(closedObjectSchema({ ...batchIdsProperty, ...getManyExtra }, ["ids"]), { description }),
+    create: (description) =>
+      cmd(
+        closedObjectSchema(
+          {
+            ...scopeProperties,
+            data: createSchema,
+            ...createExtra,
+            ...dryRunProperty,
+            ...idempotencyKeyProperty,
+            ...createAfter
+          },
+          [...scopeKeys, "data"]
+        ),
+        { description, mutation: true }
+      ),
+    update: (description) =>
+      cmd(
+        closedObjectSchema(
+          {
+            ...scopeProperties,
+            ...idProperty,
+            patch: patchSchema,
+            ...updateExtra,
+            ...dryRunProperty,
+            ...updateAfter
+          },
+          [...targetKeys, "patch"]
+        ),
+        { description, mutation: true }
+      ),
+    delete: (description) =>
+      cmd(
+        closedObjectSchema(
+          { ...scopeProperties, ...idProperty, ...deleteExtra, ...dryRunProperty },
+          targetKeys
+        ),
+        { description, mutation: true }
+      ),
+    clone: (description) =>
+      cmd(
+        closedObjectSchema(
+          {
+            ...scopeProperties,
+            ...idProperty,
+            patch: clonePatchSchema,
+            ...cloneExtra,
+            ...dryRunProperty,
+            ...idempotencyKeyProperty
+          },
+          targetKeys
+        ),
+        { description, mutation: true }
+      )
+  };
+
+  return Object.fromEntries(
+    Object.entries(descriptions).map(([verb, description]) => [
+      `${prefix}.${verb}`,
+      builders[verb](description)
+    ])
+  );
+}
+
+export const sceneScopeProperties = { sceneId: nonEmptyStringSchema };
 
 export const emptyScopeProperties = {};
 
-export const actorScopeProperties = { actorId: { type: "string", minLength: 1 } };
+export const actorScopeProperties = { actorId: nonEmptyStringSchema };
 
-export const itemScopeProperties = { itemId: { type: "string", minLength: 1 } };
+export const itemScopeProperties = { itemId: nonEmptyStringSchema };
 
 export const actorItemScopeProperties = {
-  actorId: { type: "string", minLength: 1 },
-  itemId: { type: "string", minLength: 1 }
+  actorId: nonEmptyStringSchema,
+  itemId: nonEmptyStringSchema
 };
 
 export const sceneTokenScopeProperties = {
-  sceneId: { type: "string", minLength: 1 },
-  tokenId: { type: "string", minLength: 1 }
+  sceneId: nonEmptyStringSchema,
+  tokenId: nonEmptyStringSchema
 };
 
 export const sceneTokenItemScopeProperties = {
-  sceneId: { type: "string", minLength: 1 },
-  tokenId: { type: "string", minLength: 1 },
-  itemId: { type: "string", minLength: 1 }
+  sceneId: nonEmptyStringSchema,
+  tokenId: nonEmptyStringSchema,
+  itemId: nonEmptyStringSchema
 };
 
 export const nullableStringSchema = {

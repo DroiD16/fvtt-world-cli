@@ -18,7 +18,6 @@ import {
   type ApprovalSendRequest,
   type ApprovalSignalScope
 } from "../src/approval-wait.js";
-import { AWAIT_FLOOR_MARGIN_MS } from "../src/park-polling.js";
 import { DaemonTransportError, type CommandResponseEnvelope } from "../src/transport-util.js";
 
 const APPROVAL_ID = "AAAAAAAAAAAAAAAAAAAAAA";

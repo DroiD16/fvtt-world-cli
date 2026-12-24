@@ -1,20 +1,11 @@
-import { BATCH_GET_MAX_IDS, ERROR_CODES } from "../generated/protocol.js";
+import { ERROR_CODES } from "../generated/protocol.js";
+import { assertGetManyWithinLimit } from "../lib/batch-write.js";
 import { findActorTokenReferences } from "../lib/actor-references.js";
 import { filterByFolder } from "../lib/folders.js";
 import { getActorById, getActorsCollection } from "../lib/game-collections.js";
-import {
-  cloneDocument,
-  createActor,
-  deleteDocument,
-  previewDocumentUpdate,
-  previewWorldActorCreate
-} from "../lib/world-docs.js";
+import { cloneDocument, createActor, previewWorldActorCreate } from "../lib/world-docs.js";
 import { createBridgeError } from "../lib/errors.js";
-import {
-  applyConfirmedUpdate,
-  assertDocumentDeleteCommitted,
-  assertRequestedWriteStorable
-} from "../lib/write-confirmation.js";
+import { deleteWorldDocument, updateDocument } from "../lib/write-confirmation.js";
 import { dryRunResponse, isDryRun } from "../lib/dry-run.js";
 import { canonicalizeFilePathFields } from "../lib/file-access.js";
 import {
@@ -76,13 +67,7 @@ export function createActorHandlers() {
 
     async "actor.get-many"(params) {
       const ids = params.ids;
-      if (ids.length > BATCH_GET_MAX_IDS) {
-        throw createBridgeError(
-          ERROR_CODES.INVALID_PARAMS,
-          `actor.get-many accepts at most ${BATCH_GET_MAX_IDS} ids`,
-          { max: BATCH_GET_MAX_IDS, received: ids.length }
-        );
-      }
+      assertGetManyWithinLimit(ids, "actor.get-many");
 
       const actors = ids.map((id) =>
         serializeActor(getActorById(id), { include: params.include, ownership: true })
@@ -106,28 +91,16 @@ export function createActorHandlers() {
     async "actor.update"(params) {
       const actor = getActorById(params.actorId);
       const patch = canonicalizeFilePathFields(params.patch, "Actor");
-      if (isDryRun(params)) {
-        await assertRequestedWriteStorable({
-          document: actor,
-          patch,
-          subject: `Actor ${actor.id ?? params.actorId}`,
-          details: { actorId: actor.id ?? params.actorId }
-        });
-        const preview = await previewDocumentUpdate(actor, patch);
-        return dryRunResponse({ actor: serializeActor(preview, { include: params.include }) });
-      }
-
-      await applyConfirmedUpdate({
+      const updated = await updateDocument({
         document: actor,
+        type: "Actor",
         patch,
-        write: (payload) => actor.update(payload, { diff: true, render: true }),
         subject: `Actor ${actor.id ?? params.actorId}`,
-        hookName: "preUpdateActor",
-        details: { actorId: actor.id ?? params.actorId }
+        details: { actorId: actor.id ?? params.actorId },
+        dryRun: isDryRun(params)
       });
-      return {
-        actor: serializeActor(actor, { include: params.include })
-      };
+      const result = { actor: serializeActor(updated, { include: params.include }) };
+      return isDryRun(params) ? dryRunResponse(result) : result;
     },
 
     async "actor.clone"(params) {
@@ -155,11 +128,10 @@ export function createActorHandlers() {
         return dryRunResponse({ id, deleted: false, tokenReferences: references });
       }
 
-      const deletedDocument = await deleteDocument(actor);
-      assertDocumentDeleteCommitted({
-        committed: Boolean(deletedDocument),
+      await deleteWorldDocument({
+        document: actor,
+        type: "Actor",
         subject: `Actor ${id}`,
-        hookName: "preDeleteActor",
         details: { actorId: id }
       });
       return {

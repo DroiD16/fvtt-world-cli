@@ -119,23 +119,17 @@ export function prepareTableResultPatch(result, patch, { label = "patch" } = {})
   return canonical;
 }
 
-export async function createTableResult(table, data, { dryRun = false } = {}) {
+export async function createTableResult(table, data) {
   if (typeof table.createEmbeddedDocuments !== "function") {
     throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "TableResult create API is not available");
   }
 
-  if (dryRun) {
-    return data;
-  }
   const results = await table.createEmbeddedDocuments("TableResult", [data], { render: true });
   return getCreateResult(results, "TableResult creation");
 }
 
-export async function updateTableResult(tableId, resultId, patch, { dryRun = false } = {}) {
+export async function updateTableResult(tableId, resultId, patch) {
   const { table } = getTableResultById(tableId, resultId);
-  if (dryRun) {
-    return { result: table.results.get(resultId) };
-  }
 
   await table.updateEmbeddedDocuments("TableResult", [{ _id: resultId, ...structuredCloneish(patch) }], {
     diff: true,
@@ -143,17 +137,6 @@ export async function updateTableResult(tableId, resultId, patch, { dryRun = fal
   });
   return {
     result: table.results.get(resultId)
-  };
-}
-
-export async function deleteTableResult(tableId, resultId, { dryRun = false } = {}) {
-  const { table } = getTableResultById(tableId, resultId);
-  if (dryRun) {
-    return { committed: false };
-  }
-  const deleted = await table.deleteEmbeddedDocuments("TableResult", [resultId], { render: true });
-  return {
-    committed: Array.isArray(deleted) ? deleted.length > 0 : Boolean(deleted)
   };
 }
 

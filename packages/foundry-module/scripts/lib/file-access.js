@@ -838,18 +838,6 @@ export async function statDataPath(path) {
   );
 }
 
-async function statFileIfExists(path) {
-  try {
-    return await statDataPath(path);
-  } catch (error) {
-    const bridgeError = /** @type {any} */ (error);
-    if (bridgeError?.code && bridgeError.code !== ERROR_CODES.FILE_NOT_FOUND) {
-      throw bridgeError;
-    }
-    return null;
-  }
-}
-
 function encodeDataPathForFetch(path) {
   return path.split("/").map(encodeDataPathSegment).join("/");
 }
@@ -1049,101 +1037,26 @@ export async function uploadDataFile(
   };
 }
 
-/**
- * @param {any} FilePicker
- * @returns {((source: string, target: string) => Promise<any>) | null}
- */
-
-function resolveDeletePrimitive(FilePicker) {
-  return null;
-}
-
-/**
- * @param {string} path
- * @param {{ dryRun?: boolean }} [options]
- */
-export async function deleteDataFile(path, { dryRun = false } = {}) {
+/** @param {string} path */
+export async function deleteDataFile(path) {
   const normalizedPath = normalizeFilePath(path);
 
   assertWithinWriteRoot(normalizeFilePath(decodeDataPath(normalizedPath)), { allowRoot: false });
   assertWithinWriteRoot(normalizedPath, { allowRoot: false });
 
-  const FilePicker = getFilePicker();
-  const deleteFile = resolveDeletePrimitive(FilePicker);
-  if (!deleteFile) {
-    throw createBridgeError(
-      ERROR_CODES.UNSUPPORTED_OPERATION,
-      `file.delete is not supported: this Foundry version (v13/v14) exposes no public file-delete primitive, so the bridge cannot delete ${normalizedPath}; the Foundry FilePicker offers only browse/createDirectory/upload (no in-app delete control), so remove the file manually from the Foundry user data directory on the server instead`,
-      { path: normalizedPath }
-    );
-  }
-
-  if (dryRun) {
-    const entry = await statFileIfExists(normalizedPath);
-    if (entry && entry.kind !== "file") {
-      throw createInvalidParamsError("$.params.path must reference a file, not a directory");
-    }
-
-    return {
-      file: createEntry(normalizedPath, "file"),
-      exists: entry !== null,
-      dryRun: true
-    };
-  }
-
-  const entry = await statDataPath(normalizedPath);
-  if (entry.kind !== "file") {
-    throw createInvalidParamsError("$.params.path must reference a file, not a directory");
-  }
-
-  let response;
-  try {
-    response = await deleteFile(DATA_SOURCE, normalizedPath);
-  } catch (error) {
-    throw toFileError(error, normalizedPath, "delete");
-  }
-
-  let stillExists = false;
-  try {
-    const parentPath = getParentPath(normalizedPath);
-    const parentResult = await browseDirectory(parentPath);
-    stillExists = Boolean(findEntry(normalizeBrowseEntries(parentResult, parentPath), normalizedPath));
-  } catch (error) {
-    const bridgeError = /** @type {any} */ (error);
-    if (bridgeError?.code && bridgeError.code !== ERROR_CODES.FILE_NOT_FOUND) {
-      throw bridgeError;
-    }
-  }
-
-  if (stillExists) {
-    throw createBridgeError(
-      ERROR_CODES.INTERNAL_ERROR,
-      `Delete of ${normalizedPath} did not remove the file`,
-      { path: normalizedPath, response: summarizeUploadResponse(response) }
-    );
-  }
-
-  return {
-    file: createEntry(normalizedPath, "file"),
-    deleted: true
-  };
-}
-
-/**
- * @param {any} FilePicker
- * @returns {((source: string, from: string, to: string) => Promise<any>) | null}
- */
-
-function resolveMovePrimitive(FilePicker) {
-  return null;
+  getFilePicker();
+  throw createBridgeError(
+    ERROR_CODES.UNSUPPORTED_OPERATION,
+    `file.delete is not supported: this Foundry version (v13/v14) exposes no public file-delete primitive, so the bridge cannot delete ${normalizedPath}; the Foundry FilePicker offers only browse/createDirectory/upload (no in-app delete control), so remove the file manually from the Foundry user data directory on the server instead`,
+    { path: normalizedPath }
+  );
 }
 
 /**
  * @param {string} from
  * @param {string} to
- * @param {{ dryRun?: boolean }} [options]
  */
-export async function moveDataFile(from, to, { dryRun = false } = {}) {
+export async function moveDataFile(from, to) {
   const normalizedFrom = normalizeFilePath(from);
   const normalizedTo = normalizeFilePath(to);
 
@@ -1152,72 +1065,12 @@ export async function moveDataFile(from, to, { dryRun = false } = {}) {
   assertWithinWriteRoot(normalizeFilePath(decodeDataPath(normalizedTo)), { allowRoot: false });
   assertWithinWriteRoot(normalizedTo, { allowRoot: false });
 
-  const FilePicker = getFilePicker();
-  const moveFile = resolveMovePrimitive(FilePicker);
-  if (!moveFile) {
-    throw createBridgeError(
-      ERROR_CODES.UNSUPPORTED_OPERATION,
-      `file.move is not supported: this Foundry version (v13/v14) exposes no public file-move primitive, so the bridge cannot move ${normalizedFrom} to ${normalizedTo}; the Foundry FilePicker offers only browse/createDirectory/upload (no in-app move/rename control), so move the file manually in the Foundry user data directory on the server instead`,
-      { from: normalizedFrom, to: normalizedTo }
-    );
-  }
-
-  const canonicalTo = canonicalizeDataPath(normalizeFilePath(decodeDataPath(normalizedTo)));
-  const canonicalFrom = canonicalizeDataPath(normalizeFilePath(decodeDataPath(normalizedFrom)));
-
-  const sourceEntry = await statDataPath(normalizedFrom);
-  if (sourceEntry.kind !== "file") {
-    throw createInvalidParamsError("$.params.from must reference a file, not a directory");
-  }
-
-  const destinationParent = getParentPath(normalizeFilePath(decodeDataPath(normalizedTo)));
-  const parentEntry = await statFileIfExists(destinationParent);
-  if (!parentEntry || parentEntry.kind !== "directory") {
-    throw createBridgeError(
-      ERROR_CODES.FILE_NOT_FOUND,
-      `Destination parent directory ${destinationParent || "/"} was not found; create it with file.mkdir first (file.move does not create directories)`,
-      { from: normalizedFrom, to: normalizedTo, target: "destination-parent" }
-    );
-  }
-
-  const existingDestination = await statFileIfExists(normalizedTo);
-  if (existingDestination) {
-    throw createBridgeError(
-      ERROR_CODES.FILE_ALREADY_EXISTS,
-      `Destination ${normalizedTo} already exists; file.move will not overwrite — choose a new name or delete the destination first`,
-      { from: normalizedFrom, to: normalizedTo }
-    );
-  }
-
-  if (dryRun) {
-    return {
-      file: createEntry(canonicalTo, "file", inferMimeType(canonicalTo, null)),
-      from: canonicalFrom,
-      dryRun: true
-    };
-  }
-
-  let response;
-  try {
-    response = await moveFile(DATA_SOURCE, normalizedFrom, normalizedTo);
-  } catch (error) {
-    throw toFileError(error, normalizedTo, "move");
-  }
-
-  const landedEntry = await statFileIfExists(normalizedTo);
-  const sourceStillExists = await statFileIfExists(normalizedFrom);
-  if (!landedEntry || sourceStillExists) {
-    throw createBridgeError(
-      ERROR_CODES.INTERNAL_ERROR,
-      `Move of ${normalizedFrom} to ${normalizedTo} did not complete`,
-      { from: normalizedFrom, to: normalizedTo, response: summarizeUploadResponse(response) }
-    );
-  }
-
-  return {
-    file: landedEntry,
-    from: canonicalFrom
-  };
+  getFilePicker();
+  throw createBridgeError(
+    ERROR_CODES.UNSUPPORTED_OPERATION,
+    `file.move is not supported: this Foundry version (v13/v14) exposes no public file-move primitive, so the bridge cannot move ${normalizedFrom} to ${normalizedTo}; the Foundry FilePicker offers only browse/createDirectory/upload (no in-app move/rename control), so move the file manually in the Foundry user data directory on the server instead`,
+    { from: normalizedFrom, to: normalizedTo }
+  );
 }
 
 function summarizeUploadResponse(response) {

@@ -1,6 +1,5 @@
 import { CommanderError } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 
 import { failIfCalledSendCommand, runCommand } from "./helpers/cli-harness.js";
 import type { SendCommandMock } from "./helpers/cli-harness.js";
