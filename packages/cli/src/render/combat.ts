@@ -71,7 +71,7 @@ export function renderCombatParentLines(result: any) {
     lines.push(
       `NOTE: this write changed group ${change?.groupId}'s initiative: ${
         change?.initiativeBefore ?? "null"
-      } -> ${change?.initiativeAfter ?? "null"}. A game system propagated it (dnd5e does on every combatant update); the group's initiative OVERRIDES its members', so restore it with \`combat group update --initiative <n>\` if that was not intended.`
+      } -> ${change?.initiativeAfter ?? "null"}. The group's initiative overrides its members' initiatives. Restore it with \`combat group update --initiative <n>\` if that was not intended.`
     );
   }
   return lines;

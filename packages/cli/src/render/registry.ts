@@ -75,7 +75,7 @@ import {
   renderWallDetails,
   renderLevelDetails,
   renderLevelRow,
-  levelMembershipCell,
+  formatLevelIds,
   tokenItemEffectPrefix,
   tokenItemPrefix
 } from "./scenes.js";
@@ -1192,7 +1192,7 @@ export const RENDERERS = registerRenderers([
   scenePlaceableRenderers("token", {
     heading: "Tokens",
     row: (token) =>
-      `${token.id}\t${token.name}\tactor=${token.actorId ?? "-"}\tlinked=${String(Boolean(token.actorLink))}\t(${token.x},${token.y})${levelMembershipCell(token)}${tokenDeltaSummaryCell(token)}`,
+      `${token.id}\t${token.name}\tactor=${token.actorId ?? "-"}\tlinked=${String(Boolean(token.actorLink))}\t(${token.x},${token.y})\tlevel=${token.level ?? "(unknown)"}${tokenDeltaSummaryCell(token)}`,
     details: renderTokenDetails
   }),
   detailRenderer("scene.token.restore-delta", (result) => renderTokenDeltaRestore(result)),
@@ -1212,19 +1212,19 @@ export const RENDERERS = registerRenderers([
   scenePlaceableRenderers("tile", {
     heading: "Tiles",
     row: (tile) =>
-      `${tile.id}\t(${tile.x},${tile.y})\t${tile.width}x${tile.height}\thidden=${String(Boolean(tile.hidden))}\t${tile.name ?? "(no name)"}${levelMembershipCell(tile)}`,
+      `${tile.id}\t(${tile.x},${tile.y})\t${tile.width}x${tile.height}\thidden=${String(Boolean(tile.hidden))}\t${tile.name ?? "(no name)"}\tlevels=${formatLevelIds(tile.levels)}`,
     details: renderTileDetails
   }),
   scenePlaceableRenderers("sound", {
     heading: "Sounds",
     row: (sound) =>
-      `${sound.id}\t${sound.path ?? ""}\t(${sound.x},${sound.y})\tr=${sound.radius}\thidden=${String(Boolean(sound.hidden))}\t${sound.name ?? "(no name)"}${levelMembershipCell(sound)}`,
+      `${sound.id}\t${sound.path ?? ""}\t(${sound.x},${sound.y})\tr=${sound.radius}\thidden=${String(Boolean(sound.hidden))}\t${sound.name ?? "(no name)"}\tlevels=${formatLevelIds(sound.levels)}`,
     details: renderSoundDetails
   }),
   scenePlaceableRenderers("wall", {
     heading: "Walls",
     row: (wall) =>
-      `${wall.id}\t${wall.door ?? 0}/${wall.ds ?? 0}/${wall.doorSound ?? ""}\tc=[${(wall.c ?? []).join(",")}]${levelMembershipCell(wall)}`,
+      `${wall.id}\t${wall.door ?? 0}/${wall.ds ?? 0}/${wall.doorSound ?? ""}\tc=[${(wall.c ?? []).join(",")}]\tlevels=${formatLevelIds(wall.levels)}`,
     details: renderWallDetails
   }),
   scenePlaceableRenderers("level", {
@@ -1238,25 +1238,25 @@ export const RENDERERS = registerRenderers([
   scenePlaceableRenderers("note", {
     heading: "Notes",
     row: (note) =>
-      `${note.id}\t${note.text ?? ""}\t(${note.x},${note.y})\t${note.texture?.src ?? ""}\t${note.iconSize ?? ""}${levelMembershipCell(note)}`,
+      `${note.id}\t${note.text ?? ""}\t(${note.x},${note.y})\t${note.texture?.src ?? ""}\t${note.iconSize ?? ""}\tlevels=${formatLevelIds(note.levels)}`,
     details: renderNoteDetails
   }),
   scenePlaceableRenderers("drawing", {
     heading: "Drawings",
     row: (drawing) =>
-      `${drawing.id}\t${drawing.text ?? ""}\t(${drawing.x},${drawing.y})\t${drawing.shape?.type ?? ""}\t${String(Boolean(drawing.hidden))}\t${drawing.name ?? "(no name)"}${levelMembershipCell(drawing)}`,
+      `${drawing.id}\t${drawing.text ?? ""}\t(${drawing.x},${drawing.y})\t${drawing.shape?.type ?? ""}\t${String(Boolean(drawing.hidden))}\t${drawing.name ?? "(no name)"}\tlevels=${formatLevelIds(drawing.levels)}`,
     details: renderDrawingDetails
   }),
   scenePlaceableRenderers("light", {
     heading: "Lights",
     row: (light) =>
-      `${light.id}\t(${light.x},${light.y})\t${light.config?.dim ?? ""}/${light.config?.bright ?? ""}\t${String(Boolean(light.hidden))}\t${light.name ?? "(no name)"}${levelMembershipCell(light)}`,
+      `${light.id}\t(${light.x},${light.y})\t${light.config?.dim ?? ""}/${light.config?.bright ?? ""}\t${String(Boolean(light.hidden))}\t${light.name ?? "(no name)"}\tlevels=${formatLevelIds(light.levels)}`,
     details: renderLightDetails
   }),
   scenePlaceableRenderers("region", {
     heading: "Regions",
     row: (region) =>
-      `${region.id}\t${region.name ?? ""}\t${region.visibility ?? ""}\tshapes=${region.shapesCount ?? 0}\tbehaviors=${region.behaviorsCount ?? 0}${levelMembershipCell(region)}`,
+      `${region.id}\t${region.name ?? ""}\t${region.visibility ?? ""}\tshapes=${region.shapesCount ?? 0}\tbehaviors=${region.behaviorsCount ?? 0}\tlevels=${formatLevelIds(region.levels)}`,
     details: renderRegionDetails
   }),
 

@@ -129,8 +129,8 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       "\nSIDE EFFECTS THE BRIDGE CANNOT SUPPRESS OR REPORT, on every turn/round move: Foundry runs" +
       " its turn-event cascade WITHOUT awaiting it, so REGION BEHAVIORS containing a combatant's" +
       " token auto-fire AFTER the command has already answered — including `executeScript` and" +
-      " `executeMacro`, i.e. GM-authored JavaScript. World time also advances (6s per round in the" +
-      " dnd5e test world, 0s per turn), `combatRound`/`combatTurn` hooks fire, ActiveEffect" +
+      " `executeMacro`, i.e. GM-authored JavaScript. World time can advance, `combatRound` and" +
+      " `combatTurn` hooks fire, ActiveEffect" +
       " durations are processed, and token movement history is cleared for all combatants. `combat start` and `roll-initiative` additionally trigger the game" +
       " system's own writes (dnd5e recovers per-encounter item uses)." +
       "\nThere is no `combat end`: Foundry's endCombat opens a modal dialog — use" +
