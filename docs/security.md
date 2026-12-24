@@ -250,7 +250,7 @@ temp directory: `fvtt-world-cli-<uid>` on Linux and macOS, and `fvtt-world-cli` 
 the temp directory already belongs to one user. On Linux and macOS the CLI creates the directory with mode 700 and
 refuses to write into it when it is a symlink, belongs to another user, or is open to other users.
 
-The file name is the command name plus the scene id and, on v14, the level id. An id that is not 1
+The file name is the command name plus the scene id and the level id when available. An id that is not 1
 to 32 letters and digits is left out of the name, so a value returned by the bridge cannot move the
 write out of that directory. A new image replaces the previous image of the same command, scene
 and level, so the directory keeps one file per view.

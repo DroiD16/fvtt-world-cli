@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { prepareSceneEmbeddedUpdateData } from "../scripts/lib/scene-embedded.js";
 import { assertBatchArrayWritesReflected, sourceValuesEqual } from "../scripts/lib/batch-guards.js";
 import {
   BATCH_STATUS,
@@ -859,9 +860,9 @@ describe("batch-write engine: update-many", () => {
     }
   });
 
-  it("hands every probe its OWN COPY, so a v13 core cannot rewrite the payload Foundry receives", async () => {
+  it("isolates the write payload from mutations by preview and diff probes", async () => {
     const declared = new Set(["door", "ds", "threshold"]);
-    const mutateLikeV13 = (patch) => {
+    const mutateProbe = (patch) => {
       for (const key of Object.keys(patch)) {
         if (key.includes(".")) {
           const [root, leaf] = key.split(".");
@@ -880,7 +881,7 @@ describe("batch-write engine: update-many", () => {
       for (const entry of entries) {
         const { _id, ...patch } = entry;
 
-        Object.assign(store.get(_id).source, mutateLikeV13({ ...patch }));
+        Object.assign(store.get(_id).source, mutateProbe({ ...patch }));
       }
 
       return [];
@@ -896,12 +897,12 @@ describe("batch-write engine: update-many", () => {
         prepare: (patch) => ({ ...patch }),
         mergePreview: async (document, patch) => {
           probed.push(patch);
-          return { toObject: () => ({ ...document.source, ...mutateLikeV13(patch) }) };
+          return { toObject: () => ({ ...document.source, ...mutateProbe(patch) }) };
         },
         diff: async (document, patch) => {
           probed.push(patch);
           return Object.fromEntries(
-            Object.entries(mutateLikeV13(patch)).filter(
+            Object.entries(mutateProbe(patch)).filter(
               ([key, value]) => JSON.stringify(document.source[key]) !== JSON.stringify(value)
             )
           );
@@ -1115,7 +1116,7 @@ describe("batch-write engine: update-many", () => {
     expect(refused?.details.outcomes).toEqual([{ index: 0, id: "region-1", status: "dropped" }]);
   });
 
-  it("arms the create fallback for a BLANK `_id`, which both cores treat as no id at all", async () => {
+  it("arms the create fallback for a BLANK `_id`, which Foundry treats as no id at all", async () => {
     const blankStore = createStore([createRow("region-1", { behaviors: [] })]);
     const result = await executeBatchUpdate({
       command: "scene.region.update-many",
@@ -1696,12 +1697,12 @@ describe("batch-write engine: update-many pre-write no-op detection", () => {
       () => ({ flags: { "-=gone": null } })
     ],
     [
-      "a v14 ForcedDeletion of an absent typed-object key",
+      "a ForcedDeletion of an absent typed-object key",
       { system: { activities: { "-=zz": null } } },
       () => ({ system: { activities: { zz: new ForcedDeletion() } } })
     ],
     [
-      "a v13 forced replacement with the identical value",
+      "a legacy forced replacement with the identical value",
       { system: { "==attrs": { a: 5 } } },
       () => ({ system: { "==attrs": { a: 5, b: "dflt" } } })
     ],
@@ -2189,7 +2190,7 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
       id: "wall-5"
     });
 
-  it("REFUSES a value whose clean() COLLAPSES onto the stored value (the v14 silent drop)", () => {
+  it("REFUSES a value whose clean() COLLAPSES onto the stored value", () => {
     /** @type {any} */
     let error = null;
     try {
@@ -2219,7 +2220,30 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
     expect(() => levelsGuard({ levels: "aaaaaaaaaaaaaaaa" }, ["aaaaaaaaaaaaaaaa"], [])).not.toThrow();
   });
 
-  it("CREDITS the destructive clear of a non-empty set (v14 `levels`), which is disclosed, not guarded", () => {
+  it("accepts repeated level assignments without accepting dropped ids", () => {
+    const stored = ["1234567890123456"];
+    for (const key of ["levels", "==levels"]) {
+      for (const id of [stored[0], 1234567890123456, `  ${stored[0]}  `]) {
+        for (const value of [id, Object.freeze([id])]) {
+          const input = Object.freeze({ [key]: value, door: 1 });
+          const patch = prepareSceneEmbeddedUpdateData("Wall", input);
+          expect(patch).toEqual({ [key]: stored, door: 1 });
+          expect(() => levelsGuard(patch, stored, stored)).not.toThrow();
+        }
+      }
+      for (const value of ["short", [...stored, "short"]]) {
+        const patch = prepareSceneEmbeddedUpdateData("Wall", { [key]: value });
+        expect(() => levelsGuard(patch, stored, stored)).toThrow(/SILENTLY DISCARDS/);
+      }
+      for (const value of [null, {}, "  ", [...stored, null]]) {
+        expect(() => prepareSceneEmbeddedUpdateData("Wall", { [key]: value })).toThrow(
+          expect.objectContaining({ code: ERROR_CODES.INVALID_PARAMS })
+        );
+      }
+    }
+  });
+
+  it("CREDITS the destructive clear of a non-empty set (`levels`), which is disclosed, not guarded", () => {
     expect(() => levelsGuard({ levels: null }, [], ["defaultLevel0000"])).not.toThrow();
     expect(() => levelsGuard({ levels: { nope: 1 } }, [], ["defaultLevel0000"])).not.toThrow();
 
@@ -2265,7 +2289,7 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
     ).toThrow(/COLLAPSES/);
   });
 
-  const v14EffectClass = {
+  const effectClass = {
     schema: {
       get: (key) =>
         key === "system"
@@ -2290,7 +2314,7 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
     }
   };
 
-  const v14ChangesField = {
+  const changesField = {
     clean: (entries) =>
       (Array.isArray(entries) ? entries : []).map((entry) => ({
         key: entry?.key ?? "",
@@ -2299,19 +2323,19 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
         phase: entry?.phase ?? "initial"
       }))
   };
-  const v14EffectSystem = { schema: { get: (key) => (key === "changes" ? v14ChangesField : null) } };
+  const effectSystem = { schema: { get: (key) => (key === "changes" ? changesField : null) } };
 
   const mergedWith = (changes) => ({
-    system: v14EffectSystem,
+    system: effectSystem,
     toObject: () => ({ system: { changes }, disabled: false })
   });
-  const v14EffectMerged = mergedWith([{ key: "system.a", type: "add", value: "1", phase: "initial" }]);
-  const shimGuard = (patch, merged = v14EffectMerged) =>
+  const effectMerged = mergedWith([{ key: "system.a", type: "add", value: "1", phase: "initial" }]);
+  const shimGuard = (patch, merged = effectMerged) =>
     assertBatchArrayWritesReflected({
-      documentClass: v14EffectClass,
+      documentClass: effectClass,
       patch,
       merged,
-      stored: v14EffectMerged,
+      stored: effectMerged,
       index: 2,
       command: "actor.effect.update-many",
       id: "effect-1"
@@ -2319,7 +2343,7 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
 
   const shimGuardEmptyStored = (patch, merged) =>
     assertBatchArrayWritesReflected({
-      documentClass: v14EffectClass,
+      documentClass: effectClass,
       patch,
       merged,
       stored: mergedWith([]),
@@ -2328,7 +2352,7 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
       id: "effect-1"
     });
 
-  it("REFUSES only the SPELLINGS the v14 `changes` migration never sees", () => {
+  it("REFUSES only the SPELLINGS the `changes` migration never sees", () => {
     /** @type {any} */
     let error = null;
     try {
@@ -2429,9 +2453,9 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
 
     expect(() =>
       assertBatchArrayWritesReflected({
-        documentClass: v14EffectClass,
+        documentClass: effectClass,
         patch: malformed,
-        merged: v14EffectMerged,
+        merged: effectMerged,
         index: 2,
         command: "actor.effect.update-many",
         id: "effect-1"
@@ -2443,7 +2467,7 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
     };
     expect(() =>
       assertBatchArrayWritesReflected({
-        documentClass: v14EffectClass,
+        documentClass: effectClass,
         patch: malformed,
         merged: rawMerged,
         stored: rawMerged,
@@ -2458,7 +2482,7 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
     expect(() => shimGuard({ someModuleKey: [1, 2, 3] })).not.toThrow();
     expect(() =>
       assertBatchArrayWritesReflected({
-        documentClass: v14EffectClass,
+        documentClass: effectClass,
         patch: { scalarish: 5 },
         merged: { toObject: () => ({ system: { scalarish: 5 } }) },
         index: 0,
@@ -2490,19 +2514,6 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
         index: 0,
         command: "scene.wall.update-many",
         id: "wall-1"
-      })
-    ).not.toThrow();
-  });
-
-  it("leaves a version that DOES declare the field alone (v13 has no migration to report)", () => {
-    expect(() =>
-      assertBatchArrayWritesReflected({
-        documentClass: { schema: { get: (key) => (key === "changes" ? { clean: (value) => value } : null) } },
-        patch: { changes: [{ key: "system.a", value: "9" }] },
-        merged: { toObject: () => ({ changes: [{ key: "system.a", value: "9" }], system: { changes: [] } }) },
-        index: 0,
-        command: "actor.effect.update-many",
-        id: "effect-1"
       })
     ).not.toThrow();
   });
@@ -2553,9 +2564,9 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
 
     expect(() =>
       assertBatchArrayWritesReflected({
-        documentClass: v14EffectClass,
+        documentClass: effectClass,
         patch: { "system.changes": malformed },
-        merged: v14EffectMerged,
+        merged: effectMerged,
         index: 2,
         command: "actor.effect.update-many",
         id: "effect-1"
@@ -2611,9 +2622,9 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
 
     expect(() =>
       assertBatchArrayWritesReflected({
-        documentClass: v14EffectClass,
+        documentClass: effectClass,
         patch: { "system.changes.0.value": 9 },
-        merged: v14EffectMerged,
+        merged: effectMerged,
         index: 2,
         command: "actor.effect.update-many",
         id: "effect-1"
@@ -2660,7 +2671,7 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
     const empty = mergedWith([]);
     expect(() =>
       assertBatchArrayWritesReflected({
-        documentClass: v14EffectClass,
+        documentClass: effectClass,
         patch: { "system.==changes": malformed },
         merged: empty,
         stored: empty,
@@ -2710,7 +2721,7 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
 
     expect(() =>
       assertBatchArrayWritesReflected({
-        documentClass: v14EffectClass,
+        documentClass: effectClass,
         patch: { "system.changes.0.type": null },
         merged: mergedWith([{ key: "", type: "add", value: "", phase: "initial" }]),
         stored: mergedWith([]),
@@ -2846,7 +2857,7 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
     const storedDoc = mergedWith(stored);
     const guard = (patch, merged) =>
       assertBatchArrayWritesReflected({
-        documentClass: v14EffectClass,
+        documentClass: effectClass,
         patch,
         merged,
         stored: storedDoc,
@@ -3073,7 +3084,7 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
     });
   });
 
-  it("refuses a DOTTED write into an array field, which both cores rebuild destructively", () => {
+  it("refuses a DOTTED write into an array field, which Foundry rebuilds destructively", () => {
     /** @type {any} */
     let error = null;
     try {
@@ -3099,7 +3110,7 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
     expect(() => guard({ ds: 1, "c.3": 999 }, [0, 0, 100, 100])).toThrow(/DESTROYED/);
   });
 
-  it("skips a forced DELETION of a DECLARED field (no array value to compare; loud on both cores)", () => {
+  it("skips a forced DELETION of a DECLARED field (no array value to compare)", () => {
     expect(() => guard({ "-=c": null }, [0, 0, 100, 100])).not.toThrow();
 
     expect(() => guard({ "-=someModuleKey": null }, [0, 0, 100, 100])).not.toThrow();
@@ -3211,18 +3222,8 @@ describe("batch-write: the silently-discarded ARRAY guard", () => {
   });
 });
 
-describe("batch-write: a token's detectionModes across the version SHAPE change", () => {
-  const v13JunkEntry = [{ enabled: true, range: null }];
-  const v13DetectionModes = {
-    clean: (value) => {
-      if (Array.isArray(value)) return value;
-      if (value === null || typeof value === "object") return [];
-      return v13JunkEntry.map((entry) => ({ ...entry }));
-    },
-    validate: (value) => (Array.isArray(value) ? null : { unresolved: true, message: "must be an array" })
-  };
-
-  const v14DetectionModes = {
+describe("batch-write: token detectionModes", () => {
+  const detectionModes = {
     clean: (value) => (Array.isArray(value) || !value || typeof value !== "object" ? {} : { ...value }),
     validate: (value) =>
       value && typeof value === "object" && !Array.isArray(value) ? null : { unresolved: true }
@@ -3256,39 +3257,14 @@ describe("batch-write: a token's detectionModes across the version SHAPE change"
     });
   };
 
-  it("on 14.365 a v13-shaped ARRAY is a NO-OP, reported `unchanged` — not refused", async () => {
-    const result = await runUpdate(v14DetectionModes, objectShape, arrayShape, objectShape);
+  it("reports unchanged when an array leaves the detection modes intact", async () => {
+    const result = await runUpdate(detectionModes, objectShape, arrayShape, objectShape);
     expect(result.outcomes).toEqual([{ index: 0, id: "token-1", status: "unchanged" }]);
     expect(result.complete).toBe(true);
   });
 
-  it("on 13.351 a v14-shaped OBJECT is a real write that CLEARS the modes, and is NOT refused", async () => {
-    const result = await runUpdate(v13DetectionModes, arrayShape, objectShape, []);
-    expect(result.outcomes).toEqual([{ index: 0, id: "token-1", status: "updated" }]);
-    expect(result.complete).toBe(true);
-  });
-
-  it("still refuses the v13 object-into-array write when NOTHING was stored (nothing moved)", async () => {
-    await expect(runUpdate(v13DetectionModes, [], objectShape, [])).rejects.toMatchObject({
-      code: ERROR_CODES.INVALID_PARAMS,
-      details: { index: 0, id: "token-1", arrayField: "detectionModes" }
-    });
-  });
-
-  it("on 13.351 a bare STRING lands a DEFAULTED junk entry over stored modes, reported `updated`", async () => {
-    const result = await runUpdate(v13DetectionModes, arrayShape, "basicSight", v13JunkEntry);
-    expect(result.outcomes).toEqual([{ index: 0, id: "token-1", status: "updated" }]);
-    expect(result.complete).toBe(true);
-  });
-
-  it("on 13.351 the same bare STRING over an EMPTY field is `updated` too, not refused", async () => {
-    const result = await runUpdate(v13DetectionModes, [], "basicSight", v13JunkEntry);
-    expect(result.outcomes).toEqual([{ index: 0, id: "token-1", status: "updated" }]);
-    expect(result.complete).toBe(true);
-  });
-
-  it("on 14.365 a bare STRING is a NO-OP, reported `unchanged`", async () => {
-    const result = await runUpdate(v14DetectionModes, objectShape, "basicSight", objectShape);
+  it("reports unchanged when a string leaves the detection modes intact", async () => {
+    const result = await runUpdate(detectionModes, objectShape, "basicSight", objectShape);
     expect(result.outcomes).toEqual([{ index: 0, id: "token-1", status: "unchanged" }]);
     expect(result.complete).toBe(true);
   });
@@ -3529,7 +3505,7 @@ describe("batch-write: the array guard models EmbeddedCollectionField MERGE-BY-_
     );
   });
 
-  it("ALLOWS an entry whose UNKNOWN _id the core CREATED (measured: applied on both)", () => {
+  it("allows an entry when Foundry created its previously unknown _id", () => {
     expect(() =>
       guard({ behaviors: [{ _id: "zzzzzzzzzzzzzzzz", name: "n", type: "pause" }] }, [
         ...mergedUnchanged,
@@ -3560,7 +3536,7 @@ describe("batch-write: the array guard models EmbeddedCollectionField MERGE-BY-_
     ).not.toThrow();
   });
 
-  it("REFUSES a create the core SILENTLY DROPPED (v14) — including a wrong-TYPE _id", () => {
+  it("REFUSES a create the core SILENTLY DROPPED including a wrong-TYPE _id", () => {
     /** @type {any} */
     let error = null;
     try {
@@ -3651,7 +3627,7 @@ describe("batch-write: the array guard models EmbeddedCollectionField MERGE-BY-_
     ).toThrow(/the element schema rejects/);
   });
 
-  it("REFUSES two entries naming the same _id (measured last-write-wins on both cores)", () => {
+  it("REFUSES two entries naming the same _id", () => {
     /** @type {any} */
     let error = null;
     try {
@@ -3759,7 +3735,7 @@ describe("batch-write: the array guard models EmbeddedCollectionField MERGE-BY-_
     ).toThrow(/does not hold/);
   });
 
-  it("REFUSES a key the element schema does not declare (measured STRIPPED on both cores, always)", () => {
+  it("REFUSES a key the element schema does not declare", () => {
     expect(() => guard({ behaviors: [{ _id: B1, nopeKey: 1 }] }, mergedUnchanged)).toThrow(
       /does not declare and therefore STRIPS/
     );
@@ -3855,7 +3831,7 @@ describe("batch-write: the array guard models EmbeddedCollectionField MERGE-BY-_
     expect(() => nestedGuard({ system: { foo: 1 } }, { system: { foo: 1 } })).not.toThrow();
   });
 
-  it("refuses a BARE flag key (stripped, silent on both cores) via the element validator", () => {
+  it("refuses a BARE flag key via the element validator", () => {
     expect(() => nestedGuard({ flags: { foo: 1 } }, {})).toThrow(/invalid flag scope/);
   });
 
@@ -3969,14 +3945,13 @@ describe("batch-write: a Region's `shapes` — credited when it moves, refused w
     expect(() => shapesGuard({ shapes: [] }, [], [RECT])).not.toThrow();
   });
 
-  it("refuses a DOTTED write into shapes, which no supported core applies", () => {
+  it("refuses a DOTTED write into shapes, which Foundry ignores", () => {
     expect(() => shapesGuard({ "shapes.0.x": 5 }, [RECT], [RECT])).toThrow(/DESTROYED/);
   });
 });
 
 describe("batch-write: an operator key INSIDE a plain-array element", () => {
-  const cleanV13 = (value) => value.map((entry) => ({ ...entry }));
-  const cleanV14 = (value) =>
+  const cleanReplacement = (value) =>
     value.map((entry) => {
       const out = {};
       for (const [key, entryValue] of Object.entries(entry)) {
@@ -4000,43 +3975,26 @@ describe("batch-write: an operator key INSIDE a plain-array element", () => {
       id: "region-9"
     });
 
-  const cells = [
-    [
-      "13.351 (the literal ==x key survives clean())",
-      cleanV13,
+  it("refuses a forced replacement that survives cleaning as an operator object", () => {
+    const requested = { type: "rectangle", x: 9, "==x": 9, y: 1, width: 2, height: 2 };
+    const stored = { type: "rectangle", x: 9, y: 1, width: 2, height: 2 };
+    /** @type {any} */
+    let error = null;
+    try {
+      guard(cleanReplacement, { shapes: [requested] }, [stored]);
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error?.code).toBe(ERROR_CODES.INVALID_PARAMS);
+    expect(error?.message).toContain("SILENTLY DISCARDS");
 
-      { type: "rectangle", "==x": 9, x: 1, y: 1, width: 2, height: 2 },
-      { type: "rectangle", x: 1, y: 1, width: 2, height: 2 }
-    ],
-    [
-      "14.365 (clean() emits a ForcedReplacement operator object)",
-      cleanV14,
-
-      { type: "rectangle", x: 9, "==x": 9, y: 1, width: 2, height: 2 },
-      { type: "rectangle", x: 9, y: 1, width: 2, height: 2 }
-    ]
-  ];
-
-  for (const [label, clean, requested, stored] of cells) {
-    it(`refuses it on ${label}`, () => {
-      /** @type {any} */
-      let error = null;
-      try {
-        guard(clean, { shapes: [requested] }, [stored]);
-      } catch (thrown) {
-        error = thrown;
-      }
-      expect(error?.code).toBe(ERROR_CODES.INVALID_PARAMS);
-      expect(error?.message).toContain("SILENTLY DISCARDS");
-
-      expect(error?.details).toMatchObject({
-        index: 1,
-        id: "region-9",
-        field: "shapes",
-        arrayField: "shapes"
-      });
-
-      expect(() => guard(cleanErasing, { shapes: [requested] }, [stored])).not.toThrow();
+    expect(error?.details).toMatchObject({
+      index: 1,
+      id: "region-9",
+      field: "shapes",
+      arrayField: "shapes"
     });
-  }
+
+    expect(() => guard(cleanErasing, { shapes: [requested] }, [stored])).not.toThrow();
+  });
 });

@@ -60,12 +60,14 @@ describe("command router", () => {
     expect(response.ok).toBe(true);
 
     expect(response.result.document.effects).toHaveLength(1);
+    expect(response.result.document.effects[0]).not.toHaveProperty("changes");
+    expect(response.result.effects[0].changes).toEqual(response.result.document.effects[0].system.changes);
 
     expect(response.result.effects).toHaveLength(1);
     expect(response.result.effects[0]).toMatchObject({
       id: "arch-eff-1",
       name: "Archmage Aura",
-      changes: [{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }]
+      changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }]
     });
 
     expect(response.result.effects.map((e) => e.id)).not.toContain("nested-item-eff");
@@ -808,39 +810,32 @@ describe("command router", () => {
     expect(Object.keys(previewCards[0]).sort()).toEqual(Object.keys(realCards[0]).sort());
   });
 
-  it("scene.import-from-compendium gates the v14 levels-relocated fields on the PATCH ONLY (supply-only)", async () => {
+  it("scene.import-from-compendium rejects a scene map patch and preserves the imported level map", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-    const release = globalThis.game.release;
-    globalThis.game.release = { generation: 14, version: "14.365" };
-    try {
-      for (const extra of [{}, { dryRun: true }]) {
-        const mode = extra.dryRun ? "dry run" : "real call";
-        const supplied = await router.route(
-          createRequest("scene.import-from-compendium", {
-            pack: "world.test-scene-pack",
-            entryId: "scn-src",
-            patch: { backgroundColor: "#ffffff" },
-            ...extra
-          })
-        );
-        expect(supplied.ok, mode).toBe(false);
-        expect(supplied.error.code, mode).toBe("UNSUPPORTED_OPERATION");
-        expect(supplied.error.details, mode).toMatchObject({ family: "scene", fields: ["backgroundColor"] });
-        expect(globalThis.Scene.create, mode).not.toHaveBeenCalled();
-      }
-
-      const notSupplied = await router.route(
+    for (const extra of [{}, { dryRun: true }]) {
+      const mode = extra.dryRun ? "dry run" : "real call";
+      const supplied = await router.route(
         createRequest("scene.import-from-compendium", {
           pack: "world.test-scene-pack",
           entryId: "scn-src",
-          patch: { name: "Temple (v14)" }
+          patch: { backgroundColor: "#ffffff" },
+          ...extra
         })
       );
-      expect(notSupplied.ok, JSON.stringify(notSupplied.error ?? null)).toBe(true);
-      expect(globalThis.Scene.create.mock.calls.at(-1)[0].backgroundColor).toBe("#101010");
-    } finally {
-      globalThis.game.release = release;
+      expect(supplied.ok, mode).toBe(false);
+      expect(supplied.error.code, mode).toBe("INVALID_PARAMS");
+      expect(globalThis.Scene.create, mode).not.toHaveBeenCalled();
     }
+
+    const notSupplied = await router.route(
+      createRequest("scene.import-from-compendium", {
+        pack: "world.test-scene-pack",
+        entryId: "scn-src",
+        patch: { name: "Temple" }
+      })
+    );
+    expect(notSupplied.ok, JSON.stringify(notSupplied.error ?? null)).toBe(true);
+    expect(globalThis.Scene.create.mock.calls.at(-1)[0].levels[0].background.color).toBe("#101010");
   });
 
   it("no world import verb enters a family mutation queue (DERIVED from the sources, not probed)", () => {
@@ -1014,7 +1009,7 @@ describe("compendium entry reads", () => {
         name: "Shield Copy",
         type: "spell",
         system: {},
-        effects: [{ _id: "eff-b", name: "Warded", changes: [] }],
+        effects: [{ _id: "eff-b", name: "Warded", system: { changes: [] } }],
         _stats: { compendiumSource: "Compendium.dnd5e.spells.Item.x", duplicateSource: DUPLICATE_UUID }
       },
       "sp-c": { _id: "sp-c", name: "Light", type: "spell", system: {} }

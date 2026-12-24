@@ -169,7 +169,7 @@ export function assertBatchArrayWritesReflected({
           ERROR_CODES.INVALID_PARAMS,
           `${coordinate} sets "${rawKey}" to a value this Foundry version SILENTLY DISCARDS: ` +
             `the merged document keeps ${JSON.stringify(source[rootKey])}. Foundry 14 drops an invalid array field ` +
-            `without an error (Foundry 13 rejects it outright), so the write would be reported as applied while ` +
+            `without an error, so the write would be reported as applied while ` +
             `nothing changed. Fix the value (a Wall's "c", for example, must be exactly four numbers) and retry.`,
           { index, id, field: rawKey, arrayField: rootKey, requested: value, stored: source[rootKey] ?? null }
         );
@@ -619,8 +619,8 @@ function assertBatchEcfEntriesReflected({
       `${coordinate} writes "${rawKey}", an EMBEDDED COLLECTION, in a way this Foundry ` +
         `version SILENTLY DISCARDS: ${detail}. An embedded collection is merged by "_id" (entries you do not ` +
         `name are kept), so send each entry as { "_id": "<existing id>", <fields to change> } with values the ` +
-        `element schema accepts. Foundry 14 drops an invalid embedded entry without an error or a diff ` +
-        `(Foundry 13 rejects it outright), so the write would be reported as applied while nothing changed.`,
+        `element schema accepts. Foundry 14 drops an invalid embedded entry without an error or a diff,` +
+        ` so the write would be reported as applied while nothing changed.`,
       {
         index,
         id,
@@ -755,7 +755,7 @@ function assertBatchEcfEntriesReflected({
         }
         refuse(
           `entry ${entryId} writes "${rawEntryKey}", which the element schema does not declare and therefore ` +
-            `STRIPS on every supported core`,
+            `STRIPS`,
           entryValue,
           null
         );
@@ -765,7 +765,7 @@ function assertBatchEcfEntriesReflected({
         if (readSourcePath(mergedEntry, entryKey) !== undefined) {
           refuse(
             `entry ${entryId} asks to DELETE "${entryKey}" ("${rawEntryKey}"), which the merged entry still holds ` +
-              `— no supported core applies a forced deletion inside an embedded entry`,
+              `because Foundry ignores forced deletions inside embedded entries`,
             null,
             readSourcePath(mergedEntry, entryKey)
           );

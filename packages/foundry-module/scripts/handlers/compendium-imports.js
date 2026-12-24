@@ -2,7 +2,7 @@ import {
   assertImportFolderChannelUnambiguous,
   importWorldDocumentFromCompendium
 } from "../lib/compendium.js";
-import { assertInitialLevelExists, assertSceneLevelsFieldsSupported } from "../lib/scene-embedded.js";
+import { assertInitialLevelExists } from "../lib/scene-embedded.js";
 import { dryRunResponse, isDryRun } from "../lib/dry-run.js";
 import {
   normalizePreviewCards,
@@ -36,7 +36,6 @@ const IMPORT_FAMILIES = Object.freeze({
     documentName: "Scene",
     resultKey: "scene",
     serialize: (document) => serializeScene(document, { flags: true, provenance: true, levels: true }),
-    assertSupplied: (params) => assertSceneLevelsFieldsSupported(params.patch),
     normalizeSource: (importData, params) => {
       assertInitialLevelExists(
         params.patch,
@@ -73,7 +72,6 @@ export const WORLD_IMPORT_COMMANDS = Object.freeze(Object.keys(IMPORT_FAMILIES))
 
 async function handleWorldImport(command, family, params) {
   assertImportFolderChannelUnambiguous(params, command);
-  family.assertSupplied?.(params);
 
   const dryRun = isDryRun(params);
   const document = await importWorldDocumentFromCompendium(family.documentName, params.pack, params.entryId, {

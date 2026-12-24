@@ -23,23 +23,6 @@ import {
   userIdsProperty
 } from "./shared.js";
 
-const sceneBackgroundSchema = {
-  ...closedObjectSchema({
-    src: { type: ["string", "null"], minLength: 1 },
-    offsetX: { type: "number" },
-    offsetY: { type: "number" },
-    scaleX: { type: "number" },
-    scaleY: { type: "number" },
-    rotation: { type: "number" },
-    anchorX: { type: "number" },
-    anchorY: { type: "number" },
-    fit: nonEmptyStringSchema,
-    alphaThreshold: { type: "number" },
-    tint: nonEmptyStringSchema
-  }),
-  minProperties: 1
-};
-
 const sceneGridSchema = {
   ...closedObjectSchema({
     type: { type: "number" },
@@ -64,8 +47,6 @@ const sceneCreateSchema = closedObjectSchema(
     width: { type: ["number", "null"] },
     height: { type: ["number", "null"] },
     grid: sceneGridSchema,
-    background: sceneBackgroundSchema,
-    backgroundColor: nonEmptyStringSchema,
     tokenVision: { type: "boolean" },
     weather: nullableStringSchema,
     padding: { type: "number" },
@@ -80,11 +61,12 @@ const sceneCreateSchema = closedObjectSchema(
     journal: nullableStringSchema,
     journalEntryPage: nullableStringSchema,
     environment: freeformObjectSchema,
-    fog: freeformObjectSchema,
+    fog: {
+      ...freeformObjectSchema,
+      propertyNames: { pattern: "^(?!(?:==|-=)?(?:overlay|exploration)(?:\\.|$))" }
+    },
     initial: freeformObjectSchema,
     transition: freeformObjectSchema,
-    foreground: nullableStringSchema,
-    foregroundElevation: { type: ["number", "null"] },
     flags: freeformObjectSchema
   },
   ["name"]

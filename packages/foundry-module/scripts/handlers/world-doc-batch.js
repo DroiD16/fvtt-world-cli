@@ -1,7 +1,6 @@
 import {
   computeDocumentUpdateDiff,
   deleteWorldDocumentMany,
-  getWorldDocumentClass,
   getWorldDocumentCollection,
   previewDocumentUpdate,
   updateWorldDocumentMany
@@ -48,7 +47,7 @@ export function createWorldDocumentBatchHandlers({
         resolve: (id, index) => resolveForBatch(id, index, updateCommand),
         prepare: (patch) => (prepareUpdate ? prepareUpdate(patch) : patch),
 
-        documentClass: getWorldDocumentClass(documentName),
+        documentClass: collection()?.documentClass,
         diff: (document, patch) => computeDocumentUpdateDiff(document, patch),
         mergePreview: (document, patch) => previewDocumentUpdate(document, patch),
         update: (entries) => updateWorldDocumentMany(documentName, entries),

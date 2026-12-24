@@ -52,14 +52,6 @@ export function planOwnershipWrite(target, { defaultLevel, users } = {}) {
     return { ownership, patch: { ownership } };
   }
 
-  // A merge update cannot delete a user's entry. Foundry's own ownership dialog replaces the whole
-  // map instead, and Foundry 14 rejects a deletion operator inside the ownership field.
-  const ForcedReplacement = /** @type {any} */ (globalThis).foundry?.data?.operators?.ForcedReplacement;
-  return {
-    ownership,
-    patch:
-      typeof ForcedReplacement?.create === "function"
-        ? { ownership: ForcedReplacement.create(ownership) }
-        : { "==ownership": ownership }
-  };
+  const { ForcedReplacement } = /** @type {any} */ (globalThis).foundry.data.operators;
+  return { ownership, patch: { ownership: ForcedReplacement.create(ownership) } };
 }

@@ -17,8 +17,6 @@ import {
   makeDataModelValidationError
 } from "./helpers/fake-foundry.js";
 
-const V14_RELEASE = { version: "14.369", generation: 14 };
-
 describe("command router", () => {
   beforeEach(() => {
     installFakeFoundry();
@@ -219,15 +217,6 @@ describe("command router", () => {
       (family) => !EFFECT_BATCH_FAMILIES.includes(family) && !EMBEDDED_ITEM_BATCH_FAMILIES.includes(family)
     );
 
-  const declaredWorldBatchFamilies = () =>
-    COMMAND_NAMES.filter((name) => name.endsWith(".update-many"))
-      .map((name) => name.slice(0, -".update-many".length))
-      .filter((family) => !declaredBatchCreateFamilies().includes(family))
-      .sort();
-
-  const allDeclaredBatchFamilies = () =>
-    [...declaredBatchCreateFamilies(), ...declaredWorldBatchFamilies()].sort();
-
   const BATCH_FAMILY_FIXTURES = {
     "scene.tile": {
       type: "Tile",
@@ -235,8 +224,7 @@ describe("command router", () => {
       existingId: "tile-a",
       idField: "tileId",
       getKey: "tile",
-
-      summarized: false,
+      summarized: true,
       create: [
         { x: 10, y: 20 },
         { x: 30, y: 40, hidden: true }
@@ -252,7 +240,7 @@ describe("command router", () => {
       existingId: "sound-a",
       idField: "soundId",
       getKey: "sound",
-      summarized: false,
+      summarized: true,
       create: [{ path: "sounds/a.ogg" }, { path: "sounds/b.ogg", volume: 0.2 }],
       patch: { volume: 0.9 },
       readPatched: (doc) => doc.volume,
@@ -326,22 +314,6 @@ describe("command router", () => {
       notFound: "LIGHT_NOT_FOUND"
     },
 
-    "scene.template": {
-      type: "MeasuredTemplate",
-      collection: (scene) => scene.templates,
-      existingId: "template-fireball",
-      idField: "templateId",
-      getKey: "template",
-      summarized: false,
-      create: [
-        { t: "circle", x: 10, y: 20, distance: 5 },
-        { t: "cone", x: 30, y: 40, distance: 10, direction: 90, angle: 53 }
-      ],
-      patch: { distance: 42 },
-      readPatched: (doc) => doc.distance,
-      patchedValue: 42,
-      notFound: "TEMPLATE_NOT_FOUND"
-    },
     "scene.region": {
       type: "Region",
       collection: (scene) => scene.regions,
@@ -360,7 +332,6 @@ describe("command router", () => {
     },
     "scene.level": {
       type: "Level",
-      release: V14_RELEASE,
       closed: true,
       collection: (scene) => scene.levels,
       existingId: "level-ground",
@@ -383,7 +354,6 @@ describe("command router", () => {
       "scene.note",
       "scene.region",
       "scene.sound",
-      "scene.template",
       "scene.tile",
       "scene.token",
       "scene.wall"
@@ -415,110 +385,9 @@ describe("command router", () => {
     }
   };
 
-  const PLACEABLE_NAME_FIELD = {
-    "scene.wall": { 13.351: false, 14.365: false },
-    "scene.tile": { 13.351: false, 14.365: true },
-    "scene.sound": { 13.351: false, 14.365: true },
-    "scene.note": { 13.351: false, 14.365: false },
-    "scene.token": { 13.351: true, 14.365: true },
-
-    "scene.drawing": { 13.351: false, 14.365: true },
-    "scene.light": { 13.351: false, 14.365: true },
-
-    "scene.template": { 13.351: false, 14.365: null },
-    "scene.region": { 13.351: true, 14.365: true },
-    "scene.level": { 13.351: null, 14.365: true },
-
-    "actor.effect": { 13.351: true, 14.365: true },
-    "item.effect": { 13.351: true, 14.365: true },
-    "actor.item.effect": { 13.351: true, 14.365: true },
-    "scene.token.effect": { 13.351: true, 14.365: true },
-    "scene.token.item.effect": { 13.351: true, 14.365: true },
-    "actor.item": { 13.351: true, 14.365: true },
-
-    item: { 13.351: true, 14.365: true },
-    actor: { 13.351: true, 14.365: true },
-    journal: { 13.351: true, 14.365: true }
-  };
-
-  const KNOWN_NAME_READ_GAPS = {
-    "scene.tile":
-      "v14-only `name` StringField; serializeTile emits no `name`, so `scene.tile.get`/`list` AND the batch outcome all omit it",
-    "scene.sound":
-      "v14-only `name` StringField; serializeSound emits no `name`, so `scene.sound.get`/`list` AND the batch outcome all omit it"
-  };
-
-  it("declares a per-version `name` field for every batched family, with every read gap listed (derived)", () => {
-    const declared = allDeclaredBatchFamilies();
-
-    expect(Object.keys(PLACEABLE_NAME_FIELD).sort()).toEqual(declared);
-    expect(Object.keys(BATCH_NAME_PARITY_FIXTURES).sort()).toEqual(declaredPlaceableBatchFamilies());
-
-    for (const family of [
-      ...EFFECT_BATCH_FAMILIES,
-      ...EMBEDDED_ITEM_BATCH_FAMILIES,
-      ...declaredWorldBatchFamilies()
-    ]) {
-      expect(PLACEABLE_NAME_FIELD[family], `${family} name table row`).toEqual({
-        13.351: true,
-        14.365: true
-      });
-    }
-
-    for (const [family, fixture] of Object.entries(BATCH_NAME_PARITY_FIXTURES)) {
-      const cells = PLACEABLE_NAME_FIELD[family];
-      expect(Object.keys(cells).sort(), `${family} name table versions`).toEqual(["13.351", "14.365"]);
-      for (const [version, cell] of Object.entries(cells)) {
-        expect([true, false, null], `${family} @ ${version} name cell`).toContain(cell);
-      }
-
-      const declaresName = Object.values(cells).some((cell) => cell === true);
-      if (!declaresName) {
-        expect(
-          fixture.summarized,
-          `${family}: no supported version declares a \`name\` field, so no outcome may report one`
-        ).toBe(false);
-        expect(
-          KNOWN_NAME_READ_GAPS,
-          `${family} is not a read gap — it has no \`name\` field to read`
-        ).not.toHaveProperty(family);
-      } else if (fixture.summarized) {
-        expect(
-          KNOWN_NAME_READ_GAPS,
-          `${family} carries \`name\` in its outcomes — not a gap`
-        ).not.toHaveProperty(family);
-      } else {
-        expect(
-          Object.keys(KNOWN_NAME_READ_GAPS),
-          `${family}'s document declares \`name\` on a supported version but no batch outcome carries it: ` +
-            `either wire the \`summarize\` seam (and that family's own projection) or record the gap in ` +
-            `KNOWN_NAME_READ_GAPS with the reason`
-        ).toContain(family);
-      }
-    }
-
-    expect(Object.keys(KNOWN_NAME_READ_GAPS).sort()).toEqual(
-      declaredPlaceableBatchFamilies().filter(
-        (family) =>
-          !BATCH_NAME_PARITY_FIXTURES[family].summarized &&
-          Object.values(PLACEABLE_NAME_FIELD[family]).includes(true)
-      )
-    );
-    for (const family of [
-      ...EFFECT_BATCH_FAMILIES,
-      ...EMBEDDED_ITEM_BATCH_FAMILIES,
-      ...declaredWorldBatchFamilies()
-    ]) {
-      expect(
-        KNOWN_NAME_READ_GAPS,
-        `${family} declares a name on both versions and reports it`
-      ).not.toHaveProperty(family);
-    }
-  });
-
   it("carries `name` in a batch outcome exactly when the family's own `get` projection has one", async () => {
+    expect(Object.keys(BATCH_NAME_PARITY_FIXTURES).sort()).toEqual(declaredPlaceableBatchFamilies());
     for (const [family, fixture] of Object.entries(BATCH_NAME_PARITY_FIXTURES)) {
-      globalThis.game.release = fixture.release;
       const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
 
       const read = await router.route(
@@ -554,10 +423,6 @@ describe("command router", () => {
 
   for (const [family, fixture] of Object.entries(BATCH_FAMILY_FIXTURES)) {
     describe(family, () => {
-      beforeEach(() => {
-        globalThis.game.release = fixture.release;
-      });
-
       it(`${family}.create-many creates its elements with keepId (tokens one call each, others in ONE call)`, async () => {
         const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
         const scene = globalThis.game.scenes.get("scene-1");
@@ -1421,75 +1286,6 @@ describe("command router", () => {
     }
   });
 
-  it("scene.template.*-many return UNSUPPORTED_OPERATION when the Scene schema has no templates collection", async () => {
-    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-    const scene = /** @type {any} */ (globalThis.game.scenes.get("scene-1"));
-
-    delete scene.templates;
-
-    const create = await router.route(
-      createRequest("scene.template.create-many", {
-        sceneId: "scene-1",
-        data: [{ t: "circle", x: 1, y: 1, distance: 5 }]
-      })
-    );
-    expect(create.ok).toBe(false);
-    expect(create.error.code).toBe("UNSUPPORTED_OPERATION");
-    expect(create.error.details.family).toBe("scene.template");
-
-    const update = await router.route(
-      createRequest("scene.template.update-many", {
-        sceneId: "scene-1",
-        patches: [{ id: "template-fireball", patch: { distance: 9 } }]
-      })
-    );
-    expect(update.ok).toBe(false);
-    expect(update.error.code).toBe("UNSUPPORTED_OPERATION");
-
-    const remove = await router.route(
-      createRequest("scene.template.delete-many", { sceneId: "scene-1", ids: ["template-fireball"] })
-    );
-    expect(remove.ok).toBe(false);
-    expect(remove.error.code).toBe("UNSUPPORTED_OPERATION");
-  });
-
-  it("the template capability gate BEATS the size cap and the duplicate-id gate", async () => {
-    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-    const scene = /** @type {any} */ (globalThis.game.scenes.get("scene-1"));
-    delete scene.templates;
-
-    const oversized = await router.route(
-      createRequest("scene.template.delete-many", {
-        sceneId: "scene-1",
-
-        ids: Array.from({ length: 101 }, (_value, index) => `templateid${String(index).padStart(6, "0")}`)
-      })
-    );
-    expect(oversized.ok).toBe(false);
-    expect(oversized.error.code).toBe("UNSUPPORTED_OPERATION");
-
-    const duplicated = await router.route(
-      createRequest("scene.template.delete-many", {
-        sceneId: "scene-1",
-        ids: ["template-fireball", "template-fireball"]
-      })
-    );
-    expect(duplicated.ok).toBe(false);
-    expect(duplicated.error.code).toBe("UNSUPPORTED_OPERATION");
-  });
-
-  it("an unknown SCENE still wins over the template capability gate", async () => {
-    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-    const response = await router.route(
-      createRequest("scene.template.create-many", {
-        sceneId: "nope",
-        data: [{ t: "circle", x: 1, y: 1, distance: 5 }]
-      })
-    );
-    expect(response.ok).toBe(false);
-    expect(response.error.code).toBe("SCENE_NOT_FOUND");
-  });
-
   it("prepares an actor.item batch create element EXACTLY as actor.item.create does", async () => {
     expect(EMBEDDED_ITEM_BATCH_FAMILIES).toEqual(
       declaredBatchCreateFamilies().filter(
@@ -1561,11 +1357,6 @@ describe("command router", () => {
       },
       "scene.light": { type: "AmbientLight", data: { x: 15, y: 25, config: { dim: 10, bright: 5 } } },
 
-      "scene.template": {
-        type: "MeasuredTemplate",
-        data: { t: "circle", x: 15, y: 25, distance: 7, author: "user-9", user: "user-9" }
-      },
-
       "scene.region": {
         type: "Region",
         data: {
@@ -1576,15 +1367,13 @@ describe("command router", () => {
       },
       "scene.level": {
         type: "Level",
-        release: V14_RELEASE,
         data: { name: "Cellar", background: { src: "worlds/world-1/maps/cellar 1.webp" } }
       }
     };
 
     expect(Object.keys(families).sort()).toEqual(declaredPlaceableBatchFamilies());
 
-    for (const [family, { type, data, release }] of Object.entries(families)) {
-      globalThis.game.release = release;
+    for (const [family, { type, data }] of Object.entries(families)) {
       const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
       const scene = globalThis.game.scenes.get("scene-1");
       const payloadsFor = (mock) => mock.calls.filter((call) => call[0] === type).flatMap((call) => call[1]);
@@ -1679,7 +1468,11 @@ describe("command router", () => {
         createRequest(`${family}.create-many`, {
           ...fixture.scope,
           data: [
-            { name: "Bulk Bless", transfer: true, changes: [{ key: "system.a", mode: 2, value: "1" }] },
+            {
+              name: "Bulk Bless",
+              transfer: true,
+              system: { changes: [{ key: "system.a", type: "add", value: "1" }] }
+            },
             { name: "Bulk Bane", disabled: true }
           ]
         })
@@ -1887,7 +1680,7 @@ describe("command router", () => {
     }
   });
 
-  it("REACHES the v14 `system.changes` arm through actor.effect.update-many (not just in the unit test)", async () => {
+  it("validates migrated system.changes in actor.effect.update-many", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
     const actor = globalThis.game.actors.get("actor-1");
 
@@ -1936,7 +1729,7 @@ describe("command router", () => {
       return document;
     };
 
-    const modelV14Patch = (patch = {}) => {
+    const modelPatch = (patch = {}) => {
       const migrated = actor.effects.documentClass.migrateData(patch ?? {});
 
       if (Object.hasOwn(migrated, "system.changes")) {
@@ -1956,20 +1749,20 @@ describe("command router", () => {
       return migrated;
     };
 
-    const modelV14Merge = (document) => {
+    const modelMerge = (document) => {
       const innerClone = document.clone;
       document.clone = vi.fn(async (patch = {}, context = {}) =>
-        modelV14Merge(await innerClone(patch, context))
+        modelMerge(await innerClone(patch, context))
       );
       const innerApplyStoredWrite = document.applyStoredWrite.bind(document);
       document.applyStoredWrite = function applyStoredWrite(patch = {}) {
-        const stored = innerApplyStoredWrite(modelV14Patch(patch));
+        const stored = innerApplyStoredWrite(modelPatch(patch));
         modelSystem(document);
         return stored;
       };
       const innerUpdateSource = document.updateSource.bind(document);
       document.updateSource = function updateSource(patch = {}, context = {}) {
-        const result = innerUpdateSource(modelV14Patch(patch), context);
+        const result = innerUpdateSource(modelPatch(patch), context);
         modelSystem(document);
         return result;
       };
@@ -1981,7 +1774,7 @@ describe("command router", () => {
     );
     expect(created.ok, JSON.stringify(created.error)).toBe(true);
     const effectId = created.result.outcomes[0].id;
-    modelV14Merge(actor.effects.get(effectId));
+    modelMerge(actor.effects.get(effectId));
 
     /** @type {Array<{patch: Record<string, any>, needle: RegExp}>} */
     const droppedSpellings = [
@@ -2092,7 +1885,7 @@ describe("command router", () => {
 
       origin: "Item.def",
       img: "worlds/world-1/icons/aura 1.svg",
-      changes: [{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }],
+      system: { changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }] },
       flags: { mymod: { keep: true } }
     };
     for (const [family, fixture] of Object.entries(EFFECT_BATCH_FIXTURES)) {

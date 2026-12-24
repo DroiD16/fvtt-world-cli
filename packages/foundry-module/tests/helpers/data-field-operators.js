@@ -18,6 +18,10 @@ export class ForcedDeletion extends DataFieldOperator {
   }
 }
 
-export class ForcedReplacement extends DataFieldOperator {}
+export class ForcedReplacement extends DataFieldOperator {
+  static create(value) {
+    return new ForcedReplacement(value);
+  }
+}
 
 export const dataFieldOperators = Object.freeze({ DataFieldOperator, ForcedDeletion, ForcedReplacement });

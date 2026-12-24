@@ -126,7 +126,6 @@ var SCENE_SNAPSHOT_LAYERS = Object.freeze([
   "grid",
   "regions",
   "drawings",
-  "templates",
   "walls",
   "lights",
   "sounds",
@@ -235,7 +234,6 @@ var ERROR_CODES = Object.freeze({
   NOTE_NOT_FOUND: "NOTE_NOT_FOUND",
   DRAWING_NOT_FOUND: "DRAWING_NOT_FOUND",
   LIGHT_NOT_FOUND: "LIGHT_NOT_FOUND",
-  TEMPLATE_NOT_FOUND: "TEMPLATE_NOT_FOUND",
   REGION_NOT_FOUND: "REGION_NOT_FOUND",
   REGION_BEHAVIOR_NOT_FOUND: "REGION_BEHAVIOR_NOT_FOUND",
   COMPENDIUM_NOT_FOUND: "COMPENDIUM_NOT_FOUND",
@@ -1275,7 +1273,6 @@ var chatMessageCreateSchema = {
     whisper: { type: "array", items: { type: "string", minLength: 1 } },
     blind: { type: "boolean" },
     style: { type: "number", enum: [0, 1, 2, 3] },
-    // CHAT_MESSAGE_STYLES (verified v13)
     flavor: { type: "string" },
     sound: { type: ["string", "null"], minLength: 1 },
     flags: freeformObjectSchema
@@ -2246,7 +2243,9 @@ var playlistCommands = {
 };
 
 // packages/protocol/src/schemas/scene-embedded.js
+var placeableLevelId = { type: ["string", "integer"], minLength: 1 };
 var tokenPayloadSchema = openPayloadSchema({
+  level: placeableLevelId,
   actorId: { type: ["string", "null"], minLength: 1 },
   actorLink: { type: "boolean" },
   name: nonEmptyStringSchema,
@@ -2268,7 +2267,11 @@ var tokenPayloadSchema = openPayloadSchema({
 var tokenPlacementProperty = {
   placement: closedObjectSchema({ center: { type: "boolean" }, snap: { type: "boolean" } })
 };
+var placeableLevels = {
+  oneOf: [placeableLevelId, { type: "array", items: placeableLevelId }]
+};
 var tilePayloadSchema = openPayloadSchema({
+  levels: placeableLevels,
   texture: freeformObjectSchema,
   x: { type: "number" },
   y: { type: "number" },
@@ -2285,6 +2288,7 @@ var tilePayloadSchema = openPayloadSchema({
   flags: freeformObjectSchema
 });
 var soundPayloadSchema = openPayloadSchema({
+  levels: placeableLevels,
   path: { type: ["string", "null"], minLength: 1 },
   x: { type: "number" },
   y: { type: "number" },
@@ -2300,6 +2304,7 @@ var soundPayloadSchema = openPayloadSchema({
   flags: freeformObjectSchema
 });
 var wallPayloadSchema = openPayloadSchema({
+  levels: placeableLevels,
   c: { type: "array", items: { type: "number" } },
   light: { type: "number" },
   sight: { type: "number" },
@@ -2313,6 +2318,7 @@ var wallPayloadSchema = openPayloadSchema({
   flags: freeformObjectSchema
 });
 var notePayloadSchema = openPayloadSchema({
+  levels: placeableLevels,
   entryId: nullableStringSchema,
   pageId: nullableStringSchema,
   x: { type: "number" },
@@ -2330,6 +2336,7 @@ var notePayloadSchema = openPayloadSchema({
   flags: freeformObjectSchema
 });
 var drawingPayloadSchema = openPayloadSchema({
+  levels: placeableLevels,
   shape: freeformObjectSchema,
   x: { type: "number" },
   y: { type: "number" },
@@ -2355,6 +2362,7 @@ var drawingPayloadSchema = openPayloadSchema({
   flags: freeformObjectSchema
 });
 var lightPayloadSchema = openPayloadSchema({
+  levels: placeableLevels,
   x: { type: "number" },
   y: { type: "number" },
   elevation: { type: "number" },
@@ -2365,23 +2373,8 @@ var lightPayloadSchema = openPayloadSchema({
   hidden: { type: "boolean" },
   flags: freeformObjectSchema
 });
-var templatePayloadSchema = openPayloadSchema({
-  t: { type: "string" },
-  x: { type: "number" },
-  y: { type: "number" },
-  elevation: { type: "number" },
-  sort: { type: "number" },
-  distance: { type: "number" },
-  direction: { type: "number" },
-  angle: { type: "number" },
-  width: { type: "number" },
-  borderColor: { type: "string" },
-  fillColor: { type: "string" },
-  texture: nullableStringSchema,
-  hidden: { type: "boolean" },
-  flags: freeformObjectSchema
-});
 var regionPayloadSchema = openPayloadSchema({
+  levels: placeableLevels,
   name: { type: "string" },
   color: { type: "string" },
   shapes: { type: "array", items: freeformObjectSchema },
@@ -2632,9 +2625,9 @@ var sceneEmbeddedCommands = {
     createSchema: levelCreateSchema,
     patchSchema: levelPatchSchema,
     descriptions: {
-      list: "List the levels of a Foundry v14 scene.",
-      get: "Read one level of a Foundry v14 scene.",
-      create: "Add a level to a Foundry v14 scene.",
+      list: "List the levels of a scene.",
+      get: "Read one level of a scene.",
+      create: "Add a level to a scene.",
       update: "Patch the stored fields of a scene level.",
       delete: "Remove a level from a scene, together with the tokens on it and the placeables that belong only to it.",
       clone: "Duplicate a level on its scene, optionally with field overrides."
@@ -2672,18 +2665,6 @@ var sceneEmbeddedCommands = {
       update: "Patch the stored fields of a light source.",
       delete: "Remove a light source from a scene.",
       clone: "Duplicate a light source on its scene, optionally with field overrides."
-    }
-  }),
-  ...scenePlaceableCommands("template", {
-    noun: "measured template",
-    createSchema: templatePayloadSchema,
-    descriptions: {
-      list: "List the measured templates of a scene.",
-      get: "Read one measured template of a scene.",
-      create: "Place a measured template on a scene.",
-      update: "Patch the stored fields of a measured template.",
-      delete: "Remove a measured template from a scene.",
-      clone: "Duplicate a measured template on its scene, optionally with field overrides."
     }
   }),
   ...scenePlaceableCommands("region", {
@@ -2727,22 +2708,6 @@ var sceneEmbeddedCommands = {
 };
 
 // packages/protocol/src/schemas/scene.js
-var sceneBackgroundSchema = {
-  ...closedObjectSchema({
-    src: { type: ["string", "null"], minLength: 1 },
-    offsetX: { type: "number" },
-    offsetY: { type: "number" },
-    scaleX: { type: "number" },
-    scaleY: { type: "number" },
-    rotation: { type: "number" },
-    anchorX: { type: "number" },
-    anchorY: { type: "number" },
-    fit: nonEmptyStringSchema,
-    alphaThreshold: { type: "number" },
-    tint: nonEmptyStringSchema
-  }),
-  minProperties: 1
-};
 var sceneGridSchema = {
   ...closedObjectSchema({
     type: { type: "number" },
@@ -2766,8 +2731,6 @@ var sceneCreateSchema = closedObjectSchema(
     width: { type: ["number", "null"] },
     height: { type: ["number", "null"] },
     grid: sceneGridSchema,
-    background: sceneBackgroundSchema,
-    backgroundColor: nonEmptyStringSchema,
     tokenVision: { type: "boolean" },
     weather: nullableStringSchema,
     padding: { type: "number" },
@@ -2782,11 +2745,12 @@ var sceneCreateSchema = closedObjectSchema(
     journal: nullableStringSchema,
     journalEntryPage: nullableStringSchema,
     environment: freeformObjectSchema,
-    fog: freeformObjectSchema,
+    fog: {
+      ...freeformObjectSchema,
+      propertyNames: { pattern: "^(?!(?:==|-=)?(?:overlay|exploration)(?:\\.|$))" }
+    },
     initial: freeformObjectSchema,
     transition: freeformObjectSchema,
-    foreground: nullableStringSchema,
-    foregroundElevation: { type: ["number", "null"] },
     flags: freeformObjectSchema
   },
   ["name"]
@@ -4281,15 +4245,6 @@ var DEFAULT_COMMAND_PROFILE = deepFreeze({
   "scene.light.create-many": "allow",
   "scene.light.update-many": "allow",
   "scene.light.delete-many": "approve",
-  "scene.template.list": "allow",
-  "scene.template.get": "allow",
-  "scene.template.create": "allow",
-  "scene.template.update": "allow",
-  "scene.template.delete": "approve",
-  "scene.template.clone": "allow",
-  "scene.template.create-many": "allow",
-  "scene.template.update-many": "allow",
-  "scene.template.delete-many": "approve",
   "scene.region.list": "allow",
   "scene.region.get": "allow",
   "scene.region.create": "allow",

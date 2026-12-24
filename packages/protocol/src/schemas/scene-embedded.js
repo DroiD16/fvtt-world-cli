@@ -23,7 +23,10 @@ import {
   tokenIncludeProperty
 } from "./shared.js";
 
+const placeableLevelId = { type: ["string", "integer"], minLength: 1 };
+
 const tokenPayloadSchema = openPayloadSchema({
+  level: placeableLevelId,
   actorId: { type: ["string", "null"], minLength: 1 },
   actorLink: { type: "boolean" },
   name: nonEmptyStringSchema,
@@ -47,7 +50,12 @@ const tokenPlacementProperty = {
   placement: closedObjectSchema({ center: { type: "boolean" }, snap: { type: "boolean" } })
 };
 
+const placeableLevels = {
+  oneOf: [placeableLevelId, { type: "array", items: placeableLevelId }]
+};
+
 const tilePayloadSchema = openPayloadSchema({
+  levels: placeableLevels,
   texture: freeformObjectSchema,
   x: { type: "number" },
   y: { type: "number" },
@@ -65,6 +73,7 @@ const tilePayloadSchema = openPayloadSchema({
 });
 
 const soundPayloadSchema = openPayloadSchema({
+  levels: placeableLevels,
   path: { type: ["string", "null"], minLength: 1 },
   x: { type: "number" },
   y: { type: "number" },
@@ -81,6 +90,7 @@ const soundPayloadSchema = openPayloadSchema({
 });
 
 const wallPayloadSchema = openPayloadSchema({
+  levels: placeableLevels,
   c: { type: "array", items: { type: "number" } },
   light: { type: "number" },
   sight: { type: "number" },
@@ -95,6 +105,7 @@ const wallPayloadSchema = openPayloadSchema({
 });
 
 const notePayloadSchema = openPayloadSchema({
+  levels: placeableLevels,
   entryId: nullableStringSchema,
   pageId: nullableStringSchema,
   x: { type: "number" },
@@ -113,6 +124,7 @@ const notePayloadSchema = openPayloadSchema({
 });
 
 const drawingPayloadSchema = openPayloadSchema({
+  levels: placeableLevels,
   shape: freeformObjectSchema,
   x: { type: "number" },
   y: { type: "number" },
@@ -139,6 +151,7 @@ const drawingPayloadSchema = openPayloadSchema({
 });
 
 const lightPayloadSchema = openPayloadSchema({
+  levels: placeableLevels,
   x: { type: "number" },
   y: { type: "number" },
   elevation: { type: "number" },
@@ -150,24 +163,8 @@ const lightPayloadSchema = openPayloadSchema({
   flags: freeformObjectSchema
 });
 
-const templatePayloadSchema = openPayloadSchema({
-  t: { type: "string" },
-  x: { type: "number" },
-  y: { type: "number" },
-  elevation: { type: "number" },
-  sort: { type: "number" },
-  distance: { type: "number" },
-  direction: { type: "number" },
-  angle: { type: "number" },
-  width: { type: "number" },
-  borderColor: { type: "string" },
-  fillColor: { type: "string" },
-  texture: nullableStringSchema,
-  hidden: { type: "boolean" },
-  flags: freeformObjectSchema
-});
-
 const regionPayloadSchema = openPayloadSchema({
+  levels: placeableLevels,
   name: { type: "string" },
   color: { type: "string" },
   shapes: { type: "array", items: freeformObjectSchema },
@@ -437,9 +434,9 @@ export const sceneEmbeddedCommands = {
     createSchema: levelCreateSchema,
     patchSchema: levelPatchSchema,
     descriptions: {
-      list: "List the levels of a Foundry v14 scene.",
-      get: "Read one level of a Foundry v14 scene.",
-      create: "Add a level to a Foundry v14 scene.",
+      list: "List the levels of a scene.",
+      get: "Read one level of a scene.",
+      create: "Add a level to a scene.",
       update: "Patch the stored fields of a scene level.",
       delete:
         "Remove a level from a scene, together with the tokens on it and the placeables that belong only to it.",
@@ -478,18 +475,6 @@ export const sceneEmbeddedCommands = {
       update: "Patch the stored fields of a light source.",
       delete: "Remove a light source from a scene.",
       clone: "Duplicate a light source on its scene, optionally with field overrides."
-    }
-  }),
-  ...scenePlaceableCommands("template", {
-    noun: "measured template",
-    createSchema: templatePayloadSchema,
-    descriptions: {
-      list: "List the measured templates of a scene.",
-      get: "Read one measured template of a scene.",
-      create: "Place a measured template on a scene.",
-      update: "Patch the stored fields of a measured template.",
-      delete: "Remove a measured template from a scene.",
-      clone: "Duplicate a measured template on its scene, optionally with field overrides."
     }
   }),
   ...scenePlaceableCommands("region", {

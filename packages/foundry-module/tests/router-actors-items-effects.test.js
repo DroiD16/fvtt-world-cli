@@ -312,38 +312,18 @@ describe("command router", () => {
     expect(response.result.item._id).toBe("item-created");
   });
 
-  it("prefers collection.documentClass over the deprecated global on create", async () => {
-    const preferredCreate = vi.fn(async (data) => createDocument("item-preferred", data));
-    globalThis.game.items.documentClass = { create: preferredCreate };
-    const deprecatedGlobalCreate = vi.fn(async (data) => createDocument("item-from-global", data));
-    globalThis.Item = { create: deprecatedGlobalCreate };
-
+  it.each([
+    ["item", "items", { name: "Rope", type: "loot" }],
+    ["folder", "folders", { name: "Equipment", type: "Item" }],
+    ["user", "users", { name: "Test Player" }],
+    ["chat", "messages", { content: "Test" }]
+  ])("reports a missing %s class before previewing or creating", async (family, collection, data) => {
+    globalThis.game[collection].documentClass = undefined;
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-
-    const response = await router.route(
-      createRequest("item.create", { data: { name: "Rope", type: "loot" } })
-    );
-
-    expect(response.ok).toBe(true);
-    expect(response.result.item.id).toBe("item-preferred");
-    expect(preferredCreate).toHaveBeenCalledTimes(1);
-    expect(deprecatedGlobalCreate).not.toHaveBeenCalled();
-  });
-
-  it("falls back to the deprecated global when collection.documentClass is absent", async () => {
-    globalThis.game.items.documentClass = undefined;
-    const fallbackCreate = vi.fn(async (data) => createDocument("item-fallback", data));
-    globalThis.Item = { create: fallbackCreate };
-
-    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-
-    const response = await router.route(
-      createRequest("item.create", { data: { name: "Torch", type: "loot" } })
-    );
-
-    expect(response.ok).toBe(true);
-    expect(response.result.item.id).toBe("item-fallback");
-    expect(fallbackCreate).toHaveBeenCalledTimes(1);
+    for (const dryRun of [false, true]) {
+      const response = await router.route(createRequest(`${family}.create`, { data, dryRun }));
+      expect(response.error?.code).toBe("BRIDGE_NOT_READY");
+    }
   });
 
   it("clones and deletes world items", async () => {
@@ -840,8 +820,7 @@ describe("command router", () => {
             type: "auraeffects.aura",
             transfer: true,
             origin: "Item.def",
-            changes: [{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }],
-            system: { radius: 5 }
+            system: { radius: 5, changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }] }
           }
         })
       );
@@ -852,7 +831,7 @@ describe("command router", () => {
       const listResponse = await router.route(createRequest(family.listCommand, { ...family.base }));
       expect(listResponse.ok).toBe(true);
       const summary = listResponse.result.effects.find((e) => e.id === effectId);
-      expect(summary).toMatchObject({ name: "Aura", transfer: family.expectedTransfer });
+      expect(summary).toMatchObject({ name: "Aura", transfer: family.expectedTransfer, changeCount: 1 });
 
       expect(summary).not.toHaveProperty("changes");
       expect(summary).not.toHaveProperty("system");
@@ -863,8 +842,8 @@ describe("command router", () => {
         name: "Aura",
         transfer: family.expectedTransfer,
         origin: "Item.def",
-        changes: [{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }],
-        system: { radius: 5 }
+        changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }],
+        system: { radius: 5, changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }] }
       });
 
       const updateResponse = await router.route(
@@ -953,7 +932,7 @@ describe("command router", () => {
               createdTime: 1,
               compendiumSource: "Compendium.a.b.ActiveEffect.c",
               duplicateSource: null,
-              exportSource: { worldId: "w", uuid: "Actor.x.ActiveEffect.y", coreVersion: "13", systemId: "s" }
+              exportSource: { worldId: "w", uuid: "Actor.x.ActiveEffect.y", coreVersion: "14", systemId: "s" }
             },
             ownership: { default: 3 },
             origin: "Item.keepme"
@@ -967,7 +946,7 @@ describe("command router", () => {
       expect(createdEntries[0]._stats).toEqual({
         compendiumSource: "Compendium.a.b.ActiveEffect.c",
         duplicateSource: null,
-        exportSource: { worldId: "w", uuid: "Actor.x.ActiveEffect.y", coreVersion: "13", systemId: "s" }
+        exportSource: { worldId: "w", uuid: "Actor.x.ActiveEffect.y", coreVersion: "14", systemId: "s" }
       });
       expect(createdEntries[0]).not.toHaveProperty("ownership");
       expect(createdEntries[0].origin).toBe("Item.keepme");
@@ -1052,7 +1031,11 @@ describe("command router", () => {
         createRequest("scene.token.effect.create", {
           sceneId: "scene-1",
           tokenId: "token-a",
-          data: { name: "Token Buff", disabled: false, changes: [{ key: "system.x", mode: 2, value: "1" }] }
+          data: {
+            name: "Token Buff",
+            disabled: false,
+            system: { changes: [{ key: "system.x", type: "add", value: "1" }] }
+          }
         })
       );
       expect(createResponse.ok, JSON.stringify(createResponse.error)).toBe(true);
@@ -1349,7 +1332,11 @@ describe("command router", () => {
           sceneId: "scene-1",
           tokenId: "token-a",
           itemId: "delta-item-1",
-          data: { name: "Flaming", transfer: true, changes: [{ key: "system.x", mode: 2, value: "1" }] }
+          data: {
+            name: "Flaming",
+            transfer: true,
+            system: { changes: [{ key: "system.x", type: "add", value: "1" }] }
+          }
         })
       );
       expect(createResponse.ok, JSON.stringify(createResponse.error)).toBe(true);

@@ -78,7 +78,6 @@ const PREVIEW_FIXTURES = {
   noteId: "note-quest",
   drawingId: "drawing-rect",
   lightId: "light-torch",
-  templateId: "template-fireball",
   regionId: "region-lava",
   levelId: "level-ground",
   behaviorId: "behavior-darkness",
@@ -109,8 +108,6 @@ const PREVIEW_PARAM_OVERRIDES = {
   "user.create": { data: { name: "Scratch Player" } },
   "macro.approve-many": { ids: ["macro-1"] }
 };
-const V14_RELEASE = { version: "14.369", generation: 14 };
-const PREVIEW_RELEASES = { "scene.level.delete": V14_RELEASE, "scene.level.delete-many": V14_RELEASE };
 const PREVIEWS_THE_FAKE_WORLD_REFUSES = ["scene.fog.reset"];
 const PREVIEWS_NO_FOUNDRY_VERSION_SUPPORTS = ["file.delete", "file.move"];
 const PREVIEWS_WITHOUT_A_RESULT = new Set([
@@ -385,7 +382,6 @@ describe("command policy gate", () => {
 
       for (const command of PREVIEWABLE_APPROVE_COMMANDS) {
         const params = { ...previewParams(command, seeded[command]), dryRun: true };
-        globalThis.game.release = PREVIEW_RELEASES[command];
 
         const response = await router().route(createRequest(command, params));
         if (!response.ok) {

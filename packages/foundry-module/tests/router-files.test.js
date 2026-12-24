@@ -997,7 +997,7 @@ describe("command router", () => {
     expect(response.error.message).toMatch(/world is not available/i);
   });
 
-  it("uses the v13 namespaced FilePicker implementation", async () => {
+  it("uses the namespaced FilePicker implementation", async () => {
     const namespacedBrowse = vi.fn(async () => ({ target: "", dirs: [], files: [] }));
     const previousFoundry = globalThis.foundry;
     globalThis.foundry = {

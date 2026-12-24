@@ -5,7 +5,6 @@ import {
   isExternalFileRef,
   splitFilePathQuery
 } from "./file-access.js";
-import { hasSceneLevels } from "./foundry-capabilities.js";
 import { paginate } from "./pagination.js";
 import { getGame } from "./validators.js";
 
@@ -25,14 +24,12 @@ async function runWithConcurrency(items, limit, worker) {
 
 const AUDIT_FIELD_TABLE = Object.freeze({
   scene: {
-    self: { docType: "Scene", fields: ["background.src", "foreground"] },
     embedded: [
       { collection: "tiles", docType: "Tile", fields: ["texture.src"] },
       { collection: "tokens", docType: "Token", fields: ["texture.src"] },
       { collection: "sounds", docType: "AmbientSound", fields: ["path"] },
       { collection: "notes", docType: "Note", fields: ["texture.src"] },
       { collection: "drawings", docType: "Drawing", fields: ["texture"] },
-      { collection: "templates", docType: "MeasuredTemplate", fields: ["texture"] },
       { collection: "levels", docType: "Level", fields: ["background.src", "foreground.src", "fog.src"] }
     ]
   },
@@ -139,7 +136,6 @@ export function collectAuditRefs(game, scopeSet) {
       continue;
     }
     const spec = AUDIT_FIELD_TABLE[scope];
-    const selfSpec = scope === "scene" && hasSceneLevels() ? null : spec.self;
     const collectionName = SCOPE_COLLECTIONS[scope];
     const documents = Array.from(game?.[collectionName] ?? []);
 
@@ -148,9 +144,9 @@ export function collectAuditRefs(game, scopeSet) {
       const docId = document?.id ?? source?._id ?? null;
       const docName = document?.name ?? source?.name ?? null;
 
-      if (selfSpec) {
-        collectFieldRefs(records, source, selfSpec.fields, {
-          docType: selfSpec.docType,
+      if (spec.self) {
+        collectFieldRefs(records, source, spec.self.fields, {
+          docType: spec.self.docType,
           id: docId,
           name: docName
         });

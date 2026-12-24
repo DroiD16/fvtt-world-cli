@@ -173,7 +173,6 @@ export interface SceneFieldOptions {
   width?: number;
   height?: number;
   gridJson?: string;
-  backgroundJson?: string;
   tokenVision?: boolean;
   weather?: string;
   padding?: number;
@@ -181,8 +180,6 @@ export interface SceneFieldOptions {
   shiftY?: number;
   navName?: string;
   thumb?: string;
-  foreground?: string;
-  foregroundElevation?: number;
   sort?: number;
   initialLevel?: string;
   playlist?: string;
@@ -205,7 +202,6 @@ function buildScenePatch(options: SceneFieldOptions) {
     ...numberField("width", options.width),
     ...numberField("height", options.height),
     ...jsonObjectField("grid", options.gridJson, "--grid-json"),
-    ...jsonObjectField("background", options.backgroundJson, "--background-json"),
 
     ...booleanField("tokenVision", options.tokenVision),
     ...truthyStringField("weather", options.weather),
@@ -214,8 +210,6 @@ function buildScenePatch(options: SceneFieldOptions) {
     ...numberField("shiftY", options.shiftY),
     ...truthyStringField("navName", options.navName),
     ...truthyStringField("thumb", options.thumb),
-    ...truthyStringField("foreground", options.foreground),
-    ...numberField("foregroundElevation", options.foregroundElevation),
     ...numberField("sort", options.sort),
     ...truthyStringField("initialLevel", options.initialLevel),
     ...truthyStringField("playlist", options.playlist),

@@ -31,7 +31,7 @@ Use these families to narrow your search, then check their help for supported op
 | Edit world content | `actor`, `item`, `journal`, `scene`, `macro`, `playlist`, `table`, `cards` |
 | Edit embedded content | Nested families such as `actor.item`, `journal.page`, `playlist.sound`, `table.result`, and `*.effect` |
 | Edit scene placeables | `scene.token`, `scene.wall`, `scene.region`, and related families |
-| Edit scene levels (v14) | `scene.level` |
+| Edit scene levels | `scene.level` |
 | Manage encounters | `combat`, `combat.combatant`, `combat.group` |
 | Organize content and access | `folder`, `*.ownership.set`, `user` |
 | Manage chat and settings | `chat`, `setting` |
@@ -70,7 +70,7 @@ fvtt-world-cli scene token get --scene-id <sceneId> --token-id <tokenId> --json
 
 ### Build a scene with levels
 
-On Foundry v14 a scene's maps live on its levels. Pass the levels when you create the scene:
+Each level has its own map. Pass the levels when you create the scene.
 
 ```bash
 fvtt-world-cli scene create --name "Tower" --json \
@@ -86,10 +86,12 @@ update --scene-id <sceneId> --initial-level <levelId>`; `--patch-json '{"initial
 back to the first level. A scene keeps at least one level, so `scene level delete` and `delete-many`
 refuse to remove the last one.
 
-Deleting a level also deletes its tokens and every placeable that exists only on that level. A dry
-run does not list them, so read the scene's placeables before deleting a level.
+Set `background.src`, `foreground.src` and `fog.src` on the level. Set `fog.mode` on the scene
+to control exploration.
 
-[Compatibility](compatibility.md) lists the scene map fields each Foundry version accepts.
+Deleting a level also deletes its tokens and every placeable that exists only on that level. A dry
+run does not list them. Before deleting, check each token's `level` and the other placeables'
+`levels`. An empty `levels` array makes the placeable appear on every level.
 
 ### Look at a scene
 
@@ -100,12 +102,16 @@ fvtt-world-cli canvas pan --fit --json
 fvtt-world-cli canvas capture --out view.png --json
 ```
 
-`scene snapshot` draws the scene's walls, lights, sounds, tokens, regions, drawings, notes and grid
+`scene snapshot` renders the initial level unless you pass `--level-id`. It draws the level's
+walls, lights, sounds, tokens, regions, drawings, notes and grid
 over the background and tiles Foundry renders. It works from document data and changes nothing.
 Foundry computes light, darkness and vision only for what the GM client shows, so `canvas capture`
 saves that screen instead, and `canvas view-scene` and `canvas pan` move it first. A scene switch
 has the side effects listed under [Trust boundary](security.md#trust-boundary). Both image commands
 save the image to a local file and report its path.
+
+`scene thumbnail generate` uses the initial level. Foundry names the saved file by its contents.
+Use the returned path. A changed image can leave the previous file behind.
 
 ### Send a batch of commands
 

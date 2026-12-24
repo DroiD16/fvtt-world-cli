@@ -5,7 +5,7 @@ import { cloneValue } from "./serializers.js";
 
 import { getGame } from "./game-collections.js";
 import {
-  WORLD_DOCUMENT_COLLECTIONS,
+  getWorldDocumentCollection,
   createWorldDocument,
   previewDocumentCreate,
   resolveWorldDocumentClass
@@ -117,7 +117,7 @@ export async function importWorldDocumentFromCompendium(
 
   const source = await getCompendiumDocument(packId, entryId);
 
-  const collection = WORLD_DOCUMENT_COLLECTIONS[documentName]?.();
+  const collection = getWorldDocumentCollection(documentName);
   if (typeof collection?.fromCompendium !== "function") {
     throw createBridgeError(
       ERROR_CODES.BRIDGE_NOT_READY,

@@ -582,8 +582,8 @@ describe("MCP tools", () => {
     }));
     const previousGame = (globalThis as { game?: unknown }).game;
     (globalThis as { game?: unknown }).game = {
-      version: "13.351",
-      release: { version: "13.351", generation: 13 },
+      version: "14.371",
+      release: { version: "14.371", generation: 14 },
       system: { id: "dnd5e", version: "5.3.3" },
       world: { id: "ghosts-of-saltmarsh", title: "Ghosts of Saltmarsh" },
       user: { id: "Gx4sBf3PZ6XzLwQk", name: "Gamemaster", isGM: true },

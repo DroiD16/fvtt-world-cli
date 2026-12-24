@@ -1,7 +1,6 @@
 import { ERROR_CODES, MACRO_EXECUTE_TIMEOUT_DEFAULT_MS } from "../generated/protocol.js";
 import { deriveChatCaptureStatus, startAuthoredChatCapture } from "../lib/chat-capture.js";
 import { filterByFolder } from "../lib/folders.js";
-import { hasMacroApproval } from "../lib/foundry-capabilities.js";
 import { getActorById, getGame, getMacroById, getMacrosCollection } from "../lib/game-collections.js";
 import { getSceneEmbeddedById } from "../lib/scene-embedded.js";
 import { omissionFields, serializeValueWithOmissions } from "../lib/setting-values.js";
@@ -9,7 +8,7 @@ import {
   cloneDocument,
   computeDocumentUpdateDiff,
   createMacro,
-  getWorldDocumentClass,
+  resolveWorldDocumentClass,
   previewDocumentUpdate,
   previewMacroCreate,
   updateWorldDocumentMany
@@ -167,12 +166,12 @@ function resolveMacroScope(scope) {
  * @param {any} token
  */
 function resolveMacroSpeaker(actor, token) {
-  const getSpeaker = /** @type {any} */ (globalThis).ChatMessage?.getSpeaker;
-  if (typeof getSpeaker !== "function") {
+  const ChatMessage = resolveWorldDocumentClass("ChatMessage");
+  if (typeof ChatMessage?.getSpeaker !== "function") {
     return null;
   }
 
-  return getSpeaker.call(globalThis.ChatMessage, {
+  return ChatMessage.getSpeaker({
     ...(actor ? { actor } : null),
     ...(token ? { token } : null)
   });
@@ -289,7 +288,10 @@ function macroRunFailure(error, macroId) {
 }
 
 function assertMacroApprovalSupported() {
-  if (hasMacroApproval()) {
+  if (
+    typeof globalThis.CONST?.MACRO_APPROVAL_REQUIRED === "string" &&
+    globalThis.game?.macros?.documentClass?.schema?.has?.("approver") === true
+  ) {
     return;
   }
 
@@ -480,7 +482,7 @@ export function createMacroHandlers() {
         dryRun: isDryRun(params),
         resolve: (_id, index) => elements[index].macro,
         prepare: (patch) => patch,
-        documentClass: getWorldDocumentClass("Macro"),
+        documentClass: resolveWorldDocumentClass("Macro"),
         diff: (document, patch) => computeDocumentUpdateDiff(document, patch),
         mergePreview: (document, patch) => previewDocumentUpdate(document, patch),
         update: (entries) => updateWorldDocumentMany("Macro", entries, { diff: false }),

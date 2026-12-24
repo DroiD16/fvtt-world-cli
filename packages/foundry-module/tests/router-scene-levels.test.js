@@ -1,11 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createCommandRouter } from "../scripts/command-router.js";
-import { COMMAND_DEFINITIONS, COMMAND_NAMES } from "../scripts/generated/protocol.js";
 import { createDocument, createRequest, installFakeFoundry } from "./helpers/fake-foundry.js";
-
-const V13 = { version: "13.351", generation: 13 };
-const V14 = { version: "14.369", generation: 14 };
 
 function router() {
   return createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
@@ -18,120 +14,10 @@ function scene() {
 describe("scene levels", () => {
   beforeEach(() => {
     installFakeFoundry();
-    globalThis.game.release = V14;
   });
 
-  describe("on v13", () => {
-    beforeEach(() => {
-      globalThis.game.release = V13;
-    });
-
-    it("refuses every scene.level command", async () => {
-      const levelId = "level-ground";
-      const paramsByVerb = {
-        list: {},
-        get: { levelId },
-        create: { data: { name: "Attic" } },
-        update: { levelId, patch: { name: "Attic" } },
-        delete: { levelId },
-        clone: { levelId },
-        "create-many": { data: [{ name: "Attic" }] },
-        "update-many": { patches: [{ id: levelId, patch: { name: "Attic" } }] },
-        "delete-many": { ids: [levelId] }
-      };
-      const commands = COMMAND_NAMES.filter((command) => command.startsWith("scene.level."));
-      expect(commands.map((command) => command.slice("scene.level.".length)).sort()).toEqual(
-        Object.keys(paramsByVerb).sort()
-      );
-
-      for (const command of commands) {
-        const params = { sceneId: "scene-1", ...paramsByVerb[command.slice("scene.level.".length)] };
-        const variants = COMMAND_DEFINITIONS[command].mutation
-          ? [params, { ...params, dryRun: true }]
-          : [params];
-        for (const variant of variants) {
-          const response = await router().route(createRequest(command, variant));
-          expect(response.error?.code, `${command} ${JSON.stringify(variant)}`).toBe("UNSUPPORTED_OPERATION");
-          expect(response.error.details.family).toBe("scene.level");
-        }
-      }
-    });
-
-    it("refuses levels and initialLevel on scene writes", async () => {
-      const created = await router().route(
-        createRequest("scene.create", { data: { name: "Tower", levels: [{ name: "Ground" }] } })
-      );
-      expect(created.error.code).toBe("UNSUPPORTED_OPERATION");
-      expect(created.error.details).toEqual({ family: "scene", fields: ["levels"] });
-
-      for (const command of ["scene.update", "scene.clone"]) {
-        const response = await router().route(
-          createRequest(command, { sceneId: "scene-1", patch: { initialLevel: "level-upper" } })
-        );
-        expect(response.error.code, command).toBe("UNSUPPORTED_OPERATION");
-        expect(response.error.details.fields).toEqual(["initialLevel"]);
-      }
-      expect(globalThis.Scene.create).not.toHaveBeenCalled();
-    });
-
-    it("keeps the scene result in its v13 shape", async () => {
-      const response = await router().route(createRequest("scene.get", { sceneId: "scene-1" }));
-
-      expect(response.result.scene.background.src).toBe("worlds/world-1/maps/dungeon.webp");
-      expect(response.result.scene).toHaveProperty("foreground");
-      expect(response.result.scene).not.toHaveProperty("levels");
-      expect(response.result.scene).not.toHaveProperty("initialLevel");
-    });
-
-    const tile = { width: 100, height: 100 };
-    it.each([
-      ["scene.tile.create", { data: { ...tile, levels: ["level-upper"] } }, ["levels"]],
-      ["scene.tile.create-many", { data: [tile, { ...tile, levels: [] }] }, ["levels"]],
-      ["scene.tile.update", { tileId: "tile-a", patch: { "-=levels": null } }, ["levels"]],
-      [
-        "scene.tile.update-many",
-        { patches: [{ id: "tile-a", patch: { "levels.0": "level-upper" } }] },
-        ["levels"]
-      ],
-      ["scene.tile.clone", { tileId: "tile-a", patch: { "==levels": ["level-upper"] } }, ["levels"]],
-      ["scene.token.create", { data: { name: "Guard", level: "level-upper" } }, ["level"]],
-      ["scene.token.create", { data: { actorId: "actor-1", level: "level-upper" } }, ["level"]],
-      [
-        "scene.token.create-many",
-        { data: [{ actorId: "actor-1", level: "level-upper", levels: ["level-upper"] }] },
-        ["level", "levels"]
-      ],
-      ["scene.token.update", { tokenId: "token-a", patch: { level: "level-upper" } }, ["level"]],
-      [
-        "scene.token.update-many",
-        { patches: [{ id: "token-a", patch: { level: "level-upper" } }] },
-        ["level"]
-      ],
-      ["scene.token.clone", { tokenId: "token-a", patch: { level: "level-upper" } }, ["level"]]
-    ])("refuses placeable level membership in %s %j, real and dry-run", async (command, params, fields) => {
-      const actor = globalThis.game.actors.get("actor-1");
-      const sizes = () => [scene().tiles.size, scene().tokens.size];
-      const before = sizes();
-
-      for (const dryRun of [false, true]) {
-        const response = await router().route(
-          createRequest(command, { sceneId: "scene-1", ...params, dryRun })
-        );
-        expect(response.error?.code, `dryRun ${dryRun}`).toBe("UNSUPPORTED_OPERATION");
-        expect(response.error.details).toMatchObject({
-          family: command.split(".").slice(0, 2).join("."),
-          fields
-        });
-      }
-      expect(actor.getTokenDocument).not.toHaveBeenCalled();
-      expect(scene().createEmbeddedDocuments).not.toHaveBeenCalled();
-      expect(scene().updateEmbeddedDocuments).not.toHaveBeenCalled();
-      expect(sizes()).toEqual(before);
-    });
-  });
-
-  describe("scene results on v14", () => {
-    it("carry the stored levels in stored order and omit the per-level legacy fields", async () => {
+  describe("scene results", () => {
+    it("list levels in stored order and keep map fields on their level", async () => {
       const response = await router().route(createRequest("scene.get", { sceneId: "scene-1" }));
       const result = response.result.scene;
 

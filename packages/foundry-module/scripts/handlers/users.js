@@ -8,24 +8,13 @@ import { filterByName, paginate, serializeUser } from "../lib/serializers.js";
 import {
   createReturnedNothingError,
   previewDocumentCreate,
-  previewDocumentUpdate
+  previewDocumentUpdate,
+  resolveWorldDocumentClass
 } from "../lib/world-docs.js";
 import { applyConfirmedUpdate, assertRequestedWriteStorable } from "../lib/write-confirmation.js";
 import { assertAssignableUserRole, assertKnownUserPermissions, getGame } from "../lib/validators.js";
 
 const FOUNDRY_REFUSAL_PATTERN = /permission|not authorized|not allowed|cannot|last gamemaster/i;
-
-function resolveUserClass() {
-  const DocumentClass = getUsersCollection().documentClass ?? /** @type {any} */ (globalThis).User;
-  if (!DocumentClass) {
-    throw createBridgeError(
-      ERROR_CODES.BRIDGE_NOT_READY,
-      "Foundry User document class is not available; reload the GM client"
-    );
-  }
-
-  return DocumentClass;
-}
 
 /**
  * @param {string} userId
@@ -106,17 +95,10 @@ function assertFoundryAllowsWrite(user, action, changes, command) {
  * @param {Record<string, boolean | null>} requested
  */
 function buildPermissionsPatch(requested) {
-  /** @type {Record<string, unknown>} */
-  const patch = {};
-  for (const [name, value] of Object.entries(requested)) {
-    if (value === null) {
-      patch[`-=${name}`] = null;
-    } else {
-      patch[name] = value;
-    }
-  }
-
-  return patch;
+  const { ForcedDeletion } = /** @type {any} */ (globalThis).foundry.data.operators;
+  return Object.fromEntries(
+    Object.entries(requested).map(([name, value]) => [name, value === null ? new ForcedDeletion() : value])
+  );
 }
 
 /**
@@ -215,12 +197,12 @@ export function createUserHandlers() {
         assertAssignableUserRole(data.role);
       }
 
-      const DocumentClass = resolveUserClass();
+      const DocumentClass = resolveWorldDocumentClass("User");
       if (isDryRun(params)) {
         return dryRunResponse({ user: serializeUser(previewDocumentCreate(DocumentClass, data)) });
       }
 
-      if (typeof DocumentClass.create !== "function") {
+      if (typeof DocumentClass?.create !== "function") {
         throw createBridgeError(
           ERROR_CODES.BRIDGE_NOT_READY,
           "Foundry User creation API is not available; reload the GM client"

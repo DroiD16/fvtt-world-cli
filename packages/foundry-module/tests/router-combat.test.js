@@ -667,43 +667,7 @@ describe("command router", () => {
       expect(globalThis.game.combats.get("combat-1")).toBeTruthy();
     });
 
-    it("REJECTS a supplied `name` on a v13 core, on create AND update, real AND dry-run", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
-      for (const request of [
-        createRequest("combat.create", { data: { name: "Boss fight" } }),
-        createRequest("combat.create", { data: { name: "Boss fight" }, dryRun: true }),
-        createRequest("combat.update", { combatId: "combat-1", patch: { name: "Boss fight" } }),
-        createRequest("combat.update", { combatId: "combat-1", patch: { name: "Boss fight" }, dryRun: true })
-      ]) {
-        const response = await router().route(request);
-        expect(response.ok).toBe(false);
-        expect(response.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
-        expect(response.error.details.fields).toEqual(["name"]);
-        expect(response.error.details.generation).toBe(13);
-        expect(response.error.message).toContain("v14");
-      }
-      expect(globalThis.Combat.create).not.toHaveBeenCalled();
-      expect(globalThis.game.combats.get("combat-1").update).not.toHaveBeenCalled();
-    });
-
-    it("REJECTS a supplied `name` when the generation is UNKNOWN (a v14-only key is dropped silently)", async () => {
-      expect(globalThis.game.release).toBeUndefined();
-      const response = await router().route(createRequest("combat.create", { data: { name: "Boss fight" } }));
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
-      expect(response.error.details.generation).toBeNull();
-      expect(globalThis.Combat.create).not.toHaveBeenCalled();
-    });
-
-    it("rejects a BLANK `name` on v13 too (the gate keys on PRESENCE, not truthiness)", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
-      const response = await router().route(createRequest("combat.create", { data: { name: "" } }));
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
-    });
-
-    it("ACCEPTS `name` on a v14 core and round-trips it through create and update", async () => {
-      globalThis.game.release = { version: "14.365", generation: 14 };
+    it("round-trips the combat name through create and update", async () => {
       const created = await router().route(createRequest("combat.create", { data: { name: "Boss fight" } }));
       expect(created.ok).toBe(true);
       expect(created.result.combat.name).toBe("Boss fight");
@@ -712,15 +676,6 @@ describe("command router", () => {
       );
       expect(updated.ok).toBe(true);
       expect(updated.result.combat.name).toBe("Renamed");
-    });
-
-    it("leaves every OTHER combat field writable on a v13 core (the gate is name-only)", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
-      const response = await router().route(
-        createRequest("combat.update", { combatId: "combat-1", patch: { sort: 8, flags: { x: 1 } } })
-      );
-      expect(response.ok).toBe(true);
-      expect(response.result.combat.sort).toBe(8);
     });
 
     it("REFUSES a whitespace-only `scene` rather than silently unlinking (create + update, both paths)", async () => {
@@ -751,28 +706,6 @@ describe("command router", () => {
         createRequest("combat.update", { combatId: "combat-1", patch: { scene: PADDED_SCENE_A } })
       );
       expect(padded.ok, JSON.stringify(padded.error ?? {})).toBe(true);
-    });
-
-    it("runs the version gate BEFORE the blank-reference refusal (both are INVALID_PARAMS)", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
-      const response = await router().route(
-        createRequest("combat.update", { combatId: "combat-1", patch: { name: "X", scene: "   " } })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
-      expect(response.error.details.fields).toEqual(["name"]);
-      expect(response.error.details.generation).toBe(13);
-    });
-
-    it("runs the version gate BEFORE the scene guard (guard precedence is contract)", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
-
-      const response = await router().route(
-        createRequest("combat.update", { combatId: "combat-1", patch: { name: "X", scene: COMBAT_SCENE_B } })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
-      expect(response.error.details.fields).toEqual(["name"]);
     });
 
     it("serializes concurrent combat mutations (no interleaving between read and write)", async () => {
@@ -944,7 +877,7 @@ describe("command router", () => {
         type: "base",
         system: {},
 
-        roundJoined: null,
+        roundJoined: 1,
         flags: {}
       });
     });
@@ -1264,7 +1197,7 @@ describe("command router", () => {
       expect(response.result.groupInitiativeChanges).toEqual([]);
     });
 
-    it("ALLOWS duplicate combatants for one token (Foundry does — probed live on both versions)", async () => {
+    it("ALLOWS duplicate combatants for one token", async () => {
       const combat = globalThis.game.combats.get("combat-1");
       const data = { tokenId: VALID_ID, sceneId: COMBAT_SCENE_A };
       const first = await router().route(
@@ -1338,15 +1271,14 @@ describe("command router", () => {
       expect(response.result.combatSceneUnlinked).toBe(false);
     });
 
-    const seedV14Combat = (id, overrides = {}) => {
-      const seeded = createCombatDocument(id, { v14Combatants: true, scene: COMBAT_SCENE_A, ...overrides });
+    const seedEncounter = (id, overrides = {}) => {
+      const seeded = createCombatDocument(id, { scene: COMBAT_SCENE_A, ...overrides });
       globalThis.game.combats.set(seeded);
       return seeded;
     };
 
-    it("previews v14's `roundJoined` overwrite on a STARTED encounter, and agrees with the real write", async () => {
-      globalThis.game.release = { version: "14.365", generation: 14 };
-      const combat = seedV14Combat("cbt-rj-started", { round: 3, turn: 0 });
+    it("previews Foundry's `roundJoined` overwrite on a STARTED encounter, and agrees with the real write", async () => {
+      const combat = seedEncounter("cbt-rj-started", { round: 3, turn: 0 });
 
       const supplied = await router().route(
         createRequest("combat.combatant.create", {
@@ -1375,9 +1307,8 @@ describe("command router", () => {
       expect(real.result.combatant.roundJoined).toBe(supplied.result.combatant.roundJoined);
     });
 
-    it("leaves `roundJoined` alone on an UNSTARTED encounter and on a core without the field", async () => {
-      globalThis.game.release = { version: "14.365", generation: 14 };
-      const unstarted = seedV14Combat("cbt-rj-unstarted", { round: 0, turn: null });
+    it("leaves `roundJoined` alone on an UNSTARTED encounter", async () => {
+      const unstarted = seedEncounter("cbt-rj-unstarted", { round: 0, turn: null });
       const supplied = await router().route(
         createRequest("combat.combatant.create", {
           combatId: "cbt-rj-unstarted",
@@ -1392,23 +1323,10 @@ describe("command router", () => {
       );
       expect(omitted.result.combatant.roundJoined).toBe(1);
       expect(unstarted.createEmbeddedDocuments).not.toHaveBeenCalled();
-
-      globalThis.game.release = { version: "13.351", generation: 13 };
-      const v13 = await router().route(
-        createRequest("combat.combatant.create", {
-          combatId: "combat-1",
-          data: { name: "v13" },
-          dryRun: true
-        })
-      );
-      expect(v13.ok, JSON.stringify(v13.error ?? {})).toBe(true);
-      expect(v13.result.combatant.roundJoined).toBeNull();
     });
 
     it("reads the round LIVE for that preview, like core's `_preCreate`, not the source-first stored value", async () => {
-      globalThis.game.release = { version: "14.365", generation: 14 };
-
-      seedV14Combat("cbt-rj-live", { round: 3, turn: 0, derivedRound: 4, derivedTurn: 0 });
+      seedEncounter("cbt-rj-live", { round: 3, turn: 0, derivedRound: 4, derivedTurn: 0 });
       const preview = await router().route(
         createRequest("combat.combatant.create", {
           combatId: "cbt-rj-live",
@@ -1945,48 +1863,7 @@ describe("command router", () => {
       expect(groupless.combatants.size).toBe(1);
     });
 
-    it("gates v14-only `roundJoined` on the core generation, and the VERSION gate runs FIRST", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
-      for (const params of [
-        { combatId: "combat-1", data: { roundJoined: 2 } },
-        { combatId: "combat-1", combatantId: "combatant-1", patch: { roundJoined: 2 } }
-      ]) {
-        const command = "combatantId" in params ? "combat.combatant.update" : "combat.combatant.create";
-        const response = await router().route(createRequest(command, params));
-        expect(response.ok, command).toBe(false);
-        expect(response.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
-        expect(response.error.details.fields).toEqual(["roundJoined"]);
-        expect(response.error.details.generation).toBe(13);
-      }
-
-      const both = await router().route(
-        createRequest("combat.combatant.create", {
-          combatId: "combat-1",
-          data: { roundJoined: 2, group: OTHER_ID }
-        })
-      );
-      expect(both.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
-      expect(both.error.details.fields).toEqual(["roundJoined"]);
-
-      delete globalThis.game.release;
-      const unknown = await router().route(
-        createRequest("combat.combatant.create", { combatId: "combat-1", data: { roundJoined: 2 } })
-      );
-      expect(unknown.ok).toBe(false);
-      expect(unknown.error.details.generation).toBeNull();
-
-      globalThis.game.release = { version: "14.365", generation: 14 };
-      const v14 = await router().route(
-        createRequest("combat.combatant.create", {
-          combatId: "combat-1",
-          data: { roundJoined: 3, name: "Late" }
-        })
-      );
-      expect(v14.ok).toBe(true);
-      expect(v14.result.combatant.roundJoined).toBe(3);
-    });
-
-    it("runs BOTH create guards on the DRY-RUN path, so a preview cannot pass what the real call refuses", async () => {
+    it("rejects an unknown combatant group during a create preview", async () => {
       const combat = globalThis.game.combats.get("combat-1");
 
       const group = await router().route(
@@ -1999,19 +1876,6 @@ describe("command router", () => {
       expect(group.ok).toBe(false);
       expect(group.error.code).toBe(ERROR_CODES.COMBATANT_GROUP_NOT_FOUND);
       expect(group.error.details.knownGroupIds).toEqual([COMBAT_GROUP_A]);
-
-      globalThis.game.release = { version: "13.351", generation: 13 };
-      const version = await router().route(
-        createRequest("combat.combatant.create", {
-          combatId: "combat-1",
-          data: { roundJoined: 3 },
-          dryRun: true
-        })
-      );
-      expect(version.ok).toBe(false);
-      expect(version.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
-      expect(version.error.details.fields).toEqual(["roundJoined"]);
-      expect(version.error.details.generation).toBe(13);
 
       expect(combat.combatants.size).toBe(2);
       expect(combat.createEmbeddedDocuments).not.toHaveBeenCalled();
@@ -3291,7 +3155,7 @@ describe("command router", () => {
       expect(combat.combatants.get("cbt-roll-c")._source.initiative).toBeNull();
     });
 
-    it("combat.roll-initiative sends an explicit roll mode in the PER-VERSION placement", async () => {
+    it("combat.roll-initiative sets messageMode and correlates each chat message", async () => {
       const combat = seedCombat("cbt-roll-mode", { round: 1, turn: 0 });
       const rollGm = (idempotencyKey) =>
         router().route(
@@ -3302,48 +3166,29 @@ describe("command router", () => {
             idempotencyKey
           })
         );
-      const v13Response = await rollGm("roll-mode-1");
+      const first = await rollGm("roll-mode-1");
 
-      expect(combat.lastRollInitiativeOptions.messageMode).toBeUndefined();
-      expect(combat.lastRollInitiativeOptions.messageOptions.rollMode).toBe("gmroll");
+      expect(combat.lastRollInitiativeOptions.messageMode).toBe("gm");
+      expect(combat.lastRollInitiativeOptions.messageOptions.rollMode).toBeUndefined();
 
       const flags = combat.lastRollInitiativeOptions.messageOptions.flags;
       expect(Object.keys(flags)).toEqual(["fvtt-world-cli"]);
       expect(typeof flags["fvtt-world-cli"].correlationId).toBe("string");
-      expect(v13Response.result.chatMessages.status).toBe("captured");
-      expect(v13Response.result.chatMessages.ids).toHaveLength(1);
+      expect(first.result.chatMessages.status).toBe("captured");
+      expect(first.result.chatMessages.ids).toHaveLength(1);
 
-      const v13ExplicitCorrelation = flags["fvtt-world-cli"].correlationId;
-      globalThis.game.release = { version: "13.351", generation: 13 };
-      try {
-        combat.combatants.get("cbt-roll-mode-a")._source.initiative = null;
-        combat.combatants.get("cbt-roll-mode-a").initiative = null;
-        const v13ExplicitResponse = await rollGm("roll-mode-13");
-        expect(combat.lastRollInitiativeOptions.messageMode).toBeUndefined();
-        expect(combat.lastRollInitiativeOptions.messageOptions.rollMode).toBe("gmroll");
-        const explicitFlags = combat.lastRollInitiativeOptions.messageOptions.flags;
-        expect(explicitFlags["fvtt-world-cli"].correlationId).not.toBe(v13ExplicitCorrelation);
-        expect(v13ExplicitResponse.result.chatMessages.status).toBe("captured");
-        expect(v13ExplicitResponse.result.chatMessages.ids).toHaveLength(1);
-      } finally {
-        delete globalThis.game.release;
-      }
-
-      globalThis.game.release = { version: "14.365", generation: 14 };
-      try {
-        combat.combatants.get("cbt-roll-mode-a")._source.initiative = null;
-        combat.combatants.get("cbt-roll-mode-a").initiative = null;
-        const v14Response = await rollGm("roll-mode-2");
-        expect(combat.lastRollInitiativeOptions.messageMode).toBe("gm");
-        expect(combat.lastRollInitiativeOptions.messageOptions.rollMode).toBeUndefined();
-        const v14Flags = combat.lastRollInitiativeOptions.messageOptions.flags;
-        expect(Object.keys(v14Flags)).toEqual(["fvtt-world-cli"]);
-        expect(typeof v14Flags["fvtt-world-cli"].correlationId).toBe("string");
-        expect(v14Response.result.chatMessages.status).toBe("captured");
-        expect(v14Response.result.chatMessages.ids).toHaveLength(1);
-      } finally {
-        delete globalThis.game.release;
-      }
+      const firstCorrelation = flags["fvtt-world-cli"].correlationId;
+      combat.combatants.get("cbt-roll-mode-a")._source.initiative = null;
+      combat.combatants.get("cbt-roll-mode-a").initiative = null;
+      const second = await rollGm("roll-mode-2");
+      expect(combat.lastRollInitiativeOptions.messageMode).toBe("gm");
+      expect(combat.lastRollInitiativeOptions.messageOptions.rollMode).toBeUndefined();
+      const secondFlags = combat.lastRollInitiativeOptions.messageOptions.flags;
+      expect(Object.keys(secondFlags)).toEqual(["fvtt-world-cli"]);
+      expect(typeof secondFlags["fvtt-world-cli"].correlationId).toBe("string");
+      expect(secondFlags["fvtt-world-cli"].correlationId).not.toBe(firstCorrelation);
+      expect(second.result.chatMessages.status).toBe("captured");
+      expect(second.result.chatMessages.ids).toHaveLength(1);
     });
 
     it("combat.roll-initiative defaults the mode to public rather than the GM client's setting", async () => {
@@ -3355,7 +3200,7 @@ describe("command router", () => {
           idempotencyKey: "roll-default-1"
         })
       );
-      expect(combat.lastRollInitiativeOptions.messageOptions.rollMode).toBe("publicroll");
+      expect(combat.lastRollInitiativeOptions.messageMode).toBe("public");
     });
 
     it("combat.roll-initiative forwards Foundry's own formula override", async () => {

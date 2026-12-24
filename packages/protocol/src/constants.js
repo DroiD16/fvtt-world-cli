@@ -159,7 +159,6 @@ export const SCENE_SNAPSHOT_LAYERS = Object.freeze([
   "grid",
   "regions",
   "drawings",
-  "templates",
   "walls",
   "lights",
   "sounds",
@@ -295,7 +294,6 @@ export const ERROR_CODES = Object.freeze({
   NOTE_NOT_FOUND: "NOTE_NOT_FOUND",
   DRAWING_NOT_FOUND: "DRAWING_NOT_FOUND",
   LIGHT_NOT_FOUND: "LIGHT_NOT_FOUND",
-  TEMPLATE_NOT_FOUND: "TEMPLATE_NOT_FOUND",
   REGION_NOT_FOUND: "REGION_NOT_FOUND",
 
   REGION_BEHAVIOR_NOT_FOUND: "REGION_BEHAVIOR_NOT_FOUND",

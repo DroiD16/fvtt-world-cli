@@ -530,87 +530,39 @@ describe("fvtt-world-cli commands", () => {
     expect(sendCommand).not.toHaveBeenCalled();
   });
 
-  it("prints `name` in the human drawing/light get and list output, on v14 and absent on v13", async () => {
+  it.each([
+    { family: "drawing", data: { text: "Danger", shape: { type: "r" } }, row: "Danger\t(1,2)\tr\tfalse" },
+    { family: "light", data: { config: { dim: 20, bright: 10 } }, row: "(1,2)\t20/10\tfalse" },
+    { family: "tile", data: { width: 10, height: 20 }, row: "(1,2)\t10x20\thidden=false" },
+    { family: "sound", data: { path: "wind.ogg", radius: 10 }, row: "wind.ogg\t(1,2)\tr=10\thidden=false" }
+  ])("prints the stored name in human scene.$family get and list output", async ({ family, data, row }) => {
     const respond = (result: Record<string, unknown>) =>
       vi.fn(async () => ({
         protocolVersion: "1.0",
         type: "command.response",
         id: "req-1",
         ok: true,
-        result
+        result: { sceneId: "scene-1", ...result }
       }));
 
-    const drawingGet = await runCommand(
-      ["scene", "drawing", "get", "--scene-id", "scene-1", "--drawing-id", "draw-a"],
-      respond({
-        sceneId: "scene-1",
-        drawing: { id: "draw-a", name: "Trap zone", text: "Danger", x: 1, y: 2 }
-      })
-    );
-    expect(drawingGet.error).toBeNull();
-    expect(drawingGet.stdout).toContain("name: Trap zone");
+    const named = { ...data, id: "named", name: "Trap zone", x: 1, y: 2, hidden: false, levels: ["ground"] };
+    const unnamed = { ...named, id: "unnamed", name: null, levels: [] };
+    for (const entry of [named, unnamed]) {
+      const detail = await runCommand(
+        ["scene", family, "get", "--scene-id", "scene-1", `--${family}-id`, entry.id],
+        respond({ [family]: entry })
+      );
+      expect(detail.error).toBeNull();
+      expect(detail.stdout).toContain(`name: ${entry.name ?? ""}\n`);
+    }
 
-    const lightGet = await runCommand(
-      ["scene", "light", "get", "--scene-id", "scene-1", "--light-id", "light-a"],
-      respond({
-        sceneId: "scene-1",
-        light: { id: "light-a", name: "Sconce", x: 1, y: 2, config: { dim: 20 } }
-      })
+    const list = await runCommand(
+      ["scene", family, "list", "--scene-id", "scene-1"],
+      respond({ [`${family}s`]: [named, unnamed], total: 2, hasMore: false })
     );
-    expect(lightGet.error).toBeNull();
-    expect(lightGet.stdout).toContain("name: Sconce");
-
-    const drawingGetV13 = await runCommand(
-      ["scene", "drawing", "get", "--scene-id", "scene-1", "--drawing-id", "draw-a"],
-      respond({ sceneId: "scene-1", drawing: { id: "draw-a", name: null, text: "Danger", x: 1, y: 2 } })
-    );
-    expect(drawingGetV13.stdout).toContain("name: \n");
-    const lightGetV13 = await runCommand(
-      ["scene", "light", "get", "--scene-id", "scene-1", "--light-id", "light-a"],
-      respond({ sceneId: "scene-1", light: { id: "light-a", name: null, x: 1, y: 2, config: { dim: 20 } } })
-    );
-    expect(lightGetV13.stdout).toContain("name: \n");
-
-    const drawingList = await runCommand(
-      ["scene", "drawing", "list", "--scene-id", "scene-1"],
-      respond({
-        sceneId: "scene-1",
-        drawings: [
-          {
-            id: "draw-a",
-            name: "Trap zone",
-            text: "Danger",
-            x: 1,
-            y: 2,
-            shape: { type: "r" },
-            hidden: false
-          },
-          { id: "draw-b", name: null, text: "", x: 3, y: 4, shape: { type: "r" }, hidden: false }
-        ],
-        total: 2,
-        hasMore: false
-      })
-    );
-    expect(drawingList.error).toBeNull();
-    expect(drawingList.stdout).toContain("draw-a\tDanger\t(1,2)\tr\tfalse\tTrap zone");
-
-    expect(drawingList.stdout).toContain("draw-b\t\t(3,4)\tr\tfalse\t(no name)\n");
-
-    const lightList = await runCommand(
-      ["scene", "light", "list", "--scene-id", "scene-1"],
-      respond({
-        sceneId: "scene-1",
-        lights: [
-          { id: "light-a", name: "Sconce", x: 1, y: 2, hidden: false, config: { dim: 20, bright: 10 } },
-          { id: "light-b", name: null, x: 3, y: 4, hidden: false, config: { dim: 5, bright: 2 } }
-        ],
-        total: 2,
-        hasMore: false
-      })
-    );
-    expect(lightList.error).toBeNull();
-    expect(lightList.stdout).toContain("light-a\t(1,2)\t20/10\tfalse\tSconce");
-    expect(lightList.stdout).toContain("light-b\t(3,4)\t5/2\tfalse\t(no name)\n");
+    expect(list.error).toBeNull();
+    expect(list.stdout).toContain(`named\t${row}\tTrap zone\tlevels=ground\n`);
+    expect(list.stdout).toContain(`unnamed\t${row}\t(no name)\tlevels=(all)\n`);
   });
 
   it("renders a compact id/name list for a populated *.get-many human response", async () => {
@@ -2498,12 +2450,10 @@ describe("fvtt-world-cli commands", () => {
           thumbnail: {
             thumb,
 
-            storedPath: "worlds/test/assets/scenes/scene-1-thumb.webp",
+            storedPath: "worlds/test/assets/scenes/thumb-abcdef.webp",
             sizeBytes: 3000,
             outputWidth: 300,
             outputHeight: 100,
-            sourceWidth: 4000,
-            sourceHeight: 3000,
             persisted: true
           }
         }
@@ -2513,17 +2463,16 @@ describe("fvtt-world-cli commands", () => {
     expect(result.error).toBeNull();
     expect(result.stdout).toContain("Generated thumbnail for scene scene-1");
     expect(result.stdout).toContain("output: 300x100");
-    expect(result.stdout).toContain("source: 4000x3000");
     expect(result.stdout).toContain("size: 3000 bytes");
     expect(result.stdout).toContain("persisted: true");
 
-    expect(result.stdout).toContain("stored path: worlds/test/assets/scenes/scene-1-thumb.webp");
+    expect(result.stdout).toContain("stored path: worlds/test/assets/scenes/thumb-abcdef.webp");
 
     expect(result.stdout).not.toContain("AAAA");
     expect(result.stdout).toContain("data URL — read it with --json");
   });
 
-  it("renders a thumbnail dry run and an unreported source size honestly", async () => {
+  it("shows that a thumbnail dry run produces no image", async () => {
     const result = await runCommand(
       ["--dry-run", "scene", "thumbnail", "generate", "--scene-id", "scene-1"],
       vi.fn(async () => ({
@@ -2539,8 +2488,6 @@ describe("fvtt-world-cli commands", () => {
             sizeBytes: null,
             outputWidth: null,
             outputHeight: null,
-            sourceWidth: null,
-            sourceHeight: null,
             persisted: false
           },
           dryRun: true
@@ -2551,7 +2498,6 @@ describe("fvtt-world-cli commands", () => {
     expect(result.error).toBeNull();
     expect(result.stdout).toContain("[dry-run] would generate a thumbnail for scene scene-1");
     expect(result.stdout).toContain("output: n/a (dry run)");
-    expect(result.stdout).toContain("source: not reported by this Foundry version");
     expect(result.stdout).toContain("size: n/a (dry run)");
     expect(result.stdout).toContain("persisted: false");
 
@@ -2719,26 +2665,6 @@ describe("fvtt-world-cli commands", () => {
       expect((result.error as CommanderError).code).toBe("fvtt-world-cli.imageFormatConflict");
     });
 
-    it("tells when Foundry rendered only part of the scene", async () => {
-      const directory = mkdtempSync(join(tmpdir(), "fvtt-world-cli-image-test-"));
-      try {
-        const partial = vi.fn(async (...args: unknown[]) => {
-          const response = await (imageResponse("snapshot") as any)(...args);
-          return { ...response, result: { ...response.result, partialRender: true } };
-        }) as unknown as SendCommandMock;
-
-        const result = await runCommand(
-          ["scene", "snapshot", "--scene-id", "scene1", "--out", join(directory, "scene.png")],
-          partial
-        );
-
-        expect(result.error).toBeNull();
-        expect(result.stdout).toContain("partial render:");
-      } finally {
-        rmSync(directory, { recursive: true, force: true });
-      }
-    });
-
     it("reports an image it could not write as a local file error", async () => {
       const result = await runCommand(
         [
@@ -2862,7 +2788,7 @@ describe("fvtt-world-cli commands", () => {
     );
     expect(get.stdout).toContain("delta: none");
 
-    const emptyV13 = await runCommand(
+    const emptyDelta = await runCommand(
       ["scene", "token", "get", "--scene-id", "scene-1", "--token-id", "tok-3", "--include", "delta"],
       respond({
         sceneId: "scene-1",
@@ -2873,7 +2799,7 @@ describe("fvtt-world-cli commands", () => {
         }
       })
     );
-    expect(emptyV13.stdout).toContain("delta: stored (use --json for values)");
+    expect(emptyDelta.stdout).toContain("delta: stored (use --json for values)");
   });
 
   it("renders duplicateSource next to compendiumSource in human-readable document output", async () => {
@@ -2926,14 +2852,7 @@ describe("fvtt-world-cli commands", () => {
 
   it("renders scene update output in human-readable mode", async () => {
     const result = await runCommand(
-      [
-        "scene",
-        "update",
-        "--scene-id",
-        "scene-1",
-        "--background-json",
-        '{"src":"worlds/world-1/maps/level-2.webp"}'
-      ],
+      ["scene", "update", "--scene-id", "scene-1", "--initial-level", "level-2"],
       vi.fn(async () => ({
         protocolVersion: "1.0",
         type: "command.response",
@@ -2951,9 +2870,7 @@ describe("fvtt-world-cli commands", () => {
             grid: {
               size: 100
             },
-            background: {
-              src: "worlds/world-1/maps/level-2.webp"
-            }
+            initialLevel: "level-2"
           }
         }
       }))
@@ -2961,10 +2878,10 @@ describe("fvtt-world-cli commands", () => {
 
     expect(result.error).toBeNull();
     expect(result.stdout).toContain("name: Dungeon Level 2");
-    expect(result.stdout).toContain('background: {"src":"worlds/world-1/maps/level-2.webp"}');
+    expect(result.stdout).toContain("initial level: level-2");
   });
 
-  it("renders a v14 scene with its levels and a level list in human-readable mode", async () => {
+  it("renders a scene with its levels and a level list in human-readable mode", async () => {
     const levels = [
       { id: "lvl-a", name: "Ground", elevation: { bottom: 0, top: 20 }, sort: 0 },
       { id: "lvl-b", name: "Roof", elevation: { bottom: 20, top: null }, sort: 1 }
@@ -2996,7 +2913,7 @@ describe("fvtt-world-cli commands", () => {
     expect(list.stdout).toContain("lvl-a\tGround\televation=0..20\tsort=0");
   });
 
-  it("renders placeable level membership only when the result carries it", async () => {
+  it("renders token and tile level membership", async () => {
     const respond = (result: unknown) =>
       vi.fn(async () => ({
         protocolVersion: "1.0",
@@ -3005,15 +2922,15 @@ describe("fvtt-world-cli commands", () => {
         ok: true,
         result
       }));
-    const tile = { id: "tile-1", x: 0, y: 0, width: 100, height: 100, hidden: false };
+    const tile = { id: "tile-1", name: "Roof", x: 0, y: 0, width: 100, height: 100, hidden: false };
 
-    const v14Token = await runCommand(
+    const tokenResult = await runCommand(
       ["scene", "token", "get", "--scene-id", "scene-1", "--token-id", "tok-1"],
       respond({ sceneId: "scene-1", token: { id: "tok-1", name: "Guard", level: "lvl-b" } })
     );
-    expect(v14Token.stdout).toContain("level: lvl-b");
+    expect(tokenResult.stdout).toContain("level: lvl-b");
 
-    const v14Tiles = await runCommand(
+    const tileResult = await runCommand(
       ["scene", "tile", "list", "--scene-id", "scene-1"],
       respond({
         sceneId: "scene-1",
@@ -3025,15 +2942,8 @@ describe("fvtt-world-cli commands", () => {
         hasMore: false
       })
     );
-    expect(v14Tiles.stdout).toContain("hidden=false\tlevels=lvl-a,lvl-b");
-    expect(v14Tiles.stdout).toContain("hidden=false\tlevels=(all)");
-
-    const v13Tile = await runCommand(
-      ["scene", "tile", "get", "--scene-id", "scene-1", "--tile-id", "tile-1"],
-      respond({ sceneId: "scene-1", tile })
-    );
-    expect(v13Tile.error).toBeNull();
-    expect(v13Tile.stdout).not.toMatch(/level/);
+    expect(tileResult.stdout).toContain("Roof\tlevels=lvl-a,lvl-b");
+    expect(tileResult.stdout).toContain("Roof\tlevels=(all)");
   });
 
   it("renders file list output in human-readable mode", async () => {
@@ -3326,10 +3236,12 @@ describe("fvtt-world-cli commands", () => {
             origin: "Item.def",
             disabled: false,
             transfer: true,
-            duration: { rounds: 10 },
-            changes: [{ key: "system.attributes.ac.bonus", mode: 2, value: "2" }],
+            start: { time: 300 },
+            showIcon: 0,
+            duration: { value: 10, units: "rounds" },
+            changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }],
             statuses: [],
-            system: { radius: 5 },
+            system: { radius: 5, changes: [{ key: "system.attributes.ac.bonus", type: "add", value: "2" }] },
             flags: {}
           }
         }
@@ -3341,6 +3253,8 @@ describe("fvtt-world-cli commands", () => {
     expect(result.stdout).toContain("name: Aura of Protection");
     expect(result.stdout).toContain("transfer: true");
     expect(result.stdout).toContain("origin: Item.def");
+    expect(result.stdout).toContain("showIcon: 0");
+    expect(result.stdout).toContain('start: {"time":300}');
   });
 
   it("renders applied effect output with provenance", async () => {

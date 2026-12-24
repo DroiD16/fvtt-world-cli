@@ -15,8 +15,6 @@ const FOUNDRY_GLOBALS = [
   "Roll"
 ];
 
-// The bare `AudioHelper` global is a v13 deprecation shim that v14 removed, so both audio reads go
-// through the `foundry.audio` namespace.
 const AUDIO_API_ANCHORS = [
   "foundry?.audio?.AudioHelper?.play?.(",
   "foundry?.audio?.AudioHelper?.getDefaultSoundName"
@@ -149,7 +147,7 @@ function readModuleSource() {
   return sources.join("\n");
 }
 
-describe("Foundry API surface the module depends on (v14 migration checklist)", () => {
+describe("Foundry API surface the module depends on", () => {
   const source = readModuleSource();
 
   it.each(FOUNDRY_GLOBALS)("reads the Foundry global `globalThis.%s`", (name) => {

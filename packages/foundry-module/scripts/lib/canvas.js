@@ -59,7 +59,7 @@ export function assertThumbnailSupported(scene, command) {
 /**
  * @param {any} scene
  * @param {Record<string, unknown>} options
- * @returns {Promise<{ thumb: string, reportedWidth: number | null, reportedHeight: number | null }>}
+ * @returns {Promise<string>}
  */
 export async function renderSceneThumbnail(scene, options) {
   assertThumbnailApiAvailable(scene);
@@ -101,11 +101,7 @@ export async function renderSceneThumbnail(scene, options) {
     );
   }
 
-  return {
-    thumb,
-    reportedWidth: Number.isFinite(result?.width) ? Number(result.width) : null,
-    reportedHeight: Number.isFinite(result?.height) ? Number(result.height) : null
-  };
+  return thumb;
 }
 
 /**
@@ -240,17 +236,12 @@ export function assertSceneViewed(sceneId) {
   }
 }
 
-/** @returns {any} */
-function resolveFogExplorationClass() {
-  return globalThis.CONFIG?.FogExploration?.documentClass ?? globalThis.FogExploration ?? null;
-}
-
 /**
  * @param {string} sceneId
  * @returns {Promise<string[]>}
  */
 export async function queryFogExplorationIds(sceneId) {
-  const documentClass = resolveFogExplorationClass();
+  const documentClass = globalThis.CONFIG?.FogExploration?.documentClass;
   const database = documentClass?.database;
   if (!documentClass || typeof database?.get !== "function") {
     throw createBridgeError(

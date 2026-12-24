@@ -408,7 +408,7 @@ describe("canonicalizeFilePathFields (document FilePath fields)", () => {
     expect(canonicalizeFilePathFields({ img: "https://cdn/x.png?v=2" }, "Item").img).toBe(
       "https://cdn/x.png?v=2"
     );
-    expect(canonicalizeFilePathFields({ foreground: "#tex.webp?v=2" }, "Scene").foreground).toBe(
+    expect(canonicalizeFilePathFields({ foreground: { src: "#tex.webp?v=2" } }, "Level").foreground.src).toBe(
       "#tex.webp?v=2"
     );
   });
@@ -480,27 +480,25 @@ describe("canonicalizeFilePathFields (document FilePath fields)", () => {
     expect(out.prototypeToken.texture.src).toBe("worlds/w/c%20d.png");
   });
 
-  it("canonicalizes scene background.src/foreground/thumb and passes an https bg through", () => {
+  it("canonicalizes level maps and preserves an external scene thumbnail", () => {
     const out = canonicalizeFilePathFields(
       {
         background: { src: "worlds/w/map v2.webp" },
-        foreground: "worlds/w/fg (top).webp",
-        thumb: "https://cdn/x y.png"
+        foreground: { src: "worlds/w/fg (top).webp" }
       },
-      "Scene"
+      "Level"
     );
     expect(out.background.src).toBe("worlds/w/map%20v2.webp");
-    expect(out.foreground).toBe("worlds/w/fg%20(top).webp");
+    expect(out.foreground.src).toBe("worlds/w/fg%20(top).webp");
 
-    expect(out.thumb).toBe("https://cdn/x y.png");
+    expect(canonicalizeFilePathFields({ thumb: "https://cdn/x y.png" }, "Scene").thumb).toBe(
+      "https://cdn/x y.png"
+    );
   });
 
-  it("canonicalizes drawing/template bare `texture` (not `.src`) and sound/playlist `path`", () => {
+  it("canonicalizes drawing bare `texture` (not `.src`) and sound/playlist `path`", () => {
     expect(canonicalizeFilePathFields({ texture: "worlds/w/fill x.png" }, "Drawing").texture).toBe(
       "worlds/w/fill%20x.png"
-    );
-    expect(canonicalizeFilePathFields({ texture: "worlds/w/tpl x.png" }, "MeasuredTemplate").texture).toBe(
-      "worlds/w/tpl%20x.png"
     );
     expect(canonicalizeFilePathFields({ path: "worlds/w/song a.ogg" }, "PlaylistSound").path).toBe(
       "worlds/w/song%20a.ogg"
@@ -536,15 +534,18 @@ describe("canonicalizeFilePathFields (document FilePath fields)", () => {
     expect(canonicalizeFilePathFields(plain, "Note")).toBe(plain);
   });
 
-  it("leaves a scene `foreground` virtual path (leading `#`) untouched", () => {
-    const virtualFg = { foreground: "#some-virtual-texture", background: { src: "worlds/w/m.webp" } };
-    const out = canonicalizeFilePathFields(virtualFg, "Scene");
-    expect(out.foreground).toBe("#some-virtual-texture");
+  it("leaves a level `foreground.src` virtual path (leading `#`) untouched", () => {
+    const virtualFg = {
+      foreground: { src: "#some-virtual-texture" },
+      background: { src: "worlds/w/m.webp" }
+    };
+    const out = canonicalizeFilePathFields(virtualFg, "Level");
+    expect(out.foreground.src).toBe("#some-virtual-texture");
 
     expect(out.background.src).toBe("worlds/w/m.webp");
   });
 
-  it("canonicalizes v13 nested texture leaves: token ring/turnMarker, scene fog.overlay, wall animation", () => {
+  it("canonicalizes the token ring and turn marker, level fog and wall animation", () => {
     const token = canonicalizeFilePathFields(
       {
         texture: { src: "worlds/w/tok a.png" },
@@ -569,11 +570,11 @@ describe("canonicalizeFilePathFields (document FilePath fields)", () => {
     expect(actor.prototypeToken.ring.subject.texture).toBe("worlds/w/pt%20ring.png");
     expect(actor.prototypeToken.turnMarker.src).toBe("worlds/w/pt%20mark.png");
 
-    expect(canonicalizeFilePathFields({ fog: { overlay: "worlds/w/fog a.webp" } }, "Scene").fog.overlay).toBe(
+    expect(canonicalizeFilePathFields({ fog: { src: "worlds/w/fog a.webp" } }, "Level").fog.src).toBe(
       "worlds/w/fog%20a.webp"
     );
-    const virtualFog = { fog: { overlay: "#some-virtual" } };
-    expect(canonicalizeFilePathFields(virtualFog, "Scene")).toBe(virtualFog);
+    const virtualFog = { fog: { src: "#some-virtual" } };
+    expect(canonicalizeFilePathFields(virtualFog, "Level")).toBe(virtualFog);
 
     expect(
       canonicalizeFilePathFields({ animation: { texture: "worlds/w/door x.png" } }, "Wall").animation.texture

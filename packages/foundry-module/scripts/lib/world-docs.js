@@ -5,13 +5,15 @@ import {
   getActorsCollection,
   getCardsCollection,
   getCombatsCollection,
+  getFoldersCollection,
   getItemsCollection,
   getJournalsCollection,
   getMacrosCollection,
   getMessagesCollection,
   getPlaylistsCollection,
   getScenesCollection,
-  getTablesCollection
+  getTablesCollection,
+  getUsersCollection
 } from "./game-collections.js";
 
 export function createReturnedNothingError(subject) {
@@ -35,7 +37,9 @@ export function getCreateResult(results, subject) {
   return document;
 }
 
-export const WORLD_DOCUMENT_COLLECTIONS = Object.freeze({
+const WORLD_DOCUMENT_COLLECTIONS = Object.freeze({
+  Folder: getFoldersCollection,
+  User: getUsersCollection,
   Item: getItemsCollection,
   Actor: getActorsCollection,
   JournalEntry: getJournalsCollection,
@@ -44,14 +48,16 @@ export const WORLD_DOCUMENT_COLLECTIONS = Object.freeze({
   Playlist: getPlaylistsCollection,
   ChatMessage: getMessagesCollection,
   RollTable: getTablesCollection,
-
   Combat: getCombatsCollection,
-
   Cards: getCardsCollection
 });
 
+export function getWorldDocumentCollection(type) {
+  return WORLD_DOCUMENT_COLLECTIONS[type]?.() ?? null;
+}
+
 export function resolveWorldDocumentClass(type) {
-  return WORLD_DOCUMENT_COLLECTIONS[type]().documentClass ?? globalThis[type];
+  return getWorldDocumentCollection(type)?.documentClass ?? null;
 }
 
 export async function createWorldDocument(type, data, { keepId = false } = {}) {
@@ -113,16 +119,6 @@ export async function updateEmbeddedMany(parent, type, entries) {
 export async function deleteEmbeddedMany(parent, type, ids) {
   assertEmbeddedApi(parent, "delete");
   return parent.deleteEmbeddedDocuments(type, ids, { render: true });
-}
-
-/** @param {"Item"|"Actor"|"JournalEntry"} type */
-export function getWorldDocumentCollection(type) {
-  return WORLD_DOCUMENT_COLLECTIONS[type]?.() ?? null;
-}
-
-/** @param {"Item"|"Actor"|"JournalEntry"|"Macro"} type */
-export function getWorldDocumentClass(type) {
-  return (WORLD_DOCUMENT_COLLECTIONS[type] ? resolveWorldDocumentClass(type) : null) ?? null;
 }
 
 export async function createWorldItem(data) {

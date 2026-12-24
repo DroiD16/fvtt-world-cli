@@ -2,8 +2,6 @@ import { ERROR_CODES } from "../generated/protocol.js";
 import { getSceneById } from "../lib/game-collections.js";
 import {
   SCENE_PLACEABLE_KEYS,
-  assertLevelsSupported,
-  assertSceneTemplatesSupported,
   cloneSceneEmbedded,
   createPreparedSceneEmbedded,
   createSceneEmbeddedMany,
@@ -27,8 +25,6 @@ import {
   serializeDrawingSummary,
   serializeLevel,
   serializeLevelSummary,
-  serializeMeasuredTemplate,
-  serializeMeasuredTemplateSummary,
   serializeNote,
   serializeNoteSummary,
   serializeSound,
@@ -43,7 +39,7 @@ import { executeBatchCreate, executeBatchDelete, executeBatchUpdate } from "../l
 import { createBridgeError } from "../lib/errors.js";
 
 /**
- * @param {{ type: keyof typeof SCENE_PLACEABLE_KEYS, notFoundCode: string, serialize: (document: any, params?: any) => any, serializeSummary: (document: any, params?: any) => any, serializePreview?: (preview: any, params: any, stored: any) => any, listFilter?: (rows: any[], params: any) => any[], sequentialCreate?: boolean, prepareCreate?: (data: Record<string, any>, scene: any, params: any) => any, assertSupported?: (scene: any) => void, assertDeleteAllowed?: (scene: any, ids: string[]) => void, summarize?: (document: any) => Record<string, unknown> }} config
+ * @param {{ type: keyof typeof SCENE_PLACEABLE_KEYS, notFoundCode: string, serialize: (document: any, params?: any) => any, serializeSummary: (document: any, params?: any) => any, serializePreview?: (preview: any, params: any, stored: any) => any, listFilter?: (rows: any[], params: any) => any[], sequentialCreate?: boolean, prepareCreate?: (data: Record<string, any>, scene: any, params: any) => any, assertDeleteAllowed?: (scene: any, ids: string[]) => void, summarize?: (document: any) => Record<string, unknown> }} config
  */
 export function createScenePlaceableHandlers({
   type,
@@ -54,7 +50,6 @@ export function createScenePlaceableHandlers({
   listFilter,
   sequentialCreate,
   prepareCreate,
-  assertSupported,
   assertDeleteAllowed,
   summarize
 }) {
@@ -62,12 +57,6 @@ export function createScenePlaceableHandlers({
   const pluralKey = `${resultKey}s`;
   const prefix = `scene.${resultKey}`;
   const idField = `${resultKey}Id`;
-  const resolveScene = (sceneId) => {
-    const scene = getSceneById(sceneId);
-    assertSupported?.(scene);
-    return scene;
-  };
-
   const createCommand = `${prefix}.create-many`;
   const updateCommand = `${prefix}.update-many`;
   const deleteCommand = `${prefix}.delete-many`;
@@ -79,7 +68,7 @@ export function createScenePlaceableHandlers({
 
   return {
     async [`${prefix}.list`](params) {
-      const scene = resolveScene(params.sceneId);
+      const scene = getSceneById(params.sceneId);
       const rows = Array.from(collectionOf(scene) ?? []);
       const filtered = listFilter ? listFilter(rows, params) : rows;
       const { page, total, hasMore } = paginate(filtered, params);
@@ -92,12 +81,11 @@ export function createScenePlaceableHandlers({
     },
 
     async [`${prefix}.get`](params) {
-      assertSupported?.(getSceneById(params.sceneId));
       return { sceneId: params.sceneId, [resultKey]: serialize(storedDocument(params), params) };
     },
 
     async [`${prefix}.create`](params) {
-      const scene = resolveScene(params.sceneId);
+      const scene = getSceneById(params.sceneId);
       const prepared = prepareCreate
         ? await prepareCreate(params.data, scene, params)
         : prepareSceneEmbeddedCreateData(type, params.data);
@@ -112,7 +100,6 @@ export function createScenePlaceableHandlers({
     },
 
     async [`${prefix}.update`](params) {
-      assertSupported?.(getSceneById(params.sceneId));
       const { document, stored } = await updateSceneEmbedded(
         params.sceneId,
         type,
@@ -132,7 +119,6 @@ export function createScenePlaceableHandlers({
     },
 
     async [`${prefix}.clone`](params) {
-      assertSupported?.(getSceneById(params.sceneId));
       const clone = await cloneSceneEmbedded(
         params.sceneId,
         type,
@@ -152,7 +138,7 @@ export function createScenePlaceableHandlers({
     },
 
     async [`${prefix}.delete`](params) {
-      const scene = resolveScene(params.sceneId);
+      const scene = getSceneById(params.sceneId);
       assertDeleteAllowed?.(scene, [params[idField]]);
       await deleteSceneEmbedded(params.sceneId, type, params[idField], notFoundCode, idField, {
         dryRun: isDryRun(params)
@@ -162,7 +148,7 @@ export function createScenePlaceableHandlers({
     },
 
     async [createCommand](params) {
-      const scene = resolveScene(params.sceneId);
+      const scene = getSceneById(params.sceneId);
       const collection = collectionOf(scene);
       const result = await executeBatchCreate({
         command: createCommand,
@@ -181,7 +167,7 @@ export function createScenePlaceableHandlers({
     },
 
     async [updateCommand](params) {
-      const scene = resolveScene(params.sceneId);
+      const scene = getSceneById(params.sceneId);
       const collection = collectionOf(scene);
       const result = await executeBatchUpdate({
         command: updateCommand,
@@ -208,7 +194,7 @@ export function createScenePlaceableHandlers({
     },
 
     async [deleteCommand](params) {
-      const scene = resolveScene(params.sceneId);
+      const scene = getSceneById(params.sceneId);
       assertDeleteAllowed?.(scene, params.ids);
       const collection = collectionOf(scene);
       const result = await executeBatchDelete({
@@ -242,7 +228,8 @@ const STANDARD_SCENE_PLACEABLE_CONFIGS = {
     type: "Tile",
     notFoundCode: ERROR_CODES.TILE_NOT_FOUND,
     serialize: serializeTile,
-    serializeSummary: serializeTileSummary
+    serializeSummary: serializeTileSummary,
+    summarize: summarizePlaceableName
   },
   "scene.wall": {
     type: "Wall",
@@ -257,7 +244,6 @@ const STANDARD_SCENE_PLACEABLE_CONFIGS = {
     notFoundCode: ERROR_CODES.LEVEL_NOT_FOUND,
     serialize: serializeLevel,
     serializeSummary: serializeLevelSummary,
-    assertSupported: () => assertLevelsSupported({ family: "scene.level" }),
     assertDeleteAllowed: assertLevelsRemain,
     summarize: summarizePlaceableName
   },
@@ -281,18 +267,12 @@ const STANDARD_SCENE_PLACEABLE_CONFIGS = {
     serializeSummary: serializeAmbientLightSummary,
     summarize: summarizePlaceableName
   },
-  "scene.template": {
-    type: "MeasuredTemplate",
-    notFoundCode: ERROR_CODES.TEMPLATE_NOT_FOUND,
-    serialize: serializeMeasuredTemplate,
-    serializeSummary: serializeMeasuredTemplateSummary,
-    assertSupported: assertSceneTemplatesSupported
-  },
   "scene.sound": {
     type: "AmbientSound",
     notFoundCode: ERROR_CODES.SOUND_NOT_FOUND,
     serialize: serializeSound,
-    serializeSummary: serializeSoundSummary
+    serializeSummary: serializeSoundSummary,
+    summarize: summarizePlaceableName
   }
 };
 

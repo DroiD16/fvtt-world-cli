@@ -69,7 +69,7 @@ which stored references will point at nothing.
 
 CLI example: global `--dry-run`. MCP example: `params.dryRun: true` where accepted by the schema.
 
-On Foundry v14, scene maps live on levels: pass `levels` in `scene.create`, then use
+Scene maps live on levels. Pass `levels` in `scene.create`, then use
 `scene.level.*`. Level ids in a preview are provisional. Deleting a level also deletes its tokens
 and every placeable only on that level, and the preview does not list them: read the scene's
 placeables (token `level`, others' `levels`) and tell the user what the delete removes before
@@ -138,9 +138,8 @@ An update `INTERNAL_ERROR` with `details.paths` is a stored-vs-requested mismatc
 whitespace, can be accepted as done; report any other difference. The same patch stores the same
 result, so the next request is a different patch or none.
 
-On version mismatch, compare the reported component versions. On Foundry v13, use the 2.0.0
-module and `npm install -g fvtt-world-cli@2.0.0`. On v14, update the older installation. Restart
-the affected clients. All components must come from the same release.
+On version mismatch, compare the reported component versions. Update the older installation and
+restart the affected clients. All components must come from the same release.
 
 ## approval
 

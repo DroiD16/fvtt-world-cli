@@ -166,7 +166,7 @@ function closingParenIndex(text, openIndex) {
 }
 
 // A localizer call is only as good as the key it is handed, and Foundry's Localization#localize
-// returns a string it cannot resolve unchanged (v13 client/helpers/localization.mjs, v14 :435-445), so
+// returns a string it cannot resolve unchanged, so
 // `localize(paired ? "FVTTWORLDCLI.A.B" : "Pair this browser first.")` renders raw English on every
 // locale while spanning the argument as one whole call. Only the key expression is read: a placeholder
 // value belongs to findAuthoredDataValues below, which reads the format data the key is rendered with.
@@ -517,7 +517,7 @@ function findAuthoredProducerTexts(source) {
 
 // Handlebars calls the helper without parentheses, so the script lints above cannot see a template row
 // at all. Foundry's helper formats the string when the row carries hash arguments and localizes it when
-// it does not (v13 client/applications/handlebars.mjs:253-256, v14 :265-269), which makes the hash the
+// it does not, which makes the hash the
 // row's format data: without it a placeholder-bearing string renders its raw braces to the GM.
 // The hash is read as name and value both: a row's value is spliced into the catalog's own sentence
 // exactly as a script's format data is, so `detail="Awaiting handshake"` is the same offence there.

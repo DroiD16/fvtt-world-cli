@@ -228,13 +228,13 @@ describe("policy-gated command output", () => {
     expect(result.stdout).toContain("effective permissions: FILES_UPLOAD");
   });
 
-  it("says a Foundry version that cannot report effective permissions did not report them", async () => {
+  it("distinguishes unavailable effective permissions from an empty set of overrides", async () => {
     const result = await runCommand(
       ["user", "permissions", "set", "--user-id", "user-1", "--permissions-json", '{"FILES_UPLOAD":true}'],
       respond({ userId: "user-1", role: 1, overrides: {}, permissions: null })
     );
 
-    expect(result.stdout).toContain("effective permissions: not reported by this Foundry version");
+    expect(result.stdout).toContain("effective permissions: unavailable");
     expect(result.stdout).toContain("overrides: (none");
   });
 

@@ -259,10 +259,8 @@ command scene update
   opt --shift-y <shiftY> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Background Y shift
   opt --nav-name <navName> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Navigation label
   opt --thumb <thumb> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Thumbnail image path
-  opt --foreground <foreground> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image path (Foundry v13)
-  opt --foreground-elevation <foregroundElevation> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image elevation (Foundry v13)
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Sort order
-  opt --initial-level <initialLevel> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Initial level id (Foundry v14)
+  opt --initial-level <initialLevel> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Initial level id
   opt --playlist <playlistId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked playlist id
   opt --playlist-sound <playlistSoundId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked playlist sound id
   opt --journal <journalId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked journal id
@@ -272,7 +270,6 @@ command scene update
   opt --initial-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene initial view position as JSON object
   opt --transition-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene transition config as JSON object
   opt --grid-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene grid patch as JSON object
-  opt --background-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene background patch as JSON object (Foundry v13)
   opt --patch-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra scene patch fields (e.g. flags) as a JSON object (merged last)
 
 command scene create
@@ -294,8 +291,6 @@ command scene create
   opt --shift-y <shiftY> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Background Y shift
   opt --nav-name <navName> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Navigation label
   opt --thumb <thumb> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Thumbnail image path
-  opt --foreground <foreground> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image path (Foundry v13)
-  opt --foreground-elevation <foregroundElevation> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image elevation (Foundry v13)
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Sort order
   opt --playlist <playlistId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked playlist id
   opt --playlist-sound <playlistSoundId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked playlist sound id
@@ -306,7 +301,6 @@ command scene create
   opt --initial-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene initial view position as JSON object
   opt --transition-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene transition config as JSON object
   opt --grid-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene grid as JSON object
-  opt --background-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene background as JSON object (Foundry v13)
   opt --data-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra scene fields (e.g. flags) as a JSON object (merged last)
 
 command scene clone
@@ -329,10 +323,8 @@ command scene clone
   opt --shift-y <shiftY> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Background Y shift
   opt --nav-name <navName> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Navigation label
   opt --thumb <thumb> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Thumbnail image path
-  opt --foreground <foreground> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image path (Foundry v13)
-  opt --foreground-elevation <foregroundElevation> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Foreground image elevation (Foundry v13)
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Sort order
-  opt --initial-level <initialLevel> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Initial level id (Foundry v14)
+  opt --initial-level <initialLevel> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Initial level id
   opt --playlist <playlistId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked playlist id
   opt --playlist-sound <playlistSoundId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked playlist sound id
   opt --journal <journalId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Linked journal id
@@ -342,7 +334,6 @@ command scene clone
   opt --initial-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene initial view position as JSON object
   opt --transition-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene transition config as JSON object
   opt --grid-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene grid override as JSON object
-  opt --background-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene background override as JSON object (Foundry v13)
   opt --patch-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Override fields for the clone as a JSON object (merged last)
 
 command scene delete
@@ -378,11 +369,11 @@ command scene snapshot
   aliases=[]
   summary=Render a scene to an image with its walls, lights, sounds, tokens, regions, drawings, notes and grid drawn over it.
   opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
-  opt --level-id <levelId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Level to render (Foundry v14; default: the scene's initial level)
+  opt --level-id <levelId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Level to render (default: the scene's initial level)
   opt --size <px> | parser=parsePositiveInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Long side of the image in px (16–2048, default: 1024); an encoded image over 8 MiB is refused
   opt --format <format> | parser=<anonymous> | conflicts=[] | choices=["webp","png"] | required=false | hidden=false | default=- | help=Image format (default: the --out file's .png or .webp extension, otherwise webp)
   opt --out <file> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Write the image to this file (default: <command>-<sceneId>[-<levelId>].<format> in a private fvtt-world-cli directory under the system temp directory, replaced by the next image of the same scene)
-  opt --layers <list> | parser=<anonymous> | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated overlays to draw: grid, regions, drawings, templates (v13), walls, lights, sounds, notes, tokens (default: all)
+  opt --layers <list> | parser=<anonymous> | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Comma-separated overlays to draw: grid, regions, drawings, walls, lights, sounds, notes, tokens (default: all)
   opt --no-layers | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Draw no overlays: only the background and tiles Foundry renders
   opt --token-images | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Draw each token's image inside its box
 
@@ -1022,24 +1013,24 @@ command scene wall delete-many
 
 command scene level
   aliases=[]
-  summary=Scene level commands (Foundry v14)
+  summary=Scene level commands
 
 command scene level list
   aliases=[]
-  summary=List the levels of a Foundry v14 scene.
+  summary=List the levels of a scene.
   opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
   opt --limit <n> | parser=parsePositiveInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Maximum number of entries to return
   opt --offset <n> | parser=parseNonNegativeInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Number of entries to skip before this page
 
 command scene level get
   aliases=[]
-  summary=Read one level of a Foundry v14 scene.
+  summary=Read one level of a scene.
   opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
   opt --level-id <levelId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Level id
 
 command scene level create
   aliases=[]
-  summary=Add a level to a Foundry v14 scene.
+  summary=Add a level to a scene.
   opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
   opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
   opt --data-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Level data as a JSON object (name is required; e.g. elevation/background)
@@ -1283,72 +1274,6 @@ command scene light delete-many
   opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
   opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
   opt --ids <list> | parser=parseIdList | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Comma-separated light ids
-
-command scene template
-  aliases=[]
-  summary=Scene-embedded measured template commands
-
-command scene template list
-  aliases=[]
-  summary=List the measured templates of a scene.
-  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
-  opt --limit <n> | parser=parsePositiveInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Maximum number of entries to return
-  opt --offset <n> | parser=parseNonNegativeInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Number of entries to skip before this page
-
-command scene template get
-  aliases=[]
-  summary=Read one measured template of a scene.
-  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
-  opt --template-id <templateId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Template id
-
-command scene template create
-  aliases=[]
-  summary=Place a measured template on a scene.
-  opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
-  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
-  opt --data-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Template data as a JSON object (e.g. t/x/y/distance)
-
-command scene template update
-  aliases=[]
-  summary=Patch the stored fields of a measured template.
-  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
-  opt --template-id <templateId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Template id
-  opt --patch-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Template patch as a JSON object (e.g. distance/hidden)
-
-command scene template clone
-  aliases=[]
-  summary=Duplicate a measured template on its scene, optionally with field overrides.
-  opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
-  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
-  opt --template-id <templateId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Source template id
-  opt --patch-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Override fields for the clone as a JSON object
-
-command scene template delete
-  aliases=[]
-  summary=Remove a measured template from a scene.
-  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
-  opt --template-id <templateId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Template id
-
-command scene template create-many
-  aliases=[]
-  summary=Create several measured template documents in one request and report each element's outcome.
-  opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
-  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
-  opt --data-json <json> | parser=<anonymous> | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Template data as a JSON ARRAY of objects
-
-command scene template update-many
-  aliases=[]
-  summary=Patch several measured template documents in one request and report each element's outcome.
-  opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
-  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
-  opt --patches-json <json> | parser=<anonymous> | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Template patches as a JSON ARRAY of {"id","patch"} objects
-
-command scene template delete-many
-  aliases=[]
-  summary=Delete several measured template documents in one request and report each element's outcome.
-  opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
-  opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
-  opt --ids <list> | parser=parseIdList | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Comma-separated template ids
 
 command scene region
   aliases=[]
@@ -2342,7 +2267,7 @@ command table draw
   opt --table-id <tableId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Roll table id
   opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=REQUIRED: client-supplied key so a retried draw returns the original result instead of drawing again. Reuse the SAME key across retries of one draw.
   opt --count <n> | parser=parsePositiveInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Number of draw ITERATIONS, max 100 (>1 uses RollTable#drawMany); each iteration can return several rows, so results are not capped at this number
-  opt --roll-mode <mode> | parser=<anonymous> | conflicts=[] | choices=["public","gm","blind","self"] | required=false | hidden=false | default=- | help=Chat visibility of the draw message (translated per Foundry version; default public)
+  opt --roll-mode <mode> | parser=<anonymous> | conflicts=[] | choices=["public","gm","blind","self"] | required=false | hidden=false | default=- | help=Chat visibility of the draw message (default public)
   opt --no-chat | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Do not post Foundry's draw message to chat
   opt --no-recursive | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Do not roll into nested roll-table results
 
@@ -2702,7 +2627,7 @@ command combat create
   aliases=[]
   summary=Create a combat encounter.
   opt --idempotency-key <key> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Client-supplied key so a retried create/upload returns the original result instead of duplicating. Reuse the SAME key across retries of one operation.
-  opt --name <name> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Combat name (v14 only — rejected on v13, where Combat has no name field)
+  opt --name <name> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Combat name
   opt --type <type> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Combat document subtype (default `base`; a system/module may register others)
   opt --scene <sceneId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Scene id to link the combat to
   opt --clear-scene | parser=- | conflicts=["scene"] | choices=- | required=false | hidden=false | default=- | help=Explicitly set scene to null (no linked scene)
@@ -2714,7 +2639,7 @@ command combat update
   aliases=[]
   summary=Patch the stored fields of a combat encounter.
   opt --combat-id <combatId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Combat id
-  opt --name <name> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=New combat name (v14 only — rejected on v13)
+  opt --name <name> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=New combat name
   opt --scene <sceneId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=New linked scene id (must contain every combatant)
   opt --clear-scene | parser=- | conflicts=["scene"] | choices=- | required=false | hidden=false | default=- | help=Explicitly set scene to null (unlink)
   opt --sort <sort> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Sort order
@@ -2789,7 +2714,7 @@ command combat roll-initiative
   opt --all | parser=- | conflicts=["combatantIds","npc"] | choices=- | required=false | hidden=false | default=- | help=Roll every combatant that has no initiative yet (Combat#rollAll)
   opt --npc | parser=- | conflicts=["combatantIds"] | choices=- | required=false | hidden=false | default=- | help=Roll every NPC combatant that has no initiative yet (Combat#rollNPC)
   opt --formula <formula> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Initiative formula override, evaluated by Foundry's own dice parser. THE GAME SYSTEM MAY IGNORE IT: core honours it, but dnd5e drops it for any combatant that HAS an actor (the normal case) and rolls that actor's own initiative instead. `rolled[].initiative` is read from stored state, so check it against the formula you asked for.
-  opt --roll-mode <mode> | parser=<anonymous> | conflicts=[] | choices=["public","gm","blind","self"] | required=false | hidden=false | default=- | help=Chat visibility of the initiative messages (translated per Foundry version; default public). An EXPLICIT mode OVERRIDES Foundry's hidden-combatant privacy default, so `--roll-mode public` PUBLICLY reveals a hidden combatant's initiative.
+  opt --roll-mode <mode> | parser=<anonymous> | conflicts=[] | choices=["public","gm","blind","self"] | required=false | hidden=false | default=- | help=Chat visibility of the initiative messages (default public). An EXPLICIT mode OVERRIDES Foundry's hidden-combatant privacy default, so `--roll-mode public` PUBLICLY reveals a hidden combatant's initiative.
 
 command combat set-initiative
   aliases=[]
@@ -2834,7 +2759,7 @@ command combat combatant create
   opt --defeated <defeated> | parser=parseBoolean | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Mark the combatant defeated
   opt --group <groupId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Combatant group id to join (must be a group of THIS combat)
   opt --clear-group | parser=- | conflicts=["group"] | choices=- | required=false | hidden=false | default=- | help=Explicitly set group to null (no group)
-  opt --round-joined <roundJoined> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Round the combatant joined (v14 only, integer >= 1)
+  opt --round-joined <roundJoined> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Round the combatant joined (integer >= 1)
   opt --system-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Subtype system data as a JSON object
   opt --data-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra combatant fields (e.g. flags) as a JSON object (merged last)
 
@@ -2856,7 +2781,7 @@ command combat combatant update
   opt --defeated <defeated> | parser=parseBoolean | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Defeated state
   opt --group <groupId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Join this combatant group (must be a group of THIS combat)
   opt --clear-group | parser=- | conflicts=["group"] | choices=- | required=false | hidden=false | default=- | help=Leave the current group (group -> null)
-  opt --round-joined <roundJoined> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Round the combatant joined (v14 only)
+  opt --round-joined <roundJoined> | parser=parseNumber | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Round the combatant joined (integer >= 1)
   opt --system-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Subtype system data as a JSON object
   opt --patch-json <json> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Extra combatant patch fields (e.g. flags) as a JSON object (merged last)
 
@@ -3660,4 +3585,4 @@ command canvas view-scene
   aliases=[]
   summary=Switch the scene the GM client views without activating it for players.
   opt --scene-id <sceneId> | parser=- | conflicts=[] | choices=- | required=true | hidden=false | default=- | help=Scene id
-  opt --level-id <levelId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Level to view (Foundry v14)
+  opt --level-id <levelId> | parser=- | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Level to view

@@ -116,8 +116,7 @@ export function assertKnownUserPermissions(permissions) {
   if (unknown.length > 0) {
     throw createBridgeError(
       ERROR_CODES.INVALID_PARAMS,
-      `Foundry does not define the user permission(s) ${unknown.join(", ")}. The permission set differs between ` +
-        `Foundry versions, so details.known lists what this client accepts. Nothing was written`,
+      `Foundry does not define the user permission(s) ${unknown.join(", ")}. details.known lists what this client accepts. Nothing was written`,
       { unknown, known }
     );
   }

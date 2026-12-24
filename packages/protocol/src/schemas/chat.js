@@ -23,7 +23,7 @@ const chatMessageCreateSchema = {
     speaker: freeformObjectSchema,
     whisper: { type: "array", items: { type: "string", minLength: 1 } },
     blind: { type: "boolean" },
-    style: { type: "number", enum: [0, 1, 2, 3] }, // CHAT_MESSAGE_STYLES (verified v13)
+    style: { type: "number", enum: [0, 1, 2, 3] },
     flavor: { type: "string" },
     sound: { type: ["string", "null"], minLength: 1 },
     flags: freeformObjectSchema

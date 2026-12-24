@@ -27,17 +27,12 @@ export function renderSceneDetails(scene: any) {
     `nav order: ${scene?.navOrder ?? 0}`,
     `size: ${scene?.width}x${scene?.height}`,
     `grid: ${JSON.stringify(scene?.grid ?? null)}`,
-    ...(scene && Object.hasOwn(scene, "background")
-      ? [`background: ${JSON.stringify(scene.background ?? null)}`]
-      : []),
     `token vision: ${String(Boolean(scene?.tokenVision))}`,
     `weather: ${scene?.weather ?? ""}`,
-    `playlist: ${scene?.playlist ?? ""}`
+    `playlist: ${scene?.playlist ?? ""}`,
+    `initial level: ${scene?.initialLevel ?? "(first level)"}`
   ];
-  if (scene && Object.hasOwn(scene, "initialLevel")) {
-    lines.push(`initial level: ${scene.initialLevel ?? "(first level)"}`);
-  }
-  for (const level of Array.isArray(scene?.levels) ? scene.levels : []) {
+  for (const level of scene?.levels ?? []) {
     lines.push(`level: ${renderLevelRow(level)}`);
   }
   lines.push(...renderProvenanceLines(scene));
@@ -54,21 +49,9 @@ export function renderSceneDetails(scene: any) {
   return lines.join("\n");
 }
 
-function levelMembership(placeable: any): [string, string] | null {
-  if (placeable && Object.hasOwn(placeable, "level")) return ["level", String(placeable.level)];
-  if (placeable && Object.hasOwn(placeable, "levels"))
-    return ["levels", placeable.levels.join(",") || "(all)"];
-  return null;
-}
-
-function levelMembershipLines(placeable: any): string[] {
-  const membership = levelMembership(placeable);
-  return membership ? [`${membership[0]}: ${membership[1]}`] : [];
-}
-
-export function levelMembershipCell(placeable: any): string {
-  const membership = levelMembership(placeable);
-  return membership ? `\t${membership[0]}=${membership[1]}` : "";
+export function formatLevelIds(levels?: string[]): string {
+  if (!levels) return "(unknown)";
+  return levels.join(",") || "(all)";
 }
 
 export function renderTokenDetails(sceneId: string, token: any) {
@@ -80,7 +63,7 @@ export function renderTokenDetails(sceneId: string, token: any) {
     `actorLink: ${String(Boolean(token?.actorLink))}`,
     `position: (${token?.x ?? 0}, ${token?.y ?? 0})`,
     `elevation: ${token?.elevation ?? 0}`,
-    ...levelMembershipLines(token),
+    `level: ${token?.level ?? "(unknown)"}`,
     `rotation: ${token?.rotation ?? 0}`,
     `hidden: ${String(Boolean(token?.hidden))}`,
     `disposition: ${token?.disposition ?? ""}`,
@@ -152,11 +135,12 @@ export function renderTileDetails(sceneId: string, tile: any) {
   return [
     `scene: ${sceneId}`,
     `id: ${tile?.id}`,
+    `name: ${tile?.name ?? ""}`,
     `position: (${tile?.x ?? 0}, ${tile?.y ?? 0})`,
     `size: ${tile?.width}x${tile?.height}`,
     `rotation: ${tile?.rotation ?? 0}`,
     `elevation: ${tile?.elevation ?? 0}`,
-    ...levelMembershipLines(tile),
+    `levels: ${formatLevelIds(tile?.levels)}`,
     `sort: ${tile?.sort ?? 0}`,
     `hidden: ${String(Boolean(tile?.hidden))}`,
     `locked: ${String(Boolean(tile?.locked))}`,
@@ -168,10 +152,11 @@ export function renderSoundDetails(sceneId: string, sound: any) {
   return [
     `scene: ${sceneId}`,
     `id: ${sound?.id}`,
+    `name: ${sound?.name ?? ""}`,
     `path: ${sound?.path ?? ""}`,
     `position: (${sound?.x ?? 0}, ${sound?.y ?? 0})`,
     `radius: ${sound?.radius ?? 0}`,
-    ...levelMembershipLines(sound),
+    `levels: ${formatLevelIds(sound?.levels)}`,
     `volume: ${sound?.volume ?? ""}`,
     `walls: ${String(Boolean(sound?.walls))}`,
     `easing: ${String(Boolean(sound?.easing))}`,
@@ -205,7 +190,7 @@ export function renderWallDetails(sceneId: string, wall: any) {
     `scene: ${sceneId}`,
     `id: ${wall?.id}`,
     `c: ${JSON.stringify(wall?.c ?? null)}`,
-    ...levelMembershipLines(wall),
+    `levels: ${formatLevelIds(wall?.levels)}`,
     `door: ${wall?.door ?? 0}`,
     `ds: ${wall?.ds ?? 0}`,
     `doorSound: ${wall?.doorSound ?? ""}`,
@@ -229,7 +214,7 @@ export function renderNoteDetails(sceneId: string, note: any) {
     `texture: ${JSON.stringify(note?.texture ?? null)}`,
     `iconSize: ${note?.iconSize ?? ""}`,
     `elevation: ${note?.elevation ?? 0}`,
-    ...levelMembershipLines(note),
+    `levels: ${formatLevelIds(note?.levels)}`,
     `sort: ${note?.sort ?? 0}`,
     `global: ${String(Boolean(note?.global))}`
   ].join("\n");
@@ -239,7 +224,6 @@ export function renderDrawingDetails(sceneId: string, drawing: any) {
   return [
     `scene: ${sceneId}`,
     `id: ${drawing?.id}`,
-
     `name: ${drawing?.name ?? ""}`,
     `author: ${drawing?.author ?? ""}`,
     `text: ${drawing?.text ?? ""}`,
@@ -247,7 +231,7 @@ export function renderDrawingDetails(sceneId: string, drawing: any) {
     `shape: ${JSON.stringify(drawing?.shape ?? null)}`,
     `rotation: ${drawing?.rotation ?? 0}`,
     `elevation: ${drawing?.elevation ?? 0}`,
-    ...levelMembershipLines(drawing),
+    `levels: ${formatLevelIds(drawing?.levels)}`,
     `sort: ${drawing?.sort ?? 0}`,
     `fillColor: ${drawing?.fillColor ?? ""}`,
     `strokeColor: ${drawing?.strokeColor ?? ""}`,
@@ -260,32 +244,15 @@ export function renderLightDetails(sceneId: string, light: any) {
   return [
     `scene: ${sceneId}`,
     `id: ${light?.id}`,
-
     `name: ${light?.name ?? ""}`,
     `position: (${light?.x ?? 0}, ${light?.y ?? 0})`,
     `elevation: ${light?.elevation ?? 0}`,
-    ...levelMembershipLines(light),
+    `levels: ${formatLevelIds(light?.levels)}`,
     `rotation: ${light?.rotation ?? 0}`,
     `walls: ${String(Boolean(light?.walls))}`,
     `vision: ${String(Boolean(light?.vision))}`,
     `config: ${JSON.stringify(light?.config ?? null)}`,
     `hidden: ${String(Boolean(light?.hidden))}`
-  ].join("\n");
-}
-
-export function renderTemplateDetails(sceneId: string, template: any) {
-  return [
-    `scene: ${sceneId}`,
-    `id: ${template?.id}`,
-    `author: ${template?.author ?? ""}`,
-    `t: ${template?.t ?? ""}`,
-    `position: (${template?.x ?? 0}, ${template?.y ?? 0})`,
-    `distance: ${template?.distance ?? 0}`,
-    `direction: ${template?.direction ?? 0}`,
-    `angle: ${template?.angle ?? 0}`,
-    `width: ${template?.width ?? 0}`,
-    `elevation: ${template?.elevation ?? 0}`,
-    `hidden: ${String(Boolean(template?.hidden))}`
   ].join("\n");
 }
 
@@ -297,7 +264,7 @@ export function renderRegionDetails(sceneId: string, region: any) {
     `color: ${region?.color ?? ""}`,
     `visibility: ${region?.visibility ?? ""}`,
     `elevation: ${JSON.stringify(region?.elevation ?? null)}`,
-    ...levelMembershipLines(region),
+    `levels: ${formatLevelIds(region?.levels)}`,
     `shapes: ${JSON.stringify(region?.shapes ?? [])}`,
     `behaviors: ${JSON.stringify(region?.behaviors ?? [])}`,
     `locked: ${String(Boolean(region?.locked))}`

@@ -97,7 +97,7 @@ export function addItemGetIncludeOption(command: Command): Command {
 
 const INITIAL_LEVEL_FIELD: FieldSpec = {
   flag: "--initial-level <initialLevel>",
-  help: "Initial level id (Foundry v14)"
+  help: "Initial level id"
 };
 
 const SCENE_FIELDS: readonly FieldSpec[] = [
@@ -115,12 +115,6 @@ const SCENE_FIELDS: readonly FieldSpec[] = [
   { flag: "--shift-y <shiftY>", help: "Background Y shift", parser: parseNumber },
   { flag: "--nav-name <navName>", help: "Navigation label" },
   { flag: "--thumb <thumb>", help: "Thumbnail image path" },
-  { flag: "--foreground <foreground>", help: "Foreground image path (Foundry v13)" },
-  {
-    flag: "--foreground-elevation <foregroundElevation>",
-    help: "Foreground image elevation (Foundry v13)",
-    parser: parseNumber
-  },
   { flag: "--sort <sort>", help: "Sort order", parser: parseNumber },
   INITIAL_LEVEL_FIELD,
   { flag: "--playlist <playlistId>", help: "Linked playlist id" },
@@ -137,14 +131,6 @@ const SCENE_FIELDS: readonly FieldSpec[] = [
       create: "Scene grid as JSON object",
       update: "Scene grid patch as JSON object",
       clone: "Scene grid override as JSON object"
-    }
-  },
-  {
-    flag: "--background-json <json>",
-    help: {
-      create: "Scene background as JSON object (Foundry v13)",
-      update: "Scene background patch as JSON object (Foundry v13)",
-      clone: "Scene background override as JSON object (Foundry v13)"
     }
   }
 ];
@@ -942,10 +928,7 @@ const COMBATANT_FIELDS: readonly FieldSpec[] = [
   },
   {
     flag: "--round-joined <roundJoined>",
-    help: {
-      create: "Round the combatant joined (v14 only, integer >= 1)",
-      update: "Round the combatant joined (v14 only)"
-    },
+    help: "Round the combatant joined (integer >= 1)",
     parser: parseNumber
   },
   SUBTYPE_SYSTEM_JSON_FIELD

@@ -37,7 +37,6 @@ export const UUID_ROUTES = Object.freeze({
   "Scene.Note": { command: "scene.note.get", idFields: ["sceneId", "noteId"] },
   "Scene.Drawing": { command: "scene.drawing.get", idFields: ["sceneId", "drawingId"] },
   "Scene.AmbientLight": { command: "scene.light.get", idFields: ["sceneId", "lightId"] },
-  "Scene.MeasuredTemplate": { command: "scene.template.get", idFields: ["sceneId", "templateId"] },
   "Scene.Region": { command: "scene.region.get", idFields: ["sceneId", "regionId"] },
   "Scene.Region.RegionBehavior": {
     command: "scene.region.behavior.get",
@@ -80,7 +79,6 @@ const NOT_FOUND_CODES = Object.freeze({
   Note: ERROR_CODES.NOTE_NOT_FOUND,
   Drawing: ERROR_CODES.DRAWING_NOT_FOUND,
   AmbientLight: ERROR_CODES.LIGHT_NOT_FOUND,
-  MeasuredTemplate: ERROR_CODES.TEMPLATE_NOT_FOUND,
   Region: ERROR_CODES.REGION_NOT_FOUND,
   RegionBehavior: ERROR_CODES.REGION_BEHAVIOR_NOT_FOUND,
   JournalEntry: ERROR_CODES.JOURNAL_NOT_FOUND,

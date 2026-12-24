@@ -9,11 +9,12 @@ export function renderEffectDetails(effect: any, prefixLines: string[] = []) {
     `name: ${effect?.name}`,
     `type: ${effect?.type ?? ""}`,
     `img: ${effect?.img ?? ""}`,
-
     `transfer: ${String(Boolean(effect?.transfer))}`,
     `origin: ${effect?.origin ?? ""}`,
     `disabled: ${String(Boolean(effect?.disabled))}`,
     `statuses: ${JSON.stringify(effect?.statuses ?? [])}`,
+    `showIcon: ${effect?.showIcon ?? ""}`,
+    `start: ${JSON.stringify(effect?.start ?? null)}`,
     `duration: ${JSON.stringify(effect?.duration ?? null)}`,
     `changes: ${JSON.stringify(effect?.changes ?? [], null, 2)}`,
     `system: ${JSON.stringify(effect?.system ?? {}, null, 2)}`

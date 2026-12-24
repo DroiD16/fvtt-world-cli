@@ -955,6 +955,34 @@ describe("command router", () => {
     expect(scene.updateEmbeddedDocuments.mock.calls.filter((call) => call[0] === "Wall")).toHaveLength(0);
   });
 
+  it.each(["aaaaaaaaaaaaaaaa", 1234567890123456])(
+    "preserves a repeated single wall level %s when updating the door",
+    async (level) => {
+      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
+      const scene = globalThis.game.scenes.get("scene-1");
+      const wall = scene.walls.get("wall-plain");
+      const levels = [String(level)];
+      wall.levels = levels;
+      const patch = Object.freeze({ levels: level });
+      for (const dryRun of [true, false]) {
+        const scope = { sceneId: scene.id, dryRun };
+        const single = (patch) =>
+          router.route(createRequest("scene.wall.update", { ...scope, wallId: wall.id, patch }));
+        const batch = (patch) =>
+          router.route(
+            createRequest("scene.wall.update-many", { ...scope, patches: [{ id: wall.id, patch }] })
+          );
+        expect((await single(patch)).result.wall).toMatchObject({ levels, door: 0 });
+        expect((await batch(patch)).result.outcomes[0].status).toBe("unchanged");
+        expect((await batch({ ...patch, door: 1 })).result.outcomes[0].status).toBe("updated");
+        expect(wall.door).toBe(dryRun ? 0 : 1);
+        expect((await single({ ...patch, door: 2 })).result.wall).toMatchObject({ levels, door: 2 });
+        expect(wall.door).toBe(dryRun ? 0 : 2);
+        expect(wall.levels).toEqual(levels);
+      }
+    }
+  );
+
   it("scene.wall.update-many refuses an array write this core would SILENTLY DISCARD", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
     const scene = globalThis.game.scenes.get("scene-1");
@@ -984,7 +1012,7 @@ describe("command router", () => {
     expect(scene.updateEmbeddedDocuments.mock.calls.filter((call) => call[0] === "Wall")).toHaveLength(0);
   });
 
-  const modelV14ArrayDrop = (wall) => {
+  const modelArrayDrop = (wall) => {
     wall.constructor.schema = { get: (key) => (key === "c" ? { clean: (value) => value } : null) };
     const realClone = wall.clone;
     wall.clone = vi.fn(async (patch, context) => {
@@ -1004,7 +1032,7 @@ describe("command router", () => {
   it("scene.wall.update-many refuses a DOTTED write into an array field", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
     const scene = globalThis.game.scenes.get("scene-1");
-    modelV14ArrayDrop(scene.walls.get("wall-plain"));
+    modelArrayDrop(scene.walls.get("wall-plain"));
 
     const response = await router.route(
       createRequest("scene.wall.update-many", {
@@ -1023,7 +1051,7 @@ describe("command router", () => {
   it("scene.wall.update-many fires the silently-discarded-array guard under --dry-run too", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
     const scene = globalThis.game.scenes.get("scene-1");
-    modelV14ArrayDrop(scene.walls.get("wall-plain"));
+    modelArrayDrop(scene.walls.get("wall-plain"));
 
     for (const [patch, expected] of [
       [{ c: [1, 2] }, { field: "c", arrayField: "c" }],
@@ -1294,7 +1322,7 @@ describe("command router", () => {
       }
       return out;
     };
-    const modelV13PatchMutation = (wall) => {
+    const modelPatchMutation = (wall) => {
       const realClone = wall.clone;
       wall.clone = vi.fn(async (patch, context) => {
         const copy = await realClone(patch, context);
@@ -1320,8 +1348,8 @@ describe("command router", () => {
 
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
     const scene = globalThis.game.scenes.get("scene-1");
-    modelV13PatchMutation(scene.walls.get("wall-plain"));
-    modelV13PatchMutation(scene.walls.get("wall-secret"));
+    modelPatchMutation(scene.walls.get("wall-plain"));
+    modelPatchMutation(scene.walls.get("wall-secret"));
     const patch = { someModuleKey: 1, "threshold.light": 12, ds: 1 };
 
     await router.route(
@@ -1812,170 +1840,6 @@ describe("command router", () => {
     expect(response.ok).toBe(true);
     expect(response.result.light.id).not.toBe("spoofed");
     expect(response.result.light.config).toEqual({ dim: 5 });
-  });
-
-  it("lists, gets, creates, updates, clones, and deletes scene templates", async () => {
-    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-
-    const listResponse = await router.route(createRequest("scene.template.list", { sceneId: "scene-1" }));
-    expect(listResponse.ok).toBe(true);
-    expect(listResponse.result.templates).toHaveLength(2);
-
-    expect(listResponse.result.templates[0]).toEqual({
-      id: "template-fireball",
-      _id: "template-fireball",
-      t: "circle",
-      x: 500,
-      y: 500,
-      distance: 20,
-      hidden: false
-    });
-
-    const getResponse = await router.route(
-      createRequest("scene.template.get", { sceneId: "scene-1", templateId: "template-fireball" })
-    );
-    expect(getResponse.ok).toBe(true);
-    expect(getResponse.result.template.t).toBe("circle");
-    expect(getResponse.result.template.distance).toBe(20);
-    expect(getResponse.result.template.author).toBe("user-1");
-
-    const createResponse = await router.route(
-      createRequest("scene.template.create", {
-        sceneId: "scene-1",
-        data: { t: "ray", x: 10, y: 20, distance: 30, width: 5 }
-      })
-    );
-    expect(createResponse.ok).toBe(true);
-    expect(createResponse.result.template.t).toBe("ray");
-    expect(createResponse.result.template.width).toBe(5);
-
-    const updateResponse = await router.route(
-      createRequest("scene.template.update", {
-        sceneId: "scene-1",
-        templateId: "template-fireball",
-        patch: { distance: 40 }
-      })
-    );
-    expect(updateResponse.ok).toBe(true);
-    expect(updateResponse.result.template.distance).toBe(40);
-
-    const cloneResponse = await router.route(
-      createRequest("scene.template.clone", {
-        sceneId: "scene-1",
-        templateId: "template-fireball",
-        patch: { x: 999 }
-      })
-    );
-    expect(cloneResponse.ok).toBe(true);
-    expect(cloneResponse.result.template.id).toBe("template-fireball-clone");
-    expect(cloneResponse.result.template.x).toBe(999);
-
-    const deleteResponse = await router.route(
-      createRequest("scene.template.delete", { sceneId: "scene-1", templateId: "template-fireball" })
-    );
-    expect(deleteResponse.ok).toBe(true);
-    expect(deleteResponse.result).toMatchObject({ id: "template-fireball", deleted: true });
-
-    const missing = await router.route(
-      createRequest("scene.template.get", { sceneId: "scene-1", templateId: "template-fireball" })
-    );
-    expect(missing.error.code).toBe("TEMPLATE_NOT_FOUND");
-    expect(missing.error.message).toContain("scene.template.list");
-  });
-
-  it("scene.template create/update dry-run previews without persisting", async () => {
-    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-
-    const createPreview = await router.route(
-      createRequest("scene.template.create", {
-        sceneId: "scene-1",
-        data: { t: "circle", x: 1, y: 2, distance: 5 },
-        dryRun: true
-      })
-    );
-    expect(createPreview.ok).toBe(true);
-    expect(createPreview.result.dryRun).toBe(true);
-    expect(createPreview.result.template.distance).toBe(5);
-
-    const afterCreate = await router.route(createRequest("scene.template.list", { sceneId: "scene-1" }));
-    expect(afterCreate.result.templates).toHaveLength(2);
-
-    const updatePreview = await router.route(
-      createRequest("scene.template.update", {
-        sceneId: "scene-1",
-        templateId: "template-fireball",
-        patch: { distance: 99 },
-        dryRun: true
-      })
-    );
-    expect(updatePreview.ok).toBe(true);
-    expect(updatePreview.result.dryRun).toBe(true);
-    expect(updatePreview.result.template.distance).toBe(99);
-    expect(updatePreview.result).not.toHaveProperty("preview");
-  });
-
-  it("scene.template.create strips protected meta (_id/_stats/ownership) AND author (both spellings, incl. the `user` alias)", async () => {
-    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-
-    const scene = /** @type {any} */ (globalThis.game.scenes.get("scene-1"));
-    const createSpy = vi.spyOn(scene, "createEmbeddedDocuments");
-
-    const response = await router.route(
-      createRequest("scene.template.create", {
-        sceneId: "scene-1",
-        data: {
-          _id: "spoofed",
-          _stats: { createdTime: 1 },
-          ownership: { default: 3 },
-          author: "spoof",
-          user: "spoof",
-          t: "circle",
-          x: 5,
-          y: 5,
-          distance: 10
-        }
-      })
-    );
-    expect(response.ok).toBe(true);
-    expect(response.result.template.id).not.toBe("spoofed");
-    expect(response.result.template.distance).toBe(10);
-
-    const sentData = /** @type {any} */ (createSpy.mock.calls[0][1])[0];
-    expect(sentData).not.toHaveProperty("author");
-    expect(sentData).not.toHaveProperty("user");
-    expect(sentData).not.toHaveProperty("_id");
-    expect(sentData).not.toHaveProperty("_stats");
-    expect(sentData).not.toHaveProperty("ownership");
-    createSpy.mockRestore();
-  });
-
-  it("scene.template.clone keeps the source author and ignores an author in the patch", async () => {
-    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-
-    const originalUserId = globalThis.game.user.id;
-    globalThis.game.user.id = "gm-current";
-    try {
-      const scene = /** @type {any} */ (globalThis.game.scenes.get("scene-1"));
-      const source = scene.templates.get("template-fireball");
-      const sourceAuthor = source.author;
-      const cloneSpy = vi.spyOn(source, "clone");
-
-      const response = await router.route(
-        createRequest("scene.template.clone", {
-          sceneId: "scene-1",
-          templateId: "template-fireball",
-          patch: { x: 5, author: "gm-current" }
-        })
-      );
-      expect(response.ok).toBe(true);
-      const overrides = /** @type {any} */ (cloneSpy.mock.calls[0][0]);
-      expect(overrides).not.toHaveProperty("author");
-      expect(response.result.template.author).toBe(sourceAuthor);
-      expect(sourceAuthor).not.toBe("gm-current");
-      cloneSpy.mockRestore();
-    } finally {
-      globalThis.game.user.id = originalUserId;
-    }
   });
 
   it("lists, gets, creates, updates, clones, and deletes scene regions", async () => {
@@ -2827,88 +2691,8 @@ describe("command router", () => {
     });
   }
 
-  for (const key of ["user", "==user", "-=user", "user.id"]) {
-    it(`scene.template.update strips the author alias "${key}"`, async () => {
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const scene = /** @type {any} */ (globalThis.game.scenes.get("scene-1"));
-      const updateSpy = vi.spyOn(scene, "updateEmbeddedDocuments");
-
-      const response = await router.route(
-        createRequest("scene.template.update", {
-          sceneId: "scene-1",
-          templateId: "template-fireball",
-          patch: { [key]: key.startsWith("-=") ? null : "hahahahahahahaha", distance: 9 }
-        })
-      );
-      expect(response.ok, JSON.stringify(response.error)).toBe(true);
-      const sent = /** @type {any} */ (updateSpy.mock.calls[0][1])[0];
-      expect(sent).toEqual({ _id: "template-fireball", distance: 9 });
-      expect(sent).not.toHaveProperty(key);
-
-      expect(sent).not.toHaveProperty("author");
-      updateSpy.mockRestore();
-    });
-  }
-
-  it("scene.template.update with ONLY the author alias is a legal no-op, not an error", async () => {
-    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-    const scene = /** @type {any} */ (globalThis.game.scenes.get("scene-1"));
-    const updateSpy = vi.spyOn(scene, "updateEmbeddedDocuments");
-
-    const response = await router.route(
-      createRequest("scene.template.update", {
-        sceneId: "scene-1",
-        templateId: "template-fireball",
-        patch: { user: "hahahahahahahaha" }
-      })
-    );
-    expect(response.ok, JSON.stringify(response.error)).toBe(true);
-
-    const sent = /** @type {any} */ (updateSpy.mock.calls[0][1])[0];
-    expect(sent).toEqual({ _id: "template-fireball" });
-    updateSpy.mockRestore();
-  });
-
-  it("scene.template.update-many with ONLY the author alias reports unchanged", async () => {
-    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-    const scene = /** @type {any} */ (globalThis.game.scenes.get("scene-1"));
-    const updateSpy = vi.spyOn(scene, "updateEmbeddedDocuments");
-
-    const response = await router.route(
-      createRequest("scene.template.update-many", {
-        sceneId: "scene-1",
-        patches: [{ id: "template-fireball", patch: { user: "hahahahahahahaha" } }]
-      })
-    );
-    expect(response.ok, JSON.stringify(response.error)).toBe(true);
-    expect(response.result.complete).toBe(true);
-    expect(response.result.outcomes).toEqual([{ index: 0, id: "template-fireball", status: "unchanged" }]);
-
-    expect(updateSpy).not.toHaveBeenCalled();
-    updateSpy.mockRestore();
-  });
-
-  it("scene.template.update-many strips the author alias per element", async () => {
-    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-    const scene = /** @type {any} */ (globalThis.game.scenes.get("scene-1"));
-    const updateSpy = vi.spyOn(scene, "updateEmbeddedDocuments");
-
-    const response = await router.route(
-      createRequest("scene.template.update-many", {
-        sceneId: "scene-1",
-        patches: [{ id: "template-fireball", patch: { user: "hahahahahahahaha", distance: 11 } }]
-      })
-    );
-    expect(response.ok, JSON.stringify(response.error)).toBe(true);
-    const sent = /** @type {any} */ (updateSpy.mock.calls.at(-1)?.[1])[0];
-    expect(sent).toEqual({ _id: "template-fireball", distance: 11 });
-    expect(sent).not.toHaveProperty("user");
-    expect(sent).not.toHaveProperty("author");
-    updateSpy.mockRestore();
-  });
-
   for (const key of ["ownership", "==ownership", "-=ownership", "ownership.user-1"]) {
-    it(`scene.region.update strips "${key}" — the family where ownership is a REAL v14 field`, async () => {
+    it(`scene.region.update strips "${key}"`, async () => {
       const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
       const scene = /** @type {any} */ (globalThis.game.scenes.get("scene-1"));
       const updateSpy = vi.spyOn(scene, "updateEmbeddedDocuments");
@@ -3008,7 +2792,7 @@ describe("command router", () => {
     { label: "a dotted APPEND of an executeScript row", key: "behaviors.0.type", value: "executeScript" },
     { label: "a dotted APPEND of a declarative row", key: "behaviors.0.type", value: "pauseGame" },
     {
-      label: "a dotted patch of an EXISTING row (a silent no-op on both cores)",
+      label: "a dotted patch of an EXISTING row (a silent no-op)",
       key: "behaviors.behavior-darkness.disabled",
       value: true
     },
@@ -3775,7 +3559,7 @@ describe("command router", () => {
       storedType: "executeMacro"
     },
     {
-      label: "a v14 ForcedReplacement operator OBJECT in a plain type",
+      label: "a ForcedReplacement operator OBJECT in a plain type",
       entry: {
         type: { __$OPERATOR$__: "ForcedReplacement", value: "executeScript" },
         system: { source: "alert(1)" }
@@ -4056,32 +3840,6 @@ describe("command router", () => {
     expect(response.error.message).toContain("preCreateRegionBehavior");
     expect(response.error.details).toMatchObject({ regionId: "region-safe" });
     createSpy.mockRestore();
-  });
-
-  it("scene.template.* returns UNSUPPORTED_OPERATION when the Scene schema has no templates collection (v14)", async () => {
-    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-    const scene = /** @type {any} */ (globalThis.game.scenes.get("scene-1"));
-
-    delete scene.templates;
-
-    const list = await router.route(createRequest("scene.template.list", { sceneId: "scene-1" }));
-    expect(list.ok).toBe(false);
-    expect(list.error.code).toBe("UNSUPPORTED_OPERATION");
-
-    const create = await router.route(
-      createRequest("scene.template.create", {
-        sceneId: "scene-1",
-        data: { t: "circle", x: 1, y: 1, distance: 5 }
-      })
-    );
-    expect(create.ok).toBe(false);
-    expect(create.error.code).toBe("UNSUPPORTED_OPERATION");
-
-    const get = await router.route(
-      createRequest("scene.template.get", { sceneId: "scene-1", templateId: "template-fireball" })
-    );
-    expect(get.ok).toBe(false);
-    expect(get.error.code).toBe("UNSUPPORTED_OPERATION");
   });
 
   it("scene.region create/update dry-run previews without persisting", async () => {
@@ -4618,7 +4376,7 @@ describe("token actor deltas", () => {
     effects: [],
     flags: {}
   };
-  const V13_RECREATED = { _id: "token-a", system: {}, items: [], effects: [], flags: {} };
+  const EMPTY_DELTA = { _id: "token-a", system: {}, items: [], effects: [], flags: {} };
 
   /**
    * @param {string} tokenId
@@ -4721,7 +4479,7 @@ describe("token actor deltas", () => {
 
   it.each([
     ["the delta is removed", () => null],
-    ["an empty delta is recreated", () => V13_RECREATED]
+    ["an empty delta is recreated", () => EMPTY_DELTA]
   ])("restores an unlinked token when %s", async (_label, afterRestore) => {
     const { delta, read } = attachDelta("token-a", OVERRIDES, afterRestore);
     const response = await restore();
@@ -4738,10 +4496,10 @@ describe("token actor deltas", () => {
 
   it.each([
     ["no delta is stored", null],
-    ["the stored delta is empty", V13_RECREATED],
+    ["the stored delta is empty", EMPTY_DELTA],
     [
       "the stored delta holds only top-level nulls",
-      { ...V13_RECREATED, name: null, img: null, ownership: null }
+      { ...EMPTY_DELTA, name: null, img: null, ownership: null }
     ]
   ])("is a no-op without calling restore when %s", async (_label, source) => {
     const { delta } = attachDelta("token-a", source);
@@ -4759,7 +4517,7 @@ describe("token actor deltas", () => {
     ["a nested empty array", { system: { traits: { dr: { value: [] } } } }, "system"],
     ["a nested empty object", { flags: { mod: {} } }, "flags"]
   ])("restores a delta holding %s, which Foundry applies to the actor", async (_label, extra, key) => {
-    const { delta, read } = attachDelta("token-a", { ...V13_RECREATED, ...extra });
+    const { delta, read } = attachDelta("token-a", { ...EMPTY_DELTA, ...extra });
     const response = await restore();
     expect(response.ok).toBe(true);
     expect(delta.restore).toHaveBeenCalledTimes(1);

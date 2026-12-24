@@ -39,12 +39,12 @@ See [Commands](docs/commands.md) for command families and usage examples.
 ## Setting up
 
 > [!IMPORTANT]
-> Using Foundry VTT v13? Follow the [v13 installation instructions](#staying-on-foundry-v13) to
-> install the last compatible release.
+> For Foundry VTT v13, use the last compatible release, [2.0.0](https://github.com/DroiD16/fvtt-world-cli/releases/tag/2.0.0).
+> Install its [module manifest](https://github.com/DroiD16/fvtt-world-cli/releases/download/2.0.0/module.json)
+> and run `npm install -g fvtt-world-cli@2.0.0` for the matching CLI and MCP server.
 
-One step always happens in Foundry itself: install the *World CLI for Foundry VTT* module
-(Foundry VTT v13–v14) by pasting this manifest URL into the *Install Module* dialog, then enable
-the module in the target world.
+In Foundry VTT v14, paste this manifest URL into the *Install Module* dialog. Enable
+*World CLI for Foundry VTT* in the target world.
 
 ```
 https://github.com/DroiD16/fvtt-world-cli/releases/latest/download/module.json
@@ -128,38 +128,6 @@ You control which browser connects and which commands the agent may run. The mai
   active world's asset folders and always exclude its manifest, databases, and packs.
 
 [Security](docs/security.md) explains these safeguards and their limits.
-
-## Foundry compatibility
-
-World CLI 2.0.0 brings the full set of core features, including MCP support, to both Foundry VTT
-v13 and v14.
-
-With these features in place, we're retiring support for v13 to simplify the codebase and focus
-future development on newer versions of Foundry.
-
-### Staying on Foundry v13
-
-**2.0.0 is the last release that supports Foundry VTT v13.** Both the CLI and MCP remain available
-in this release.
-
-Paste this manifest URL into Foundry's *Install Module* dialog and enable the module in your world.
-
-```text
-https://github.com/DroiD16/fvtt-world-cli/releases/download/2.0.0/module.json
-```
-
-Install the matching npm package and skill with Node.js 22.12.0 or newer.
-
-```bash
-npm install -g fvtt-world-cli@2.0.0
-fvtt-world-cli skill install
-```
-
-Keep both components at 2.0.0 until you upgrade Foundry. Components from different releases cannot
-connect.
-
-See the [2.0.0 documentation](https://github.com/DroiD16/fvtt-world-cli/tree/2.0.0/docs) for setup
-instructions and version-specific behavior.
 
 ## Documentation
 

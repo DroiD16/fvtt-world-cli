@@ -129,10 +129,9 @@ export function registerTable({ program, dependencies }: RegistrationContext) {
       ).argParser(parsePositiveInt)
     )
     .addOption(
-      new Option(
-        "--roll-mode <mode>",
-        "Chat visibility of the draw message (translated per Foundry version; default public)"
-      ).choices([...TABLE_ROLL_MODES])
+      new Option("--roll-mode <mode>", "Chat visibility of the draw message (default public)").choices([
+        ...TABLE_ROLL_MODES
+      ])
     )
     .option("--no-chat", "Do not post Foundry's draw message to chat")
     .option("--no-recursive", "Do not roll into nested roll-table results")

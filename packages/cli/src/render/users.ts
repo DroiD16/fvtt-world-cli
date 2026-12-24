@@ -46,7 +46,7 @@ export function renderUserPermissionsSetResult(result: any): string {
             .map(([name]) => name)
             .join(", ") || "(none)"
         }`
-      : "effective permissions: not reported by this Foundry version"
+      : "effective permissions: unavailable"
   );
   return lines.join("\n");
 }

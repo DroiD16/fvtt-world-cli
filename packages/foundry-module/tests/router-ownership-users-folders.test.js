@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCommandRouter } from "../scripts/command-router.js";
 
 import { ERROR_CODES } from "../scripts/generated/protocol.js";
+import { ForcedDeletion, ForcedReplacement } from "./helpers/data-field-operators.js";
 
 import {
   createActorDocument,
@@ -62,6 +63,7 @@ describe("user + ownership axis", () => {
   }
 
   beforeEach(() => {
+    installFakeFoundry();
     actor = createActorDocument("actor-own", {
       name: "Valeros",
       type: "character",
@@ -77,10 +79,11 @@ describe("user + ownership axis", () => {
     });
 
     scene = createDocument("scene-own", {
+      levels: [],
       name: "Dungeon",
       ownership: { default: 1 },
       flags: { mymod: { note: "keep" } },
-      _stats: { compendiumSource: OWNERSHIP_SCENE_COMPENDIUM_SOURCE, coreVersion: "13.351" }
+      _stats: { compendiumSource: OWNERSHIP_SCENE_COMPENDIUM_SOURCE, coreVersion: "14.371" }
     });
     macro = createDocument("macro-own", {
       name: "Whisper",
@@ -246,10 +249,9 @@ describe("user + ownership axis", () => {
     );
 
     expect(response.ok, JSON.stringify(response.error ?? {})).toBe(true);
-    expect(actor.update).toHaveBeenCalledWith(
-      { "==ownership": { default: 0, "player-2": 1 } },
-      expect.anything()
-    );
+    const { ownership } = actor.update.mock.calls[0][0];
+    expect(ownership).toBeInstanceOf(ForcedReplacement);
+    expect(ForcedReplacement.get(ownership)).toEqual({ default: 0, "player-2": 1 });
     expect(response.result.actor.ownership).toEqual({ default: 0, "player-2": 1 });
   });
 
@@ -272,8 +274,8 @@ describe("user + ownership axis", () => {
     );
     expect(absent.ok, JSON.stringify(absent.error ?? {})).toBe(true);
     expect(absent.result.actor.ownership).toEqual({ default: 0, "player-1": 2 });
-    expect(actor.update).not.toHaveBeenCalledWith(
-      expect.objectContaining({ "==ownership": expect.anything() }),
+    expect(actor.update).toHaveBeenCalledWith(
+      { ownership: { default: 0, "player-1": 2 } },
       expect.anything()
     );
   });
@@ -451,7 +453,9 @@ describe("user + ownership axis", () => {
 
     expect(response.ok, JSON.stringify(response.error ?? {})).toBe(true);
     const expected = { default: -1, "player-2": -1 };
-    expect(journalPage.update).toHaveBeenCalledWith({ "==ownership": expected }, expect.anything());
+    const { ownership } = journalPage.update.mock.calls[0][0];
+    expect(ownership).toBeInstanceOf(ForcedReplacement);
+    expect(ForcedReplacement.get(ownership)).toEqual(expected);
     expect(response.result.journal.pages.find((p) => p.id === "page-1").ownership).toEqual(expected);
   });
 
@@ -679,7 +683,6 @@ describe("folder management", () => {
 
   it("folder.create accepts the extended field set and returns the full projection", async () => {
     folders.documentClass = makeFolderDocumentClass(vi.fn(async (data) => createDocument("f-new", data)));
-    globalThis.Folder = makeFolderDocumentClass(vi.fn(async (data) => createDocument("f-new", data)));
     const response = await router.route(
       createRequest("folder.create", {
         data: { name: "New", type: "Actor", description: "<p>x</p>", sorting: "m", sort: 5, color: "#123456" }
@@ -693,7 +696,6 @@ describe("folder management", () => {
       sort: 5,
       color: "#123456"
     });
-    delete globalThis.Folder;
   });
 
   it("folder.create rejects a create under a parent already at FOLDER_MAX_DEPTH", async () => {
@@ -864,20 +866,6 @@ describe("folder management", () => {
     expect(badSort.ok).toBe(false);
     expect(badSort.error.code).toBe(ERROR_CODES.INVALID_PARAMS);
     expect(folders.documentClass.create).not.toHaveBeenCalled();
-  });
-
-  it("folder.create dry-run resolves the Folder class the same way the real create does (collection documentClass, then the deprecated global)", async () => {
-    folders.documentClass = undefined;
-    globalThis.Folder = makeFolderDocumentClass(vi.fn(async (data) => createDocument("f-global", data)));
-    try {
-      const response = await router.route(
-        createRequest("folder.create", { data: { name: "Fallback", type: "Actor" }, dryRun: true })
-      );
-      expect(response.ok).toBe(true);
-      expect(response.result.folder).toMatchObject({ id: null, name: "Fallback", description: "" });
-    } finally {
-      delete globalThis.Folder;
-    }
   });
 
   it("folder.update edits fields and clears color via null", async () => {
@@ -2304,6 +2292,10 @@ describe("user write surface", () => {
     );
 
     expect(cleared.ok).toBe(true);
+    expect(users().get("player-1").update).toHaveBeenLastCalledWith(
+      { permissions: { MACRO_SCRIPT: expect.any(ForcedDeletion) } },
+      expect.anything()
+    );
     expect(cleared.result.overrides).toEqual({ FILES_UPLOAD: true, TOKEN_CREATE: true });
     expect(cleared.result.permissions.MACRO_SCRIPT).toBe(true);
   });

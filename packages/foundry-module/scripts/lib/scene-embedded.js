@@ -3,9 +3,8 @@ import { createBridgeError } from "./errors.js";
 import { canonicalizeFilePathFields } from "./file-access.js";
 import { deleteEmbeddedDocument, updateEmbeddedDocument } from "./write-confirmation.js";
 
-import { hasSceneLevels } from "./foundry-capabilities.js";
 import { getActorById, getSceneById } from "./game-collections.js";
-import { payloadKeyField, sanitizeEmbeddedData } from "./sanitize.js";
+import { sanitizeEmbeddedData } from "./sanitize.js";
 import {
   assertRegionBehaviorsAllowed,
   assertRegionBehaviorsSuppliedAsArray
@@ -70,80 +69,9 @@ export const SCENE_PLACEABLE_KEYS = Object.freeze({
   Note: "note",
   Drawing: "drawing",
   AmbientLight: "light",
-  MeasuredTemplate: "template",
   Region: "region",
   Level: "level"
 });
-
-export function assertSceneTemplatesSupported(scene) {
-  const source = typeof scene?.toObject === "function" ? scene.toObject() : scene;
-  if (!source || !("templates" in source)) {
-    throw createBridgeError(
-      ERROR_CODES.UNSUPPORTED_OPERATION,
-      "Measured templates are not a Scene embedded collection in this Foundry version (removed from the Scene schema in v14); scene.template.* is supported on v13 only — on v14 place measured templates through the Foundry UI instead",
-      { family: "scene.template", collection: "MeasuredTemplate" }
-    );
-  }
-}
-
-/** @param {Record<string, unknown>} details */
-export function assertLevelsSupported(details) {
-  if (!hasSceneLevels()) {
-    throw createBridgeError(
-      ERROR_CODES.UNSUPPORTED_OPERATION,
-      "Scene levels exist only on Foundry v14 and later: this Foundry version has no Level document and no `initialLevel` field. On v13 a scene has one map, set through the scene's own `background`, `backgroundColor`, `foreground` and `foregroundElevation` fields",
-      details
-    );
-  }
-}
-
-export function assertSceneLevelsFieldsSupported(data) {
-  if (!data || typeof data !== "object") return;
-  const has = (key) => Object.prototype.hasOwnProperty.call(data, key);
-  const levelFields = ["levels", "initialLevel"].filter(has);
-  if (levelFields.length > 0) {
-    assertLevelsSupported({ family: "scene", fields: levelFields });
-  }
-
-  const supplied = ["foreground", "foregroundElevation", "background", "backgroundColor"].filter(has);
-  if (
-    data.fog &&
-    typeof data.fog === "object" &&
-    (Object.prototype.hasOwnProperty.call(data.fog, "overlay") ||
-      Object.prototype.hasOwnProperty.call(data.fog, "-=overlay"))
-  ) {
-    supplied.push("fog.overlay");
-  }
-  if (supplied.length === 0) return;
-  if (hasSceneLevels()) {
-    throw createBridgeError(
-      ERROR_CODES.UNSUPPORTED_OPERATION,
-      "Foundry v14 stores a scene's background, background color, foreground, foreground elevation and fog overlay on each of its levels, not on the scene, and ignores these scene fields when they are written. Set them on a level instead: through `levels` in scene.create data for a new scene, or with scene.level.update for an existing one (scene.level.list gives the level ids). `fog.mode` and `fog.colors` remain scene fields",
-      { family: "scene", fields: supplied }
-    );
-  }
-}
-
-/**
- * @param {string} type
- * @param {Record<string, any>} data
- */
-function assertPlaceableLevelFieldsSupported(type, data) {
-  if (hasSceneLevels()) return;
-  const fields = [
-    ...new Set(
-      Object.keys(data)
-        .map(payloadKeyField)
-        .filter((field) => field === "level" || field === "levels")
-    )
-  ];
-  if (fields.length === 0) return;
-  throw createBridgeError(
-    ERROR_CODES.UNSUPPORTED_OPERATION,
-    `Placeable level membership exists only on Foundry v14 and later: ${type} documents on this Foundry version have no \`level\` or \`levels\` field, and Foundry would silently discard the value. Remove ${fields.join(" and ")} from the data; on v13 every placeable belongs to the scene's single map. Nothing was written`,
-    { family: `scene.${SCENE_PLACEABLE_KEYS[type]}`, fields }
-  );
-}
 
 /**
  * @param {Record<string, any> | undefined} patch
@@ -163,13 +91,11 @@ export function assertInitialLevelExists(patch, levelIds, details) {
 /**
  * @param {any} scene
  * @param {string | undefined} levelId
- * @param {string} command
  */
-export function resolveSceneLevel(scene, levelId, command) {
+export function resolveSceneLevel(scene, levelId) {
   if (levelId === undefined) {
-    return hasSceneLevels() ? (scene.initialLevel ?? null) : null;
+    return scene.initialLevel;
   }
-  assertLevelsSupported({ family: command, fields: ["levelId"] });
   const level = scene.levels?.get?.(levelId) ?? null;
   if (level) return level;
   const levelIds = Array.from(scene.levels ?? [], (/** @type {any} */ entry) => entry.id);
@@ -204,7 +130,6 @@ export function prepareSceneEmbeddedCreateData(type, data) {
     assertRegionBehaviorsSuppliedAsArray(data);
     assertRegionBehaviorsAllowed(data?.behaviors);
   }
-  assertPlaceableLevelFieldsSupported(type, data);
   return sanitizeEmbeddedData(canonicalizeFilePathFields(data, type));
 }
 
@@ -218,8 +143,25 @@ export function prepareSceneEmbeddedUpdateData(type, patch, existingDocument = n
     assertRegionBehaviorsSuppliedAsArray(patch);
     assertRegionBehaviorsAllowed(patch?.behaviors, existingDocument);
   }
-  assertPlaceableLevelFieldsSupported(type, patch);
-  return sanitizeEmbeddedData(canonicalizeFilePathFields(patch, type), { preserveNestedBehaviorIds: true });
+  const prepared = sanitizeEmbeddedData(canonicalizeFilePathFields(patch, type), {
+    preserveNestedBehaviorIds: true
+  });
+  for (const key of ["levels", "==levels"]) {
+    if (!Object.hasOwn(prepared, key)) continue;
+    const value = prepared[key];
+    const ids = Array.isArray(value) ? value : [value];
+    prepared[key] = ids.map((id) => {
+      if (Number.isInteger(id)) return String(id);
+      const trimmed = typeof id === "string" ? id.trim() : "";
+      if (trimmed) return trimmed;
+      throw createBridgeError(
+        ERROR_CODES.INVALID_PARAMS,
+        `"${key}" expects non-empty string or integer level ids.`,
+        { field: key }
+      );
+    });
+  }
+  return prepared;
 }
 
 /**
@@ -309,7 +251,6 @@ export async function cloneSceneEmbedded(
 ) {
   const { document } = getSceneEmbeddedById(sceneId, type, embeddedId, notFoundCode, idField);
 
-  assertPlaceableLevelFieldsSupported(type, patch);
   const overrides = sanitizeEmbeddedData(canonicalizeFilePathFields(patch ?? {}, type));
 
   if (type === "Region") {
@@ -341,7 +282,6 @@ export async function buildTokenDataFromActor(actorId, overrides, scene) {
  * @param {any} scene
  */
 export async function resolveSceneTokenCreateData(data, scene) {
-  assertPlaceableLevelFieldsSupported("Token", data);
   const { actorId, ...fields } = data ?? {};
   let overrides = fields;
   if (fields.sort === undefined) {

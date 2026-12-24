@@ -186,7 +186,6 @@ const NODE_FIXTURE_IDS = {
   "scene.note": ["scene-1", "note-quest"],
   "scene.drawing": ["scene-1", "drawing-rect"],
   "scene.light": ["scene-1", "light-torch"],
-  "scene.template": ["scene-1", "template-fireball"],
   "scene.region": ["scene-1", "region-lava"],
   "scene.level": ["scene-1", "level-ground"],
   "scene.region.behavior": ["scene-1", "region-lava", "region-lava-behavior-1"],

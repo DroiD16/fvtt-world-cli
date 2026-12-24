@@ -1,4 +1,3 @@
-import { hasSceneLevels } from "./foundry-capabilities.js";
 import { serializePreparedValue } from "./prepared-values.js";
 export { paginate, filterByName, filterByPath } from "./pagination.js";
 
@@ -72,28 +71,6 @@ export function provenanceFields(data) {
 function serializeOwnership(document, data) {
   const ownership = data?.ownership ?? document?.ownership ?? null;
   return ownership && typeof ownership === "object" ? cloneValue(ownership) : {};
-}
-
-function normalizeSceneBackground(scene, data) {
-  const source = data.background ?? scene.background ?? null;
-  if (!source) {
-    return null;
-  }
-
-  return {
-    src: source.src ?? null,
-    offsetX: source.offsetX ?? 0,
-    offsetY: source.offsetY ?? 0,
-    scaleX: source.scaleX ?? 1,
-    scaleY: source.scaleY ?? 1,
-    rotation: source.rotation ?? 0,
-    anchorX: source.anchorX ?? 0,
-    anchorY: source.anchorY ?? 0,
-    fit: source.fit ?? "fill",
-    alphaThreshold: source.alphaThreshold ?? 0,
-
-    tint: source.tint ?? null
-  };
 }
 
 /**
@@ -471,7 +448,7 @@ export function serializeTable(table, { ownership = false } = {}) {
     name: table.name ?? data.name ?? null,
     img: data.img ?? table.img ?? null,
     description: data.description ?? table.description ?? null,
-    formula: data.formula ?? table.formula ?? null, // SOURCE-first scalar: see the v14 note above
+    formula: data.formula ?? table.formula ?? null,
     replacement: data.replacement ?? table.replacement ?? false,
     displayRoll: data.displayRoll ?? table.displayRoll ?? false,
     folder: table.folder?.id ?? table.folder ?? data.folder ?? null,
@@ -491,7 +468,7 @@ export function serializeTableSummary(table) {
     ...identityFields(table, data),
     name: table.name ?? data.name ?? null,
     img: data.img ?? table.img ?? null,
-    formula: data.formula ?? table.formula ?? null, // SOURCE-first (v14 derived-formula note)
+    formula: data.formula ?? table.formula ?? null,
     replacement: data.replacement ?? table.replacement ?? false,
     folder: table.folder?.id ?? table.folder ?? data.folder ?? null,
     resultCount: results.length,
@@ -589,7 +566,7 @@ export function serializeCombat(combat, { turnOrderFrom } = {}) {
   const turns = combatTurnRows(turnOrderDocument, data).map((combatant) => serializeCombatantTurn(combatant));
   return {
     ...identityFields(combat, data),
-    name: data.name ?? combat?.name ?? null, // v14 only; null on v13 (no such field)
+    name: data.name ?? combat?.name ?? null,
     type: data.type ?? combat?.type ?? null,
     system: cloneValue(data.system ?? {}),
 
@@ -882,7 +859,6 @@ export function serializeScene(
   { counts = false, ownership = false, flags = false, provenance = false, levels = false } = {}
 ) {
   const data = documentData(scene);
-  const hasLevels = hasSceneLevels();
   return {
     ...identityFields(scene, data),
     name: scene.name ?? data.name ?? null,
@@ -894,14 +870,6 @@ export function serializeScene(
     height: scene.height ?? data.height ?? null,
 
     grid: cloneValue(data.grid ?? scene.grid ?? null),
-    ...(hasLevels
-      ? {}
-      : {
-          background: normalizeSceneBackground(scene, data),
-          backgroundColor: data.backgroundColor ?? scene.backgroundColor ?? null,
-          foreground: scene.foreground ?? data.foreground ?? null,
-          foregroundElevation: data.foregroundElevation ?? scene.foregroundElevation ?? null
-        }),
     tokenVision: scene.tokenVision ?? data.tokenVision ?? false,
     weather: scene.weather ?? data.weather ?? null,
     padding: scene.padding ?? data.padding ?? null,
@@ -911,7 +879,7 @@ export function serializeScene(
 
     thumb: data.thumb ?? scene.thumb ?? null,
     sort: scene.sort ?? data.sort ?? 0,
-    ...(hasLevels ? { initialLevel: data.initialLevel ?? null } : {}),
+    initialLevel: data.initialLevel ?? null,
 
     playlist: scene.playlist?.id ?? data.playlist ?? null,
     playlistSound: scene.playlistSound?.id ?? data.playlistSound ?? null,
@@ -923,7 +891,7 @@ export function serializeScene(
     initial: cloneValue(data.initial ?? scene.initial ?? null),
     transition: cloneValue(data.transition ?? scene.transition ?? null),
 
-    ...(hasLevels && levels ? { levels: Array.from(scene.levels, serializeLevel) } : {}),
+    ...(levels ? { levels: Array.from(scene.levels, serializeLevel) } : {}),
     ...(flags ? { flags: cloneValue(data.flags ?? {}) } : {}),
 
     ...(provenance ? provenanceFields(data) : {}),
@@ -964,16 +932,13 @@ const SCENE_EMBEDDED_COLLECTION_NAMES = Object.freeze([
   "notes",
   "drawings",
   "lights",
-  "templates",
   "levels",
   "regions"
 ]);
 
 function sceneEmbeddedCounts(scene, data) {
-  const absent = hasSceneLevels() ? "templates" : "levels";
   const counts = {};
   for (const name of SCENE_EMBEDDED_COLLECTION_NAMES) {
-    if (name === absent) continue;
     const source = data?.[name];
     if (Array.isArray(source)) {
       counts[name] = source.length;
@@ -1047,8 +1012,13 @@ export function effectName(effect, data) {
   return effect.name ?? (data ?? documentData(effect))?.name ?? null;
 }
 
+function effectChanges(system) {
+  return Array.isArray(system?.changes) ? system.changes : [];
+}
+
 export function serializeActiveEffect(effect) {
   const data = documentData(effect);
+  const system = cloneValue(data.system ?? {});
   return {
     ...identityFields(effect, data),
     name: effectName(effect, data),
@@ -1056,40 +1026,28 @@ export function serializeActiveEffect(effect) {
     img: data.img ?? effect.img ?? null,
     origin: data.origin ?? effect.origin ?? null,
     disabled: data.disabled ?? effect.disabled ?? false,
-
     transfer: data.transfer ?? effect.transfer ?? false,
-
+    start: cloneValue(data.start ?? null),
     duration: cloneValue(data.duration ?? null),
-    changes: cloneValue(data.changes ?? []),
+    showIcon: data.showIcon ?? null,
+    changes: effectChanges(system),
     statuses: cloneValue(data.statuses ?? []),
     tint: data.tint ?? effect.tint ?? null,
     description: data.description ?? effect.description ?? null,
     sort: data.sort ?? effect.sort ?? 0,
-    system: cloneValue(data.system ?? {}),
+    system,
     flags: cloneValue(data.flags ?? {})
   };
 }
 
-export function serializeCompendiumEffect(rawEffect) {
-  const serialized = serializeActiveEffect(rawEffect);
-
-  if (!Array.isArray(serialized.changes) || serialized.changes.length === 0) {
-    const data = rawEffect?.toObject ? rawEffect.toObject() : (rawEffect ?? {});
-    const nested = data?.system?.changes;
-    if (Array.isArray(nested) && nested.length) serialized.changes = cloneValue(nested);
-  }
-  return serialized;
-}
-
 export function serializeActiveEffectSummary(effect) {
   const data = documentData(effect);
-  const changes = data.changes ?? effect.changes ?? [];
   return {
     ...identityFields(effect, data),
     name: effectName(effect, data),
     disabled: data.disabled ?? effect.disabled ?? false,
     transfer: data.transfer ?? effect.transfer ?? false,
-    changeCount: Array.isArray(changes) ? changes.length : 0,
+    changeCount: effectChanges(data.system).length,
     statuses: cloneValue(data.statuses ?? [])
   };
 }
@@ -1139,24 +1097,6 @@ export function serializeActorSummary(actor) {
     itemCount: actorItems(actor, data).length,
     effectCount: documentEffects(actor, data).length
   };
-}
-
-/**
- * @param {any} data
- * @param {"level" | "levels"} field
- */
-function levelMembership(data, field) {
-  if (!hasSceneLevels()) return {};
-  return field === "level" ? { level: data.level } : { levels: cloneValue(data.levels) };
-}
-
-/**
- * @param {any} token
- * @param {any} [data]
- * @returns {string|null}
- */
-export function tokenName(token, data) {
-  return placeableName(token, data);
 }
 
 /**
@@ -1218,7 +1158,7 @@ export function serializeToken(token, { include } = {}) {
   return {
     ...identityFields(token, data),
     ...storedFields(data, ["delta"]),
-    name: tokenName(token, data),
+    name: placeableName(token, data),
     ...(withDelta ? { delta: storedTokenDelta(token, data) } : {}),
     ...(withPrepared ? { prepared: buildPreparedToken(token) } : {})
   };
@@ -1233,47 +1173,49 @@ export function serializeTokenSummary(token, { include } = {}) {
   const withDelta = Array.isArray(include) && include.includes("delta");
   return {
     ...identityFields(token, data),
-    name: tokenName(token, data),
+    name: placeableName(token, data),
     actorId: data.actorId ?? token.actorId ?? null,
     actorLink: data.actorLink ?? token.actorLink ?? false,
     x: data.x ?? token.x ?? 0,
     y: data.y ?? token.y ?? 0,
-    ...levelMembership(data, "level"),
+    level: data.level,
     hidden: data.hidden ?? token.hidden ?? false,
     ...(withDelta ? { deltaSummary: summarizeTokenDelta(storedTokenDelta(token, data)) } : {})
   };
 }
 
 export function serializeTile(tile) {
-  return serializeStoredDocument(tile);
+  return serializeNamedPlaceable(tile);
 }
 
 export function serializeTileSummary(tile) {
   const data = documentData(tile);
   return {
     ...identityFields(tile, data),
+    name: placeableName(tile, data),
     x: data.x ?? tile.x ?? 0,
     y: data.y ?? tile.y ?? 0,
     width: data.width ?? tile.width ?? null,
     height: data.height ?? tile.height ?? null,
-    ...levelMembership(data, "levels"),
+    levels: cloneValue(data.levels),
     hidden: data.hidden ?? tile.hidden ?? false
   };
 }
 
 export function serializeSound(sound) {
-  return serializeStoredDocument(sound);
+  return serializeNamedPlaceable(sound);
 }
 
 export function serializeSoundSummary(sound) {
   const data = documentData(sound);
   return {
     ...identityFields(sound, data),
+    name: placeableName(sound, data),
     path: data.path ?? sound.path ?? null,
     x: data.x ?? sound.x ?? 0,
     y: data.y ?? sound.y ?? 0,
     radius: data.radius ?? sound.radius ?? 0,
-    ...levelMembership(data, "levels"),
+    levels: cloneValue(data.levels),
     hidden: data.hidden ?? sound.hidden ?? false
   };
 }
@@ -1287,7 +1229,7 @@ export function serializeWallSummary(wall) {
   return {
     ...identityFields(wall, data),
     c: cloneValue(data.c ?? wall.c ?? null),
-    ...levelMembership(data, "levels"),
+    levels: cloneValue(data.levels),
     door: data.door ?? wall.door ?? null,
     ds: data.ds ?? wall.ds ?? null,
     doorSound: data.doorSound ?? wall.doorSound ?? null
@@ -1306,7 +1248,7 @@ export function serializeNoteSummary(note) {
     text: data.text ?? note.text ?? null,
     x: data.x ?? note.x ?? 0,
     y: data.y ?? note.y ?? 0,
-    ...levelMembership(data, "levels"),
+    levels: cloneValue(data.levels),
     entryId: data.entryId ?? note.entryId ?? null,
     texture: { src: texture?.src ?? null },
     iconSize: data.iconSize ?? note.iconSize ?? null
@@ -1326,7 +1268,7 @@ export function serializeDrawingSummary(drawing) {
     text: data.text ?? drawing.text ?? null,
     x: data.x ?? drawing.x ?? 0,
     y: data.y ?? drawing.y ?? 0,
-    ...levelMembership(data, "levels"),
+    levels: cloneValue(data.levels),
     shape: { type: shape?.type ?? null },
     hidden: data.hidden ?? drawing.hidden ?? false
   };
@@ -1344,29 +1286,13 @@ export function serializeAmbientLightSummary(light) {
     name: placeableName(light, data),
     x: data.x ?? light.x ?? 0,
     y: data.y ?? light.y ?? 0,
-    ...levelMembership(data, "levels"),
+    levels: cloneValue(data.levels),
     hidden: data.hidden ?? light.hidden ?? false,
     config: {
       dim: config?.dim ?? null,
       bright: config?.bright ?? null,
       color: config?.color ?? null
     }
-  };
-}
-
-export function serializeMeasuredTemplate(template) {
-  return serializeStoredDocument(template);
-}
-
-export function serializeMeasuredTemplateSummary(template) {
-  const data = documentData(template);
-  return {
-    ...identityFields(template, data),
-    t: data.t ?? template.t ?? null,
-    x: data.x ?? template.x ?? 0,
-    y: data.y ?? template.y ?? 0,
-    distance: data.distance ?? template.distance ?? 0,
-    hidden: data.hidden ?? template.hidden ?? false
   };
 }
 
@@ -1446,7 +1372,7 @@ export function serializeRegionSummary(region) {
     name: placeableName(region, data),
     color: data.color ?? region.color ?? null,
     visibility: data.visibility ?? region.visibility ?? null,
-    ...levelMembership(data, "levels"),
+    levels: cloneValue(data.levels),
     shapesCount: Array.isArray(shapes) ? shapes.length : 0,
     behaviorsCount: Array.isArray(behaviors) ? behaviors.length : 0
   };

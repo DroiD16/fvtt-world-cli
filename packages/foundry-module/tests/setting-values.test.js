@@ -160,7 +160,7 @@ describe("value serializer — omitted kinds", () => {
     expect(error.details).toMatchObject({ reason: "accessor-property", path: "$[1]" });
   });
 
-  it("marks a NON-ENUMERABLE own accessor too — the v13 lazy-subfield shape", () => {
+  it("marks a NON-ENUMERABLE own accessor too", () => {
     const getter = vi.fn(() => "resolved-document");
     const value = { n: 2 };
     Object.defineProperty(value, "user", { get: getter, set() {}, configurable: true });
@@ -171,22 +171,22 @@ describe("value serializer — omitted kinds", () => {
     expect(getter).not.toHaveBeenCalled();
   });
 
-  it("REPORTS a non-enumerable own DATA property — the v13 `readonly` subfield shape", () => {
-    const v13Shape = {};
-    Object.defineProperty(v13Shape, "ro", { value: "locked", writable: false });
-    v13Shape.n = 5;
-    expect(Object.keys(v13Shape)).toEqual(["n"]);
-    expect(JSON.stringify(v13Shape)).toBe('{"n":5}');
-    expect(serialize(v13Shape)).toEqual({ ro: "locked", n: 5 });
+  it("REPORTS a non-enumerable own DATA property", () => {
+    const hiddenField = {};
+    Object.defineProperty(hiddenField, "ro", { value: "locked", writable: false });
+    hiddenField.n = 5;
+    expect(Object.keys(hiddenField)).toEqual(["n"]);
+    expect(JSON.stringify(hiddenField)).toBe('{"n":5}');
+    expect(serialize(hiddenField)).toEqual({ ro: "locked", n: 5 });
 
-    const v14Shape = {};
-    Object.defineProperty(v14Shape, "ro", { value: "locked", writable: false, enumerable: true });
-    v14Shape.n = 5;
-    expect(Object.keys(v14Shape)).toEqual(["ro", "n"]);
-    expect(serialize(v14Shape)).toEqual({ ro: "locked", n: 5 });
+    const visibleField = {};
+    Object.defineProperty(visibleField, "ro", { value: "locked", writable: false, enumerable: true });
+    visibleField.n = 5;
+    expect(Object.keys(visibleField)).toEqual(["ro", "n"]);
+    expect(serialize(visibleField)).toEqual({ ro: "locked", n: 5 });
   });
 
-  it("marks a NON-ENUMERABLE data property holding a FUNCTION — the v13 readonly-thunk shape", () => {
+  it("marks a NON-ENUMERABLE data property holding a FUNCTION", () => {
     const thunk = vi.fn(() => ({ id: "abcdefghij123456" }));
     const value = /** @type {any} */ ({});
     Object.defineProperty(value, "ro", { value: thunk, writable: false });
@@ -539,15 +539,6 @@ describe("value serializer — boxed primitives and Foundry Color", () => {
     expect(serialize(new ColorStub(Number.NaN))).toBe("");
     expect(serialize(new ColorStub(-1))).toBe("");
     expect(serialize(new ColorStub(0x1000000))).toBe("");
-  });
-
-  it("resolves the Color class from the GLOBAL alias too (client.mjs aliases it on both installs)", () => {
-    globalThis.Color = ColorStub;
-    try {
-      expect(serialize(new ColorStub(0x102030))).toBe("#102030");
-    } finally {
-      delete globalThis.Color;
-    }
   });
 
   it("falls back to the NUMERIC value for a Number subclass when no Color class is resolvable", () => {

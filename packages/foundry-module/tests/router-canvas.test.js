@@ -76,7 +76,8 @@ function installImagePipeline() {
 /** @param {any} scene */
 function prepareSnapshotScene(scene) {
   scene.dimensions = { sceneRect: { x: 500, y: 300, width: 4000, height: 3000 }, distancePixels: 20 };
-  scene.backgroundColor = { css: "#202020" };
+  scene.initialLevel = scene.levels.get("level-ground");
+  scene.initialLevel.background.color = { css: "#202020" };
   scene.createThumbnail = vi.fn(async ({ width, height }) => ({
     thumb: base64DataUrl(1200, "image/png"),
     width: 4000,
@@ -85,15 +86,21 @@ function prepareSnapshotScene(scene) {
   }));
   scene.update = vi.fn();
   scene.grid = { isGridless: true, isHexagonal: false, size: 100, sizeX: 100, sizeY: 100 };
+  for (const collection of [
+    scene.lights,
+    scene.sounds,
+    scene.notes,
+    scene.drawings,
+    scene.walls,
+    scene.regions
+  ]) {
+    for (const entry of collection) entry.includedInLevel = () => true;
+  }
   for (const token of scene.tokens) {
+    token.includedInLevel = (id) => id === "level-ground";
     token.getSize = () => ({ width: (token.width ?? 1) * 100, height: (token.height ?? 1) * 100 });
   }
   return scene;
-}
-
-/** @param {number} generation */
-function setGeneration(generation) {
-  globalThis.game.release = { version: `${generation}.0`, generation };
 }
 
 /** @param {boolean} noCanvas */
@@ -118,7 +125,6 @@ describe("scene.snapshot", () => {
 
   beforeEach(() => {
     installFakeFoundry();
-    setGeneration(13);
     pipeline = installImagePipeline();
     scene = prepareSnapshotScene(globalThis.game.scenes.get("scene-1"));
   });
@@ -127,7 +133,12 @@ describe("scene.snapshot", () => {
     const response = await routerFor().route(createRequest("scene.snapshot", { sceneId: "scene-1" }));
 
     expect(response.ok).toBe(true);
-    expect(scene.createThumbnail).toHaveBeenCalledWith({ width: 1024, height: 768, format: "image/png" });
+    expect(scene.createThumbnail).toHaveBeenCalledWith({
+      width: 1024,
+      height: 768,
+      format: "image/png",
+      level: "level-ground"
+    });
     const { transform, view, image } = response.result;
     expect(transform.scale).toBeCloseTo(0.256);
     const toPixel = (/** @type {number} */ x, /** @type {number} */ y) => [
@@ -144,8 +155,7 @@ describe("scene.snapshot", () => {
     expect(view.height).toBeCloseTo(3000);
     expect(image).toMatchObject({ mimeType: "image/webp", width: 1024, height: 768, sizeBytes: 3000 });
     expect(image.dataUrl.startsWith("data:image/webp;base64,")).toBe(true);
-    expect(response.result.levelId).toBeNull();
-    expect(response.result.partialRender).toBe(false);
+    expect(response.result.levelId).toBe("level-ground");
     expect(scene.update).not.toHaveBeenCalled();
     expect(pipeline.bitmaps.map((bitmap) => bitmap.close.mock.calls.length)).toEqual([1]);
   });
@@ -159,30 +169,6 @@ describe("scene.snapshot", () => {
     expect(pipeline.bitmaps.map((bitmap) => bitmap.close.mock.calls.length)).toEqual([1]);
   });
 
-  it("places a v13 render of less than the whole scene inside a frame of the whole scene", async () => {
-    scene.createThumbnail = vi.fn(async () => ({ thumb: base64DataUrl(300), width: 2000, height: 3000 }));
-
-    const response = await routerFor().route(createRequest("scene.snapshot", { sceneId: "scene-1" }));
-
-    const { transform, view } = response.result;
-    expect(response.result.partialRender).toBe(true);
-    expect(transform.scale).toBeCloseTo(0.256);
-    expect(transform.offsetX).toBeCloseTo(-500 * 0.256);
-    expect(transform.offsetY).toBeCloseTo(-300 * 0.256);
-    expect(view).toEqual({
-      x: expect.closeTo(500),
-      y: expect.closeTo(300),
-      width: expect.closeTo(4000),
-      height: expect.closeTo(3000)
-    });
-
-    const [, left, top, drawnWidth, drawnHeight] = pipeline.canvases[0].calls.find(
-      (call) => call.name === "drawImage"
-    ).args;
-    expect([left, top, drawnWidth, drawnHeight]).toEqual([0, 192, 512, 384].map((n) => expect.closeTo(n)));
-    expect(pipeline.canvases[0].calls[0]).toEqual({ name: "fillRect", args: [0, 0, 1024, 768] });
-  });
-
   it("fits a portrait scene's long side to the requested size", async () => {
     scene.dimensions.sceneRect = { x: 0, y: 0, width: 1000, height: 2000 };
     scene.createThumbnail = vi.fn(async () => ({ thumb: base64DataUrl(300), width: 1000, height: 2000 }));
@@ -191,7 +177,12 @@ describe("scene.snapshot", () => {
       createRequest("scene.snapshot", { sceneId: "scene-1", size: 400, format: "png" })
     );
 
-    expect(scene.createThumbnail).toHaveBeenCalledWith({ width: 200, height: 400, format: "image/png" });
+    expect(scene.createThumbnail).toHaveBeenCalledWith({
+      width: 200,
+      height: 400,
+      format: "image/png",
+      level: "level-ground"
+    });
     expect(response.result.image).toMatchObject({ width: 200, height: 400, mimeType: "image/png" });
     expect(response.result.transform.scale).toBeCloseTo(0.2);
   });
@@ -203,7 +194,6 @@ describe("scene.snapshot", () => {
       "grid",
       "regions",
       "drawings",
-      "templates",
       "walls",
       "lights",
       "sounds",
@@ -299,7 +289,15 @@ describe("scene.snapshot", () => {
     Object.assign(scene.walls.get("wall-plain"), blocking, { sound: 0 });
     Object.assign(scene.walls.get("wall-door"), blocking, { door: 0 });
     Object.assign(scene.walls.get("wall-secret"), blocking, { door: 1, ds: 0 });
-    scene.walls.set({ id: "wall-ethereal", c: [0, 200, 100, 200], move: 0, sight: 0, light: 0, sound: 0 });
+    scene.walls.set({
+      id: "wall-ethereal",
+      includedInLevel: () => true,
+      c: [0, 200, 100, 200],
+      move: 0,
+      sight: 0,
+      light: 0,
+      sound: 0
+    });
 
     const response = await routerFor().route(
       createRequest("scene.snapshot", { sceneId: "scene-1", layers: ["walls"] })
@@ -337,47 +335,6 @@ describe("scene.snapshot", () => {
     const outline = calls.slice(start, calls.indexOf("stroke", start));
     expect(outline.filter((name) => name === "lineTo")).toHaveLength(2);
     expect(outline.includes("closePath")).toBe(closed);
-  });
-
-  it.each([
-    ["round", "arc"],
-    ["flat", "lineTo"]
-  ])("draws a %s cone as the core cone template setting selects", async (coneType, edge) => {
-    const permissive = createPermissiveSettings();
-    globalThis.game.settings.get = vi.fn((namespace, key) =>
-      namespace === "core" && key === "coneTemplateType" ? coneType : permissive.get(namespace, key)
-    );
-    const cone = scene.templates.get("template-cone");
-    cone.direction = 0;
-    cone.angle = 90;
-
-    const response = await routerFor().route(
-      createRequest("scene.snapshot", { sceneId: "scene-1", layers: ["templates"] })
-    );
-
-    const { scale, offsetX, offsetY } = response.result.transform;
-    const calls = pipeline.canvases[0].calls;
-    const start = calls.findIndex(
-      (call) =>
-        call.name === "moveTo" &&
-        Math.abs(call.args[0] - (800 * scale + offsetX)) < 1e-6 &&
-        Math.abs(call.args[1] - (300 * scale + offsetY)) < 1e-6
-    );
-    expect(calls[start + 1].name).toBe(edge);
-    const length = 15 * 20 * scale;
-    if (coneType === "flat") {
-      const corner = length / Math.cos(Math.PI / 4);
-      expect(calls[start + 1].args).toEqual([
-        expect.closeTo(800 * scale + offsetX + Math.cos(-Math.PI / 4) * corner),
-        expect.closeTo(300 * scale + offsetY + Math.sin(-Math.PI / 4) * corner)
-      ]);
-      expect(calls[start + 2].args).toEqual([
-        expect.closeTo(800 * scale + offsetX + length),
-        expect.closeTo(300 * scale + offsetY + length)
-      ]);
-    } else {
-      expect(calls[start + 1].args[2]).toBeCloseTo(length);
-    }
   });
 
   describe("token images", () => {
@@ -461,26 +418,7 @@ describe("scene.snapshot", () => {
     expect(pipeline.canvases[0].calls.map((call) => call.name)).toEqual(["fillRect", "drawImage"]);
   });
 
-  it("renders the initial level on v14 by default and leaves templates out", async () => {
-    setGeneration(14);
-    scene.initialLevel = scene.levels.get("level-ground");
-
-    const response = await routerFor().route(createRequest("scene.snapshot", { sceneId: "scene-1" }));
-
-    expect(response.ok).toBe(true);
-    expect(response.result.levelId).toBe("level-ground");
-    expect(response.result.layers).not.toContain("templates");
-    expect(scene.createThumbnail).toHaveBeenCalledWith({
-      width: 1024,
-      height: 768,
-      format: "image/png",
-      level: "level-ground"
-    });
-  });
-
-  it("renders a named level on v14 and refuses one the scene does not have", async () => {
-    setGeneration(14);
-
+  it("renders a named level and refuses one the scene does not have", async () => {
     const named = await routerFor().route(
       createRequest("scene.snapshot", { sceneId: "scene-1", levelId: "level-upper" })
     );
@@ -489,25 +427,14 @@ describe("scene.snapshot", () => {
     );
 
     expect(named.result.levelId).toBe("level-upper");
+    const labels = pipeline.canvases[0].calls
+      .filter((call) => call.name === "fillText")
+      .map((call) => call.args[0]);
+    expect(labels).toContain("Quest giver");
+    expect(labels).not.toContain("Valeros Token");
     expect(missing.ok).toBe(false);
     expect(missing.error.code).toBe("LEVEL_NOT_FOUND");
     expect(missing.error.details.levelIds).toEqual(["level-ground", "level-upper"]);
-  });
-
-  it("refuses a level on v13 and templates on v14 before rendering", async () => {
-    const level = await routerFor().route(
-      createRequest("scene.snapshot", { sceneId: "scene-1", levelId: "level-ground" })
-    );
-    setGeneration(14);
-    delete scene.templates;
-    scene.toObject = () => ({ _id: "scene-1" });
-    const templates = await routerFor().route(
-      createRequest("scene.snapshot", { sceneId: "scene-1", layers: ["templates"] })
-    );
-
-    expect(level.error.code).toBe("UNSUPPORTED_OPERATION");
-    expect(templates.error.code).toBe("UNSUPPORTED_OPERATION");
-    expect(scene.createThumbnail).not.toHaveBeenCalled();
   });
 
   it("refuses to render with the canvas disabled", async () => {
@@ -710,8 +637,7 @@ describe("canvas.view-scene", () => {
     expect(response.result.changed).toBe(false);
   });
 
-  it("switches to a named level on v14", async () => {
-    setGeneration(14);
+  it("switches to a named level", async () => {
     const { board } = installGmCanvas({ level: "level-ground" });
     const scene = globalThis.game.scenes.get("scene-1");
     scene.view = vi.fn(async ({ level }) => {
@@ -770,19 +696,5 @@ describe("canvas.view-scene", () => {
     expect(scene.view).not.toHaveBeenCalled();
     expect(response.error.code).toBe("BRIDGE_NOT_READY");
     expect(response.error.details).toMatchObject({ viewedSceneId: "scene-1", ready: false });
-  });
-
-  it("refuses a level on v13 before switching", async () => {
-    setGeneration(13);
-    installGmCanvas({ sceneId: "scene-other" });
-    const scene = globalThis.game.scenes.get("scene-1");
-    scene.view = vi.fn();
-
-    const response = await routerFor().route(
-      createRequest("canvas.view-scene", { sceneId: "scene-1", levelId: "level-ground" })
-    );
-
-    expect(response.error.code).toBe("UNSUPPORTED_OPERATION");
-    expect(scene.view).not.toHaveBeenCalled();
   });
 });

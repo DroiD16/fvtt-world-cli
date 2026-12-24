@@ -3,7 +3,6 @@ import { structuredCloneish } from "./batch-guards.js";
 import { createBridgeError } from "./errors.js";
 import { canonicalizeFilePathFields } from "./file-access.js";
 
-import { getFoundryGeneration } from "./foundry-capabilities.js";
 import { getTablesCollection } from "./game-collections.js";
 import {
   createWorldDocument,
@@ -476,19 +475,6 @@ export function assertTableDrawCommitted({
 }
 
 /**
- * @param {"public"|"gm"|"blind"|"self"} rollMode
- * @returns {{rollMode: string} | {messageMode: string}}
- */
-export function resolveTableDrawMessageMode(rollMode) {
-  const generation = getFoundryGeneration();
-  if (generation !== null && generation >= 14) {
-    return { messageMode: rollMode };
-  }
-  const legacy = { public: "publicroll", gm: "gmroll", blind: "blindroll", self: "selfroll" };
-  return { rollMode: legacy[rollMode] };
-}
-
-/**
  * @param {any} table
  * @returns {any|null}
  */
@@ -595,7 +581,7 @@ export function assertTableDrawCountSupported(table, { count, recursive }) {
   const source = typeof nested?.toObject === "function" ? nested.toObject() : nested;
   throw createBridgeError(
     ERROR_CODES.INVALID_PARAMS,
-    `Roll table ${table?.id ?? "?"} holds a nested-RollTable result (${nested?.id ?? "?"}${source?.name ? ` "${source.name}"` : ""} → ${source?.documentUuid}), and Foundry's multi-draw path cannot mark nested results drawn: RollTable#drawMany applies the inner table's result ids to THIS table's embedded collection, which throws on both v13 and v14. Draw one result at a time with --count 1 (the singular draw path is unaffected), or pass --no-recursive to draw the nested-table row itself without rolling into it`,
+    `Roll table ${table?.id ?? "?"} holds a nested-RollTable result (${nested?.id ?? "?"}${source?.name ? ` "${source.name}"` : ""} → ${source?.documentUuid}), and Foundry's multi-draw path cannot mark nested results drawn: RollTable#drawMany applies the inner table's result ids to THIS table's embedded collection, which throws. Draw one result at a time with --count 1 (the singular draw path is unaffected), or pass --no-recursive to draw the nested-table row itself without rolling into it`,
     {
       tableId: table?.id ?? null,
       resultId: nested?.id ?? null,
@@ -627,12 +613,12 @@ export function assertTableResetSupported(table) {
 
 /**
  * @param {any} table
- * @param {{count: number, recursive: boolean, chat: boolean, mode: object}} options
+ * @param {{count: number, recursive: boolean, chat: boolean, messageMode: string}} options
  * @returns {Promise<{roll: any, results: any[]}>}
  */
-export async function drawFromTable(table, { count, recursive, chat, mode }) {
+export async function drawFromTable(table, { count, recursive, chat, messageMode }) {
   assertTableDrawSupported(table);
-  const options = { recursive, displayChat: chat, ...mode };
+  const options = { recursive, displayChat: chat, messageMode };
   const draw = count > 1 ? await table.drawMany(count, options) : await table.draw(options);
   return {
     roll: draw?.roll ?? null,

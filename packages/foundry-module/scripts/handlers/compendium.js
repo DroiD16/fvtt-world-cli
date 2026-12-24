@@ -10,7 +10,7 @@ import {
   filterByName,
   paginate,
   provenanceFields,
-  serializeCompendiumEffect,
+  serializeActiveEffect,
   serializeCompendiumIndexEntry,
   serializeCompendiumPack
 } from "../lib/serializers.js";
@@ -30,7 +30,7 @@ function serializeCompendiumEntry(pack, entryId, document, include) {
     documentName: document.documentName ?? null,
     document: { ...cloneValue(source), id: source._id ?? null, ...provenanceFields(source) },
     ...(wantEffects
-      ? { effects: Array.isArray(source.effects) ? source.effects.map(serializeCompendiumEffect) : [] }
+      ? { effects: Array.isArray(source.effects) ? source.effects.map(serializeActiveEffect) : [] }
       : {})
   };
 }

@@ -127,7 +127,7 @@ describe("fvtt-world-cli commands", () => {
       expect(noisy.stdout).toContain("Combat Tracker");
     });
 
-    it("prints a v13 combat's absent name as empty, not as the string null", async () => {
+    it("prints an empty line for a combat without a name", async () => {
       const result = await runCommand(
         ["combat", "get", "--combat-id", "combat-1"],
         respond({ combat: { id: "combat-1", name: null, combatantCount: 0, groupCount: 0, turns: [] } })
@@ -499,7 +499,7 @@ describe("fvtt-world-cli commands", () => {
       expect(sendCommand).not.toHaveBeenCalled();
     });
 
-    it("has no --name filter on combat list (v13 Combat has no name field)", async () => {
+    it("has no --name filter on combat list", async () => {
       const sendCommand = vi.fn();
       const result = await runCommand(
         ["combat", "list", "--name", "boss"],
