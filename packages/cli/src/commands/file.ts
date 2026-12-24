@@ -2,7 +2,6 @@ import { READ_ENCODING_CEILING_BYTES } from "@fvtt-world-cli/protocol";
 import { CommanderError, Option } from "commander";
 
 import { createFileUploadParams } from "../params.js";
-import { executeRemoteCommand } from "../exec.js";
 import { getEffectiveUploadLimitBytes } from "../config-io.js";
 import { parsePositiveInt } from "../parse.js";
 import {
@@ -135,22 +134,18 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
   )
     .requiredOption("--from <path>", "Data-relative source file path")
     .requiredOption("--to-name <name>", "New leaf filename (no path separators)")
-    .action(async function renameFileCommand(options: RenameFileOptions) {
-      if (options.toName.includes("/") || options.toName.includes("\\")) {
-        throw new CommanderError(
-          1,
-          "invalidRenameLeaf",
-          "--to-name must be a bare filename with no path separators; use `file move --to <path>` to change directories"
-        );
-      }
-      const lastSlash = options.from.replace(/\\/g, "/").lastIndexOf("/");
-      const parent = lastSlash === -1 ? "" : options.from.slice(0, lastSlash);
-      const to = parent ? `${parent}/${options.toName}` : options.toName;
-      await executeRemoteCommand({
-        commandName: "file.move",
-        params: { from: options.from, to },
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote((options: RenameFileOptions) => {
+        if (options.toName.includes("/") || options.toName.includes("\\")) {
+          throw new CommanderError(
+            1,
+            "invalidRenameLeaf",
+            "--to-name must be a bare filename with no path separators; use `file move --to <path>` to change directories"
+          );
+        }
+        const lastSlash = options.from.replace(/\\/g, "/").lastIndexOf("/");
+        const parent = lastSlash === -1 ? "" : options.from.slice(0, lastSlash);
+        return { from: options.from, to: parent ? `${parent}/${options.toName}` : options.toName };
+      })
+    );
 }

@@ -13,7 +13,6 @@ import {
   resolveMacroCommandBody
 } from "../params.js";
 import { DEFAULT_REQUEST_TIMEOUT_MS } from "../bridge/session-store.js";
-import { executeRemoteCommand } from "../exec.js";
 import { AWAIT_FLOOR_MARGIN_MS } from "../park-polling.js";
 import { parseIdList, parsePositiveInt } from "../parse.js";
 import { addMacroFieldOptions } from "./field-options.js";
@@ -101,15 +100,11 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
     "create"
   )
     .option("--data-json <json>", "Extra macro fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function createMacroCommand(options: CreateMacroOptions) {
-      const command = await resolveMacroCommandBody(options, dependencies);
-      await executeRemoteCommand({
-        commandName: "macro.create",
-        params: createMacroCreateParams({ ...options, command }),
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote(async (options: CreateMacroOptions) =>
+        createMacroCreateParams({ ...options, command: await resolveMacroCommandBody(options, dependencies) })
+      )
+    );
   addMacroFieldOptions(
     bindProtocolCommand(macro.command("update"), "macro.update")
       .requiredOption("--macro-id <macroId>", "Macro id")
@@ -117,15 +112,11 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
     "update"
   )
     .option("--patch-json <json>", "Extra macro patch fields (e.g. flags) as a JSON object (merged last)")
-    .action(async function updateMacroCommand(options: UpdateMacroOptions) {
-      const command = await resolveMacroCommandBody(options, dependencies);
-      await executeRemoteCommand({
-        commandName: "macro.update",
-        params: createMacroUpdateParams({ ...options, command }),
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote(async (options: UpdateMacroOptions) =>
+        createMacroUpdateParams({ ...options, command: await resolveMacroCommandBody(options, dependencies) })
+      )
+    );
   addMacroFieldOptions(
     addIdempotencyKeyOption(bindProtocolCommand(macro.command("clone"), "macro.clone"))
       .requiredOption("--macro-id <macroId>", "Source macro id")
@@ -133,15 +124,11 @@ export function registerMacro({ program, dependencies }: RegistrationContext) {
     "clone"
   )
     .option("--patch-json <json>", "Override fields for the clone as a JSON object (merged last)")
-    .action(async function cloneMacroCommand(options: CloneMacroOptions) {
-      const command = await resolveMacroCommandBody(options, dependencies);
-      await executeRemoteCommand({
-        commandName: "macro.clone",
-        params: createMacroCloneParams({ ...options, command }),
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote(async (options: CloneMacroOptions) =>
+        createMacroCloneParams({ ...options, command: await resolveMacroCommandBody(options, dependencies) })
+      )
+    );
   bindProtocolCommand(macro.command("delete"), "macro.delete")
     .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--macro-id <macroId>", "Macro id")

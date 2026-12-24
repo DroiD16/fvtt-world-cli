@@ -1,7 +1,6 @@
 import { COMBAT_ROLL_MODES } from "@fvtt-world-cli/protocol";
 import { Option } from "commander";
 
-import { executeRemoteCommand } from "../exec.js";
 import { parseIdList, parseNumber } from "../parse.js";
 import {
   createCombatantCreateParams,
@@ -183,23 +182,17 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
           "Compare-and-set: refuse unless the STORED turn is null"
         ).conflicts("expectedTurn")
       )
-      .action(async function advanceCombatCommand(options: AdvanceCombatOptions) {
-        await executeRemoteCommand({
-          commandName: verb.command,
-          params: {
-            combatId: options.combatId,
-            ...(options.expectedRound !== undefined ? { expectedRound: options.expectedRound } : {}),
-
-            ...(options.expectedTurnNone
-              ? { expectedTurn: null }
-              : options.expectedTurn !== undefined
-                ? { expectedTurn: options.expectedTurn }
-                : {})
-          },
-          command: this,
-          dependencies
-        });
-      });
+      .action(
+        remote((options: AdvanceCombatOptions) => ({
+          combatId: options.combatId,
+          ...(options.expectedRound !== undefined ? { expectedRound: options.expectedRound } : {}),
+          ...(options.expectedTurnNone
+            ? { expectedTurn: null }
+            : options.expectedTurn !== undefined
+              ? { expectedTurn: options.expectedTurn }
+              : {})
+        }))
+      );
   }
 
   addIdempotencyKeyOption(bindProtocolCommand(combat.command("reset-initiative"), "combat.reset-initiative"))

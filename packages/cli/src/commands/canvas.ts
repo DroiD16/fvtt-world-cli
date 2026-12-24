@@ -2,7 +2,6 @@ import { RENDERED_IMAGE_MAX_DIMENSION } from "@fvtt-world-cli/protocol";
 import { Option } from "commander";
 
 import { type RegistrationContext, bindProtocolCommand, remoteActions } from "./shared.js";
-import { executeRemoteCommand } from "../exec.js";
 import {
   type ImageOutputOptions,
   addImageOutputOptions,
@@ -53,15 +52,12 @@ export function registerCanvas({ program, dependencies }: RegistrationContext) {
   addImageOutputOptions(
     bindProtocolCommand(canvas.command("capture"), "canvas.capture"),
     `the GM screen's, at most ${RENDERED_IMAGE_MAX_DIMENSION}`
-  ).action(async function captureCanvas(options: ImageOutputOptions) {
-    await executeRemoteCommand({
-      commandName: "canvas.capture",
-      params: imageRequestParams(options),
-      command: this,
-      dependencies,
-      prepareResult: saveResultImage("capture", options.out)
-    });
-  });
+  ).action(
+    remote(
+      (options: ImageOutputOptions) => imageRequestParams(options),
+      (options) => saveResultImage("capture", options.out)
+    )
+  );
 
   bindProtocolCommand(canvas.command("pan"), "canvas.pan")
     .addOption(

@@ -54,12 +54,20 @@ export function booleanField<K extends string>(key: K, value: boolean | undefine
   return typeof value === "boolean" ? ({ [key]: value } as Record<K, boolean>) : {};
 }
 
+function nullable<K extends string>(
+  key: K,
+  cleared: boolean | undefined,
+  field: Record<string, unknown>
+): Record<string, unknown> {
+  return cleared ? { [key]: null } : field;
+}
+
 export function folderField(options: { folder?: string; clearFolder?: boolean }) {
-  return options.clearFolder ? { folder: null } : options.folder ? { folder: options.folder } : {};
+  return nullable("folder", options.clearFolder, truthyStringField("folder", options.folder));
 }
 
 export function colorField(options: { color?: string; clearColor?: boolean }) {
-  return options.clearColor ? { color: null } : options.color ? { color: options.color } : {};
+  return nullable("color", options.clearColor, truthyStringField("color", options.color));
 }
 
 export function jsonObjectField<K extends string>(key: K, value: string | undefined, label: string) {
@@ -405,12 +413,11 @@ function buildPlaylistFields(options: PlaylistFieldOptions) {
 export function createPlaylistCreateParams(
   options: PlaylistFieldOptions & { name: string; soundsJson?: string; dataJson?: string }
 ) {
-  const sounds = options.soundsJson ? parseJsonObjectArray(options.soundsJson, "--sounds-json") : undefined;
   return {
     data: {
       name: options.name,
       ...buildPlaylistFields(options),
-      ...(sounds ? { sounds } : {}),
+      ...jsonArrayField("sounds", options.soundsJson, "--sounds-json"),
       ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
@@ -542,7 +549,7 @@ function buildJournalPageFields(options: JournalPageFieldOptions) {
     ...stringField("name", options.name),
     ...stringField("type", options.type),
     ...numberField("sort", options.sort),
-    ...(options.clearCategory ? { category: null } : stringField("category", options.category)),
+    ...nullable("category", options.clearCategory, stringField("category", options.category)),
     ...stringField("src", options.src)
   };
 }
@@ -584,7 +591,7 @@ export interface TableFieldOptions {
 function buildTableFields(options: TableFieldOptions) {
   return {
     ...stringField("description", options.description),
-    ...(options.clearImg ? { img: null } : stringField("img", options.img)),
+    ...nullable("img", options.clearImg, stringField("img", options.img)),
     ...stringField("formula", options.formula),
     ...booleanField("replacement", options.replacement),
     ...booleanField("displayRoll", options.displayRoll),
@@ -596,14 +603,11 @@ function buildTableFields(options: TableFieldOptions) {
 export function createTableCreateParams(
   options: TableFieldOptions & { name: string; resultsJson?: string; dataJson?: string }
 ) {
-  const results = options.resultsJson
-    ? parseJsonObjectArray(options.resultsJson, "--results-json")
-    : undefined;
   return {
     data: {
       name: options.name,
       ...buildTableFields(options),
-      ...(results ? { results } : {}),
+      ...jsonArrayField("results", options.resultsJson, "--results-json"),
       ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
@@ -644,7 +648,7 @@ export interface CardsFieldOptions {
 function buildCardsFields(options: CardsFieldOptions) {
   return {
     ...stringField("description", options.description),
-    ...(options.clearImg ? { img: null } : stringField("img", options.img)),
+    ...nullable("img", options.clearImg, stringField("img", options.img)),
     ...numberField("width", options.width),
     ...numberField("height", options.height),
     ...numberField("rotation", options.rotation),
@@ -658,13 +662,12 @@ function buildCardsFields(options: CardsFieldOptions) {
 export function createCardsCreateParams(
   options: CardsFieldOptions & { name: string; type: string; cardsJson?: string; dataJson?: string }
 ) {
-  const cards = options.cardsJson ? parseJsonObjectArray(options.cardsJson, "--cards-json") : undefined;
   return {
     data: {
       name: options.name,
       type: options.type,
       ...buildCardsFields(options),
-      ...(cards ? { cards } : {}),
+      ...jsonArrayField("cards", options.cardsJson, "--cards-json"),
       ...optionalJsonObject(options.dataJson, "--data-json")
     }
   };
@@ -708,8 +711,8 @@ function buildCardFields(options: CardFieldOptions) {
   return {
     ...stringField("description", options.description),
     ...stringField("suit", options.suit),
-    ...(options.clearValue ? { value: null } : numberField("value", options.value)),
-    ...(options.clearFace ? { face: null } : numberField("face", options.face)),
+    ...nullable("value", options.clearValue, numberField("value", options.value)),
+    ...nullable("face", options.clearFace, numberField("face", options.face)),
     ...jsonObjectField("back", options.backJson, "--back-json"),
     ...(options.facesJson === undefined
       ? {}
@@ -767,7 +770,7 @@ export interface CombatFieldOptions {
 function buildCombatFields(options: CombatFieldOptions) {
   return {
     ...stringField("name", options.name),
-    ...(options.clearScene ? { scene: null } : truthyStringField("scene", options.scene)),
+    ...nullable("scene", options.clearScene, truthyStringField("scene", options.scene)),
     ...numberField("sort", options.sort),
     ...jsonObjectField("system", options.systemJson, "--system-json")
   };
@@ -813,11 +816,11 @@ export interface CombatantFieldOptions {
 function buildCombatantFields(options: CombatantFieldOptions) {
   return {
     ...stringField("name", options.name),
-    ...(options.clearImg ? { img: null } : stringField("img", options.img)),
-    ...(options.clearActor ? { actorId: null } : truthyStringField("actorId", options.actorId)),
-    ...(options.clearToken ? { tokenId: null } : truthyStringField("tokenId", options.tokenId)),
-    ...(options.clearScene ? { sceneId: null } : truthyStringField("sceneId", options.sceneId)),
-    ...(options.clearGroup ? { group: null } : truthyStringField("group", options.group)),
+    ...nullable("img", options.clearImg, stringField("img", options.img)),
+    ...nullable("actorId", options.clearActor, truthyStringField("actorId", options.actorId)),
+    ...nullable("tokenId", options.clearToken, truthyStringField("tokenId", options.tokenId)),
+    ...nullable("sceneId", options.clearScene, truthyStringField("sceneId", options.sceneId)),
+    ...nullable("group", options.clearGroup, truthyStringField("group", options.group)),
     ...booleanField("hidden", options.hidden),
     ...booleanField("defeated", options.defeated),
     ...numberField("roundJoined", options.roundJoined),
@@ -867,8 +870,8 @@ export interface CombatantGroupFieldOptions {
 function buildCombatantGroupFields(options: CombatantGroupFieldOptions) {
   return {
     ...stringField("name", options.name),
-    ...(options.clearImg ? { img: null } : stringField("img", options.img)),
-    ...(options.clearInitiative ? { initiative: null } : numberField("initiative", options.initiative)),
+    ...nullable("img", options.clearImg, stringField("img", options.img)),
+    ...nullable("initiative", options.clearInitiative, numberField("initiative", options.initiative)),
     ...jsonObjectField("system", options.systemJson, "--system-json")
   };
 }
@@ -913,11 +916,9 @@ function buildTableResultFields(options: TableResultFieldOptions) {
   return {
     ...stringField("type", options.type),
     ...stringField("name", options.name),
-    ...(options.clearImg ? { img: null } : stringField("img", options.img)),
+    ...nullable("img", options.clearImg, stringField("img", options.img)),
     ...stringField("description", options.description),
-    ...(options.clearDocumentUuid
-      ? { documentUuid: null }
-      : stringField("documentUuid", options.documentUuid)),
+    ...nullable("documentUuid", options.clearDocumentUuid, stringField("documentUuid", options.documentUuid)),
     ...numberField("weight", options.weight),
     ...booleanField("drawn", options.drawn)
   };
@@ -1042,15 +1043,7 @@ export function createEffectClonePatch(options: EffectFieldOptions) {
 }
 
 export function createActorCreateParams(options: CreateWorldEntityOptions) {
-  return {
-    data: {
-      name: options.name,
-      type: options.type,
-      ...buildWorldEntityFields(options),
-      ...optionalJsonObject(options.dataJson, "--data-json")
-    },
-    ...(options.include ? { include: options.include } : {})
-  };
+  return createItemCreateParams(options);
 }
 
 export function createActorUpdateParams(
@@ -1090,10 +1083,8 @@ export function createActorImportParams(options: ImportActorOptions) {
     ...stringField("name", options.name),
     ...stringField("img", options.img),
     ...numberField("sort", options.sort),
-
     ...(options.tokenImg ? { prototypeToken: { texture: { src: options.tokenImg } } } : {}),
-
-    ...(options.patchJson ? parseJsonObject(options.patchJson, "--patch-json") : {})
+    ...optionalJsonObject(options.patchJson, "--patch-json")
   };
   return {
     pack: options.pack,
@@ -1175,19 +1166,17 @@ export interface TokenFieldOptions {
   include?: string[];
 }
 
-function buildTokenFields(options: TokenFieldOptions, json: Record<string, unknown> | undefined) {
+function buildTokenFields(options: TokenFieldOptions) {
   return {
     ...truthyStringField("actorId", options.actorId),
     ...numberField("x", options.x),
     ...numberField("y", options.y),
-
     ...stringField("name", options.name),
     ...booleanField("hidden", options.hidden),
     ...numberField("rotation", options.rotation),
     ...numberField("elevation", options.elevation),
     ...numberField("disposition", options.disposition),
-    ...(options.linked ? { actorLink: true } : options.unlinked ? { actorLink: false } : {}),
-    ...json
+    ...(options.linked ? { actorLink: true } : options.unlinked ? { actorLink: false } : {})
   };
 }
 
@@ -1206,10 +1195,12 @@ export function tokenPlacementParams(options: TokenPlacementOptions) {
 export function createSceneTokenCreateParams(
   options: TokenFieldOptions & TokenPlacementOptions & { sceneId: string; dataJson?: string }
 ) {
-  const json = optionalJsonObject(options.dataJson, "--data-json");
   return {
     sceneId: options.sceneId,
-    data: buildTokenFields(options, json),
+    data: {
+      ...buildTokenFields(options),
+      ...optionalJsonObject(options.dataJson, "--data-json")
+    },
     ...tokenPlacementParams(options),
     ...(options.include ? { include: options.include } : {})
   };
@@ -1218,11 +1209,10 @@ export function createSceneTokenCreateParams(
 export function createSceneTokenUpdateParams(
   options: TokenFieldOptions & { sceneId: string; tokenId: string; patchJson?: string }
 ) {
-  const json = optionalJsonObject(options.patchJson, "--patch-json");
   return {
     sceneId: options.sceneId,
     tokenId: options.tokenId,
-    patch: assertNonEmptyPatch(buildTokenFields(options, json)),
+    ...updatePatch(buildTokenFields(options), options),
     ...(options.include ? { include: options.include } : {})
   };
 }
@@ -1230,11 +1220,10 @@ export function createSceneTokenUpdateParams(
 export function createSceneTokenCloneParams(
   options: TokenFieldOptions & { sceneId: string; tokenId: string; patchJson?: string }
 ) {
-  const json = optionalJsonObject(options.patchJson, "--patch-json");
   return {
     sceneId: options.sceneId,
     tokenId: options.tokenId,
-    ...optionalPatch(buildTokenFields(options, json)),
+    ...clonePatch(buildTokenFields(options), options),
     ...(options.include ? { include: options.include } : {})
   };
 }
@@ -1295,7 +1284,7 @@ function buildRegionBehaviorFields(options: RegionBehaviorFieldOptions) {
   return {
     ...stringField("name", options.name),
     ...booleanField("disabled", options.disabled),
-    ...(options.systemJson ? { system: parseJsonObject(options.systemJson, "--system-json") } : {})
+    ...jsonObjectField("system", options.systemJson, "--system-json")
   };
 }
 
@@ -1359,16 +1348,12 @@ export interface UserFieldOptions {
   patchJson?: string;
 }
 
-function nullableField<K extends string>(key: K, value: string | undefined, cleared: boolean | undefined) {
-  return cleared ? ({ [key]: null } as Record<K, null>) : value !== undefined ? { [key]: value } : {};
-}
-
 function buildUserFields(options: UserFieldOptions) {
   return {
     ...stringField("color", options.color),
     ...stringField("pronouns", options.pronouns),
-    ...nullableField("avatar", options.avatar, options.clearAvatar),
-    ...nullableField("character", options.character, options.clearCharacter),
+    ...nullable("avatar", options.clearAvatar, stringField("avatar", options.avatar)),
+    ...nullable("character", options.clearCharacter, stringField("character", options.character)),
     ...optionalJsonObject(options.dataJson, "--data-json"),
     ...optionalJsonObject(options.patchJson, "--patch-json")
   };
@@ -1437,7 +1422,7 @@ function buildExecutableBehaviorFields(options: ExecutableBehaviorFieldOptions) 
     ...stringField("uuid", options.macroUuid),
     ...(options.events ? { events: options.events } : {}),
     ...booleanField("everyone", options.everyone),
-    ...(options.systemJson ? parseJsonObject(options.systemJson, "--system-json") : {})
+    ...optionalJsonObject(options.systemJson, "--system-json")
   };
   return {
     ...stringField("name", options.name),

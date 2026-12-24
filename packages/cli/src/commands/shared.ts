@@ -77,13 +77,22 @@ export function protocolCommandOf(command: Command): string | null {
 }
 
 export function remoteActions(dependencies: CliDependencies) {
-  return function remote<Options>(params: (options: Options) => Record<string, unknown>) {
+  return function remote<Options>(
+    params: (options: Options) => Record<string, unknown> | Promise<Record<string, unknown>>,
+    prepareResult?: (options: Options) => ((result: any) => Promise<any> | any) | undefined
+  ) {
     return async function runRemoteCommand(this: Command, options: Options) {
       const commandName = protocolCommandOf(this);
       if (commandName === null) {
         throw new Error(`CLI command ${this.name()} is not bound to a protocol command`);
       }
-      await executeRemoteCommand({ commandName, params: params(options), command: this, dependencies });
+      await executeRemoteCommand({
+        commandName,
+        params: await params(options),
+        command: this,
+        dependencies,
+        prepareResult: prepareResult?.(options)
+      });
     };
   };
 }

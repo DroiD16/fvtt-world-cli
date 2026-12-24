@@ -25,7 +25,6 @@ import {
   type TileFieldOptions,
   tokenPlacementParams
 } from "../params.js";
-import { executeRemoteCommand } from "../exec.js";
 import {
   type ImageOutputOptions,
   addImageOutputOptions,
@@ -311,21 +310,18 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         ".result.levelId (v14), .result.partialRender (true when Foundry v13 drew only part of the tiles)."
       ].join("\n")
     )
-    .action(async function snapshotScene(options: SceneSnapshotOptions) {
-      await executeRemoteCommand({
-        commandName: "scene.snapshot",
-        params: {
+    .action(
+      remote(
+        (options: SceneSnapshotOptions) => ({
           sceneId: options.sceneId,
           ...stringField("levelId", options.levelId),
           ...imageRequestParams(options),
           ...(options.layers === false ? { layers: [] } : options.layers ? { layers: options.layers } : {}),
           ...booleanField("tokenImages", options.tokenImages)
-        },
-        command: this,
-        dependencies,
-        prepareResult: saveResultImage("snapshot", options.out)
-      });
-    });
+        }),
+        (options) => saveResultImage("snapshot", options.out)
+      )
+    );
 
   const sceneFog = scene.command("fog").description("Scene fog of war commands");
   bindProtocolCommand(sceneFog.command("reset"), "scene.fog.reset")

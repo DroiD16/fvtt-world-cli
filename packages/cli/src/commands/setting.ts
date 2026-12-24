@@ -2,7 +2,6 @@ import { SERIALIZE_OMISSIONS_MAX } from "@fvtt-world-cli/protocol";
 import { Command, Option } from "commander";
 
 import { createSettingSetParams, resolveSettingIdentity, resolveSettingItems } from "../params.js";
-import { executeRemoteCommand } from "../exec.js";
 import { parseIdList, parseJsonValue, parseSettingId, parseSettingItems } from "../parse.js";
 import {
   type NameFilterOptions,
@@ -107,13 +106,9 @@ export function registerSetting({ program, dependencies }: RegistrationContext) 
       ).argParser((value: string) => parseSettingItems(value, "--items-json"))
     )
     .addOption(new Option("--items-stdin", "Read that JSON array from stdin instead").conflicts("itemsJson"))
-    .action(async function setManySettings(options: SetManySettingsOptions) {
-      const items = await resolveSettingItems(options, dependencies);
-      await executeRemoteCommand({
-        commandName: "setting.set-many",
-        params: { items },
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote(async (options: SetManySettingsOptions) => ({
+        items: await resolveSettingItems(options, dependencies)
+      }))
+    );
 }
