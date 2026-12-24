@@ -51,6 +51,7 @@ function handleStatusChange(snapshot) {
 function createBridgeRuntime(credential, clientId, { warnDaemonUnavailable }) {
   const settings = getBridgeSettings();
 
+  /** @type {BridgeClient | null} */
   let bridgeClient = null;
   const router = createCommandRouter({
     bridgeClient: {

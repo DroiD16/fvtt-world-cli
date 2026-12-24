@@ -206,6 +206,12 @@ export async function updateJournalPages(journalId, pages) {
   });
 
   const updatedPageIds = [];
+  /**
+   * @type {{
+   *   pageId: string, page: any, patch: Record<string, any>,
+   *   probe: {status: "missing"} | Exclude<import("./write-confirmation.js").RequestedStateProbe, {status: "confirmed"}>
+   * } | null}
+   */
   let failure = null;
   for (const { _id, ...patch } of pages) {
     const page = journal.pages?.get?.(_id) ?? null;

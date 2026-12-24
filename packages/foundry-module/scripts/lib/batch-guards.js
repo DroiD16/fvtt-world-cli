@@ -545,6 +545,7 @@ function findShimmedArrayPath(source, rootKey) {
  */
 function arrayWriteLanded({ field, value, rootKey, source, preSource }) {
   if (typeof field?.validate !== "function") return true;
+  /** @type {{unresolved?: boolean, message?: string} | null} */
   let failure = null;
   try {
     failure = field.validate(structuredCloneish(value), { strict: false, partial: true });
@@ -807,6 +808,7 @@ function assertBatchEcfEntriesReflected({
       if (preEntry && !sourceValuesEqual(mergedValue, preEntry[entryRoot])) continue;
 
       if (typeof elementField.validate === "function") {
+        /** @type {{unresolved?: boolean, message?: string} | null} */
         let failure = null;
         try {
           failure = elementField.validate(structuredCloneish(entryValue), { strict: false, partial: true });

@@ -1,7 +1,7 @@
 import { BATCH_GET_MAX_IDS, BATCH_WRITE_MAX_ITEMS } from "../constants.js";
 
 /**
- * @param {object} paramsSchema
+ * @param {Record<string, any>} paramsSchema
  * @param {{ description: string, mutation?: boolean, discovery?: boolean, sideEffect?: boolean }} options
  */
 export function cmd(paramsSchema, { description, mutation = false, discovery = true, sideEffect = false }) {
@@ -23,8 +23,9 @@ export function cmd(paramsSchema, { description, mutation = false, discovery = t
 }
 
 /**
- * @param {Record<string, object>[]} families
- * @returns {Record<string, object>}
+ * @template T
+ * @param {Record<string, T>[]} families
+ * @returns {Record<string, T>}
  */
 export function mergeCommandFamilies(families) {
   const merged = {};

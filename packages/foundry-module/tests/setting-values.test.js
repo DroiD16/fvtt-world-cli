@@ -235,9 +235,7 @@ describe("value serializer — never executes foreign code", () => {
       }
     }
 
-    Constructed.prototype.toJSON = toJSON;
-    Constructed.prototype.valueOf = valueOf;
-    Constructed.prototype.toString = toString;
+    Object.assign(Constructed.prototype, { toJSON, valueOf, toString });
 
     expect(serialize(new Constructed())).toEqual({ raw: "v", derived: "d:v" });
     expect(toJSON).not.toHaveBeenCalled();

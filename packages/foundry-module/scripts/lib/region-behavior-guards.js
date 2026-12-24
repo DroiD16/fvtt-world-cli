@@ -118,7 +118,9 @@ export function assertRegionBehaviorsAllowed(behaviors, existingRegion = null) {
     return;
   }
   for (const behavior of behaviors) {
+    /** @type {string | null} */
     let suppliedKey = null;
+    /** @type {string | null} */
     let type = null;
     for (const key of REGION_BEHAVIOR_NAMED_TYPE_KEYS) {
       const name = suppliedRegionBehaviorTypeName(
@@ -502,6 +504,7 @@ export function assertExecutableBehaviorMacroResolves(
     );
   }
 
+  /** @type {{documentName?: string, pack?: string} | null} */
   let resolved = null;
   try {
     resolved = resolve(uuid);

@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   ssr: {
     resolve: {
-      conditions: ["fvtt-source", "module", "node", "development|production"]
+      conditions: ["fvtt-source", "node", "development|production"]
     }
   },
   test: {

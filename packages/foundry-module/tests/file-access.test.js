@@ -96,6 +96,7 @@ describe("normalizeFilePath rejection branches", () => {
 
   it("never yields a `.` or `..` segment out of canonicalizeDataPath for an accepted path", () => {
     for (const path of ["%2e%2e/x.png", "a/%2E%2E/b.png", "assets/%2e/c.png", "worlds/../x"]) {
+      /** @type {string | null} */
       let canonical = null;
       try {
         canonical = canonicalizeDataPath(normalizeFilePath(path));

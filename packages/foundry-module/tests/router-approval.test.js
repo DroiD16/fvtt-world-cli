@@ -369,6 +369,7 @@ describe("the guards an allowed command meets at decision time", () => {
   it("refuses a binding whose captured macro is not the one the params name", () => {
     const binding = captureApprovalBinding("macro.execute", { macroId: "macro-1" });
 
+    /** @type {import("../scripts/lib/errors.js").BridgeError | null} */
     let refusal = null;
     try {
       assertApprovalBindingFresh("macro.execute", { macroId: "ghost" }, binding);
@@ -492,6 +493,7 @@ describe("the guards an allowed command meets at decision time", () => {
     createApprovableMacro("macro-a");
     const binding = captureApprovalBinding("macro.approve-many", { ids: ["macro-a"] });
 
+    /** @type {import("../scripts/lib/errors.js").BridgeError | null} */
     let refusal = null;
     try {
       assertApprovalBindingFresh("macro.approve-many", { ids: ["macro-a", "macro-1"] }, binding);

@@ -65,6 +65,7 @@ const FOUNDRY_DOCUMENT_ID_PATTERN = /^[a-zA-Z0-9]{16}$/;
  */
 function cleanCombatSceneId(combat, raw) {
   const field = combat?.schema?.fields?.scene;
+  /** @type {string | null} */
   let cleaned = null;
   if (typeof field?.clean === "function") {
     try {
@@ -361,6 +362,7 @@ function cleanCombatantGroupId(combat, raw) {
   const collectionField = combat?.schema?.fields?.combatants;
   const field =
     collectionField?.model?.schema?.fields?.group ?? collectionField?.element?.schema?.fields?.group;
+  /** @type {string | null} */
   let cleaned = null;
   if (typeof field?.clean === "function") {
     try {

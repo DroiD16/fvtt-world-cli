@@ -419,6 +419,7 @@ export function createCombatHandlers() {
         const initiativeBefore = combatantInitiativeSnapshot(combat);
         const changedCount = countInitiativeEntries(initiativeBefore);
         const watch = startCombatUpdateWatch(combatId);
+        /** @type {unknown} */
         let resetError = null;
         try {
           await resetCombatInitiative(combat);
@@ -498,6 +499,7 @@ export function createCombatHandlers() {
 
         const correlationId = newBridgeCorrelationId();
         const capture = startCombatInitiativeChatCapture(correlationId);
+        /** @type {unknown} */
         let rollError = null;
         try {
           await rollCombatInitiative(

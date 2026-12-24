@@ -255,7 +255,9 @@ export function createTableHandlers() {
         const drawEvidence = snapshotTableDrawEvidence(table, { recursive, count });
 
         const capture = chat ? startRollTableChatCapture(tableId) : { available: false, stop: () => [] };
+        /** @type {Awaited<ReturnType<typeof drawFromTable>> | null} */
         let draw = null;
+        /** @type {unknown} */
         let drawError = null;
         try {
           draw = await drawFromTable(table, {

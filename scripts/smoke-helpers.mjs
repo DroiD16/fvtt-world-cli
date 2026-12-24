@@ -416,10 +416,11 @@ export async function evaluateInGmPage(gmControlUrl, script) {
   return body.value ?? null;
 }
 
+/** @type {{child: import("node:child_process").ChildProcess, exited: Promise<unknown>, output: string} | null} */
 let gmClient = null;
 
 export function killGmClientGroup(signal) {
-  if (!gmClient) {
+  if (!gmClient?.child.pid) {
     return;
   }
   try {
@@ -489,19 +490,20 @@ export async function launchGmClient(commandLine, cwd) {
 }
 
 export async function stopGmClient() {
-  if (!gmClient) {
+  if (!gmClient?.child.pid) {
     return;
   }
-  const { child, exited } = gmClient;
+  const { exited } = gmClient;
+  const pid = gmClient.child.pid;
   try {
-    process.kill(-child.pid, "SIGTERM");
+    process.kill(-pid, "SIGTERM");
   } catch {
     gmClient = null;
     return;
   }
   await Promise.race([exited, delayMs(GM_CLIENT_STOP_WAIT_MS)]);
   try {
-    process.kill(-child.pid, "SIGKILL");
+    process.kill(-pid, "SIGKILL");
   } catch {
     gmClient = null;
     return;

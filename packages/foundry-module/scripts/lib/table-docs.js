@@ -513,6 +513,7 @@ function* iterateNestedTableRows(table) {
     const documentUuid = source?.documentUuid ?? result?.documentUuid ?? null;
     if (type !== "document") continue;
     if (typeof documentUuid !== "string" || documentUuid.trim() === "") continue;
+    /** @type {{type?: string} | null} */
     let parsed = null;
     try {
       parsed = parseUuid(documentUuid);

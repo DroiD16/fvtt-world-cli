@@ -118,6 +118,7 @@ export function parseReferenceTarget(uuid) {
  * @param {ReturnType<typeof parseReferenceTarget>} target
  */
 function describeTarget(target) {
+  /** @type {{name?: string} | null} */
   let document = null;
   try {
     document = /** @type {any} */ (globalThis).fromUuidSync(target.uuid, { strict: false });
@@ -295,6 +296,7 @@ function resolveRelativeLinks(text, ownerUuid) {
       if (match[1].startsWith(".")) candidates.push(match[1]);
     }
     for (const match of node.matchAll(EMBED_LINK)) {
+      /** @type {{uuid?: string} | null} */
       let config = null;
       try {
         config = textEditor._parseEmbedConfig(match[1], { relative });

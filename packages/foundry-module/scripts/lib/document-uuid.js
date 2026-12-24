@@ -177,6 +177,7 @@ export function resolveDocumentUuid(uuid) {
     throw unsupported(uuid, "a relative UUID needs the document it is relative to; pass the full UUID");
   }
 
+  /** @type {{id: string, documentType: string, documentId: string, collection?: any, embedded?: string[]} | null} */
   let parsed = null;
   try {
     parsed = /** @type {any} */ (globalThis).foundry?.utils?.parseUuid?.(uuid) ?? null;

@@ -158,6 +158,7 @@ function readSetting(key) {
  * @returns {CommandPolicy}
  */
 export function readStoredCommandPolicy() {
+  /** @type {unknown} */
   let stored = null;
   try {
     stored = readSetting(MODULE_SETTING_KEYS.COMMAND_POLICY);
@@ -172,6 +173,7 @@ export function readStoredCommandPolicy() {
  * @returns {number}
  */
 export function readApprovalTimeoutMinutes() {
+  /** @type {unknown} */
   let stored = null;
   try {
     stored = readSetting(MODULE_SETTING_KEYS.APPROVAL_TIMEOUT_MINUTES);

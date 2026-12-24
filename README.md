@@ -167,4 +167,9 @@ The [documentation index](docs/README.md) links to the command reference, setup 
 compatibility, and technical documentation. These documents also ship with the CLI. Read them
 offline with `fvtt-world-cli docs [document]`.
 
+## Running the tests
+
+Use Node.js 24 to match the release workflow. Run `npm ci`, then `npm test` from the repository
+root. The published CLI and MCP server still support Node.js 20.
+
 Bug reports and questions go to [GitHub Issues](https://github.com/DroiD16/fvtt-world-cli/issues).

@@ -238,6 +238,7 @@ function scanOwnershipOptionSites() {
       continue;
     }
 
+    /** @type {string | null} */
     let currentCommand = null;
     for (const [index, line] of lines.entries()) {
       const declaration = /async\s+"([^"]+)"\s*\(/.exec(line);

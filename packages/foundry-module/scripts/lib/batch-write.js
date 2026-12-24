@@ -284,7 +284,9 @@ export async function executeBatchCreate({
   });
   const ids = payloads.map((payload) => payload._id);
 
+  /** @type {any[] | null} */
   let created = null;
+  /** @type {ReturnType<typeof describeBatchFailure> | null} */
   let failure = null;
   try {
     created = await create(payloads);
@@ -317,6 +319,7 @@ export async function executeBatchCreate({
 async function createSequentially({ command, items, prepare, isIdTaken, create, readBack, outcome }) {
   /** @type {Array<{index:number,id:string|null,status:string}>} */
   const outcomes = [];
+  /** @type {ReturnType<typeof sequentialElementFailure> | null} */
   let failure = null;
   let stopped = false;
   for (let index = 0; index < items.length; index += 1) {
@@ -341,6 +344,7 @@ async function createSequentially({ command, items, prepare, isIdTaken, create, 
       continue;
     }
 
+    /** @type {any[] | null} */
     let created = null;
     try {
       created = await create([{ ...payload, _id: id }]);
@@ -469,7 +473,9 @@ export async function executeBatchUpdate({
     return buildBatchResult({ outcomes: sortByIndex(outcomes) });
   }
 
+  /** @type {any[] | null} */
   let updated = null;
+  /** @type {ReturnType<typeof describeBatchFailure> | null} */
   let failure = null;
   try {
     updated = await update(changed.map((element) => ({ ...element.patch, _id: element.id })));
@@ -592,6 +598,7 @@ export async function executeBatchDelete({ command, ids, dryRun, resolve, assert
     return buildBatchResult({ outcomes: sortByIndex(outcomes) });
   }
 
+  /** @type {ReturnType<typeof describeBatchFailure> | null} */
   let failure = null;
   try {
     await remove(present.map((element) => element.id));

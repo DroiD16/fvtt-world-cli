@@ -19,12 +19,12 @@
     "test": "vitest run packages/mcp-server/tests"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.0.0",
-    "zod": "4.6.5"
+    "@modelcontextprotocol/server": "2.6.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@fvtt-world-cli/protocol": "2.0.0",
     "fvtt-world-cli": "2.0.0",
-    "@modelcontextprotocol/client": "2.0.0"
+    "@modelcontextprotocol/client": "2.6.0"
   }
 }

@@ -529,7 +529,9 @@ function classifyCardMovements({ candidateIds, sourceEffectFor, sourceBefore, so
       (effect === "removed" ? removedCardIds : drawnCardIds).push(cardId);
     }
 
+    /** @type {{index: number, role: "create" | "return", witness: boolean} | null} */
     let hit = null;
+    /** @type {{index: number, witness: boolean} | null} */
     let invalidHit = null;
     for (const [index, destination] of destinations.entries()) {
       const role = destination.roleFor?.(cardId) ?? "create";
@@ -719,6 +721,7 @@ async function runCardsMovement({
     });
   }
 
+  /** @type {unknown} */
   let error = null;
   try {
     await invoke();
@@ -1220,6 +1223,7 @@ export function createCardsHandlers() {
         }
 
         const before = snapshotCardSorts(stack);
+        /** @type {unknown} */
         let error = null;
         try {
           await shuffleCardStack(stack, { chat });
@@ -1295,6 +1299,7 @@ export function createCardsHandlers() {
         const rowsBefore = snapshotCardRows(stack);
         const returnRowsBefore = snapshotRecallReturnRows(plan);
 
+        /** @type {unknown} */
         let error = null;
         try {
           await recallCardStack(stack, { chat });

@@ -3734,6 +3734,7 @@ describe("batch-write: the array guard models EmbeddedCollectionField MERGE-BY-_
       guardWithPre({ behaviors: [{ _id: B1, disabled: null }] }, mergedUnchanged, mergedUnchanged)
     ).toThrow(/the element schema rejects/);
 
+    /** @type {{code: string, details: {behaviorIndex?: number, index?: number}} | null} */
     let nullRefusal = null;
     try {
       guardWithPre({ behaviors: [{ _id: B1, disabled: null }] }, mergedUnchanged, mergedUnchanged);

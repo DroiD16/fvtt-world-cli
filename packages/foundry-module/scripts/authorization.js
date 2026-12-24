@@ -39,6 +39,7 @@ export function getClientId() {
   return getBridgeSettings().clientId || null;
 }
 
+/** @type {ReturnType<typeof generateClientId> | null} */
 let clientIdGeneration = null;
 
 async function generateClientId() {
@@ -128,7 +129,9 @@ export async function requestPairing(label) {
     const socket = new globalThis.WebSocket(daemonUrl);
     let settled = false;
     let processingResult = false;
+    /** @type {ReturnType<typeof setTimeout> | null} */
     let expiryTimer = null;
+    /** @type {{remove?: () => void} | null} */
     let pairingNotification = null;
     const clearExpiryTimer = () => {
       if (expiryTimer !== null) {

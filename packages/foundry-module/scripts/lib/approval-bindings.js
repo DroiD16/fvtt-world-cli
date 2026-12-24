@@ -46,6 +46,7 @@ function readMacroContent(macro) {
 function readMacroAuthorship(macro) {
   const stored = macro?._source?.author ?? macro?.author?.id ?? macro?.author ?? null;
   const author = typeof stored === "string" ? stored : null;
+  /** @type {{name?: string, role?: number} | null} */
   let user = null;
   try {
     user = author === null ? null : (globalThis.game?.users?.get?.(author) ?? null);
