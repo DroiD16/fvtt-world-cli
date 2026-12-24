@@ -409,18 +409,26 @@ function storedResultField(data, result, key) {
 }
 
 /**
+ * @param {any} document
+ * @returns {boolean}
+ */
+function storedDrawnFlag(document) {
+  const source = document?._source;
+  if (source && typeof source === "object" && Object.hasOwn(source, "drawn")) {
+    return Boolean(source.drawn);
+  }
+  if (typeof document?.toObject === "function") {
+    return Boolean(document.toObject()?.drawn);
+  }
+  return Boolean(document?.drawn);
+}
+
+/**
  * @param {any} result
  * @returns {boolean}
  */
 function storedTableResultDrawn(result) {
-  const source = result?._source;
-  if (source && typeof source === "object" && Object.hasOwn(source, "drawn")) {
-    return Boolean(source.drawn);
-  }
-  if (typeof result?.toObject === "function") {
-    return Boolean(result.toObject()?.drawn);
-  }
-  return Boolean(result?.drawn);
+  return storedDrawnFlag(result);
 }
 
 /**
@@ -811,14 +819,7 @@ export function serializeCardsSummary(cards) {
 
 /** @param {any} card */
 export function storedCardDrawn(card) {
-  const source = card?._source;
-  if (source && typeof source === "object" && Object.hasOwn(source, "drawn")) {
-    return Boolean(source.drawn);
-  }
-  if (typeof card?.toObject === "function") {
-    return Boolean(card.toObject()?.drawn);
-  }
-  return Boolean(card?.drawn);
+  return storedDrawnFlag(card);
 }
 
 function normalizeRolls(rolls) {
@@ -931,9 +932,18 @@ export function serializeScene(
   };
 }
 
+function serializeStoredDocument(document) {
+  const data = documentData(document);
+  return { ...identityFields(document, data), ...storedFields(data) };
+}
+
+function serializeNamedPlaceable(document) {
+  const data = documentData(document);
+  return { ...identityFields(document, data), ...storedFields(data), name: placeableName(document, data) };
+}
+
 export function serializeLevel(level) {
-  const data = documentData(level);
-  return { ...identityFields(level, data), ...storedFields(data) };
+  return serializeStoredDocument(level);
 }
 
 export function serializeLevelSummary(level) {
@@ -985,7 +995,7 @@ export function serializeItem(item, { include, ownership = false, nested = false
 
   const withFlags = nested ? Array.isArray(include) && include.includes("flags") : true;
   const withEffects = nested ? Array.isArray(include) && include.includes("effects") : true;
-  const effects = itemEffects(item, data);
+  const effects = documentEffects(item, data);
   return {
     ...identityFields(item, data),
     name: worldDocumentName(item, data),
@@ -1014,7 +1024,7 @@ export function serializeItemSummary(item, { include } = {}) {
   const data = documentData(item);
   const withFlags = Array.isArray(include) && include.includes("flags");
   const withEffects = Array.isArray(include) && include.includes("effects");
-  const effects = itemEffects(item, data);
+  const effects = documentEffects(item, data);
   return {
     ...identityFields(item, data),
     name: worldDocumentName(item, data),
@@ -1104,17 +1114,9 @@ function actorItems(actor, data) {
   return actor.items ? Array.from(actor.items) : [];
 }
 
-function itemEffects(item, data) {
-  if (item.effects) {
-    return Array.from(item.effects);
-  }
-
-  return Array.isArray(data.effects) ? data.effects : [];
-}
-
-function actorEffects(actor, data) {
-  if (actor.effects) {
-    return Array.from(actor.effects);
+function documentEffects(document, data) {
+  if (document.effects) {
+    return Array.from(document.effects);
   }
 
   return Array.isArray(data.effects) ? data.effects : [];
@@ -1135,7 +1137,7 @@ export function serializeActorSummary(actor) {
     sort: actor.sort ?? data.sort ?? 0,
 
     itemCount: actorItems(actor, data).length,
-    effectCount: actorEffects(actor, data).length
+    effectCount: documentEffects(actor, data).length
   };
 }
 
@@ -1243,8 +1245,7 @@ export function serializeTokenSummary(token, { include } = {}) {
 }
 
 export function serializeTile(tile) {
-  const data = documentData(tile);
-  return { ...identityFields(tile, data), ...storedFields(data) };
+  return serializeStoredDocument(tile);
 }
 
 export function serializeTileSummary(tile) {
@@ -1261,8 +1262,7 @@ export function serializeTileSummary(tile) {
 }
 
 export function serializeSound(sound) {
-  const data = documentData(sound);
-  return { ...identityFields(sound, data), ...storedFields(data) };
+  return serializeStoredDocument(sound);
 }
 
 export function serializeSoundSummary(sound) {
@@ -1279,8 +1279,7 @@ export function serializeSoundSummary(sound) {
 }
 
 export function serializeWall(wall) {
-  const data = documentData(wall);
-  return { ...identityFields(wall, data), ...storedFields(data) };
+  return serializeStoredDocument(wall);
 }
 
 export function serializeWallSummary(wall) {
@@ -1296,8 +1295,7 @@ export function serializeWallSummary(wall) {
 }
 
 export function serializeNote(note) {
-  const data = documentData(note);
-  return { ...identityFields(note, data), ...storedFields(data) };
+  return serializeStoredDocument(note);
 }
 
 export function serializeNoteSummary(note) {
@@ -1316,8 +1314,7 @@ export function serializeNoteSummary(note) {
 }
 
 export function serializeDrawing(drawing) {
-  const data = documentData(drawing);
-  return { ...identityFields(drawing, data), ...storedFields(data), name: placeableName(drawing, data) };
+  return serializeNamedPlaceable(drawing);
 }
 
 export function serializeDrawingSummary(drawing) {
@@ -1336,8 +1333,7 @@ export function serializeDrawingSummary(drawing) {
 }
 
 export function serializeAmbientLight(light) {
-  const data = documentData(light);
-  return { ...identityFields(light, data), ...storedFields(data), name: placeableName(light, data) };
+  return serializeNamedPlaceable(light);
 }
 
 export function serializeAmbientLightSummary(light) {
@@ -1359,8 +1355,7 @@ export function serializeAmbientLightSummary(light) {
 }
 
 export function serializeMeasuredTemplate(template) {
-  const data = documentData(template);
-  return { ...identityFields(template, data), ...storedFields(data) };
+  return serializeStoredDocument(template);
 }
 
 export function serializeMeasuredTemplateSummary(template) {
@@ -1491,7 +1486,7 @@ export function serializeActor(actor, { include, ownership = false } = {}) {
       : {}),
 
     flags: cloneValue(data.flags ?? {}),
-    effects: actorEffects(actor, data).map(serializeActiveEffect),
+    effects: documentEffects(actor, data).map(serializeActiveEffect),
     ...(withPrepared ? { prepared: buildPreparedActor(actor) } : {}),
     ...(ownership ? { ownership: serializeOwnership(actor, data) } : {})
   };

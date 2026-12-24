@@ -1,6 +1,9 @@
+import { ERROR_CODES } from "../generated/protocol.js";
 import { getSceneById } from "../lib/game-collections.js";
 import {
   SCENE_PLACEABLE_KEYS,
+  assertLevelsSupported,
+  assertSceneTemplatesSupported,
   cloneSceneEmbedded,
   createPreparedSceneEmbedded,
   createSceneEmbeddedMany,
@@ -15,7 +18,26 @@ import {
   updateSceneEmbeddedMany
 } from "../lib/scene-embedded.js";
 import { dryRunResponse, isDryRun } from "../lib/dry-run.js";
-import { paginate } from "../lib/serializers.js";
+import {
+  paginate,
+  placeableName,
+  serializeAmbientLight,
+  serializeAmbientLightSummary,
+  serializeDrawing,
+  serializeDrawingSummary,
+  serializeLevel,
+  serializeLevelSummary,
+  serializeMeasuredTemplate,
+  serializeMeasuredTemplateSummary,
+  serializeNote,
+  serializeNoteSummary,
+  serializeSound,
+  serializeSoundSummary,
+  serializeTile,
+  serializeTileSummary,
+  serializeWall,
+  serializeWallSummary
+} from "../lib/serializers.js";
 import { computeDocumentUpdateDiff, previewDocumentUpdate } from "../lib/world-docs.js";
 import { executeBatchCreate, executeBatchDelete, executeBatchUpdate } from "../lib/batch-write.js";
 import { createBridgeError } from "../lib/errors.js";
@@ -200,4 +222,89 @@ export function createScenePlaceableHandlers({
       return { sceneId: params.sceneId, ...result };
     }
   };
+}
+
+function assertLevelsRemain(scene, ids) {
+  const removed = new Set(ids.filter((id) => scene.levels.get(id)));
+  if (removed.size < scene.levels.size) return;
+  throw createBridgeError(
+    ERROR_CODES.DELETE_FORBIDDEN,
+    `Refusing to delete every level of scene ${scene.id}: a Foundry scene must keep at least one level. Create the replacement level first with scene.level.create, or delete the whole scene with scene.delete. Nothing was deleted`,
+    { sceneId: scene.id, levelIds: [...removed] }
+  );
+}
+
+const summarizePlaceableName = (document) => ({ name: placeableName(document) });
+
+/** @type {Record<string, Parameters<typeof createScenePlaceableHandlers>[0]>} */
+const STANDARD_SCENE_PLACEABLE_CONFIGS = {
+  "scene.tile": {
+    type: "Tile",
+    notFoundCode: ERROR_CODES.TILE_NOT_FOUND,
+    serialize: serializeTile,
+    serializeSummary: serializeTileSummary
+  },
+  "scene.wall": {
+    type: "Wall",
+    notFoundCode: ERROR_CODES.WALL_NOT_FOUND,
+    serialize: serializeWall,
+    serializeSummary: serializeWallSummary,
+    listFilter: (walls, params) =>
+      params.door === true ? walls.filter((wall) => Number(wall.door ?? 0) > 0) : walls
+  },
+  "scene.level": {
+    type: "Level",
+    notFoundCode: ERROR_CODES.LEVEL_NOT_FOUND,
+    serialize: serializeLevel,
+    serializeSummary: serializeLevelSummary,
+    assertSupported: () => assertLevelsSupported({ family: "scene.level" }),
+    assertDeleteAllowed: assertLevelsRemain,
+    summarize: summarizePlaceableName
+  },
+  "scene.note": {
+    type: "Note",
+    notFoundCode: ERROR_CODES.NOTE_NOT_FOUND,
+    serialize: serializeNote,
+    serializeSummary: serializeNoteSummary
+  },
+  "scene.drawing": {
+    type: "Drawing",
+    notFoundCode: ERROR_CODES.DRAWING_NOT_FOUND,
+    serialize: serializeDrawing,
+    serializeSummary: serializeDrawingSummary,
+    summarize: summarizePlaceableName
+  },
+  "scene.light": {
+    type: "AmbientLight",
+    notFoundCode: ERROR_CODES.LIGHT_NOT_FOUND,
+    serialize: serializeAmbientLight,
+    serializeSummary: serializeAmbientLightSummary,
+    summarize: summarizePlaceableName
+  },
+  "scene.template": {
+    type: "MeasuredTemplate",
+    notFoundCode: ERROR_CODES.TEMPLATE_NOT_FOUND,
+    serialize: serializeMeasuredTemplate,
+    serializeSummary: serializeMeasuredTemplateSummary,
+    assertSupported: assertSceneTemplatesSupported
+  },
+  "scene.sound": {
+    type: "AmbientSound",
+    notFoundCode: ERROR_CODES.SOUND_NOT_FOUND,
+    serialize: serializeSound,
+    serializeSummary: serializeSoundSummary
+  }
+};
+
+export const STANDARD_SCENE_PLACEABLE_FACTORIES = Object.freeze(
+  Object.fromEntries(
+    Object.entries(STANDARD_SCENE_PLACEABLE_CONFIGS).map(([prefix, config]) => [
+      prefix,
+      () => createScenePlaceableHandlers(config)
+    ])
+  )
+);
+
+export function createStandardScenePlaceableHandlers() {
+  return Object.assign({}, ...Object.values(STANDARD_SCENE_PLACEABLE_FACTORIES).map((factory) => factory()));
 }

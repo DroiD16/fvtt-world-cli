@@ -1,28 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { COMMAND_NAMES } from "../scripts/generated/protocol.js";
 import { installFakeFoundry } from "./helpers/fake-foundry.js";
-import { createSceneDrawingHandlers } from "../scripts/handlers/scene-drawings.js";
-import { createSceneLevelHandlers } from "../scripts/handlers/scene-levels.js";
-import { createSceneLightHandlers } from "../scripts/handlers/scene-lights.js";
-import { createSceneNoteHandlers } from "../scripts/handlers/scene-notes.js";
+import { STANDARD_SCENE_PLACEABLE_FACTORIES } from "../scripts/handlers/scene-placeables.js";
 import { createSceneRegionHandlers } from "../scripts/handlers/scene-regions.js";
-import { createSceneSoundHandlers } from "../scripts/handlers/scene-sounds.js";
-import { createSceneTemplateHandlers } from "../scripts/handlers/scene-templates.js";
-import { createSceneTileHandlers } from "../scripts/handlers/scene-tiles.js";
 import { createSceneTokenHandlers } from "../scripts/handlers/scene-tokens.js";
-import { createSceneWallHandlers } from "../scripts/handlers/scene-walls.js";
 
 const FAMILY_FACTORIES = {
-  "scene.drawing": createSceneDrawingHandlers,
-  "scene.level": createSceneLevelHandlers,
-  "scene.light": createSceneLightHandlers,
-  "scene.note": createSceneNoteHandlers,
+  ...STANDARD_SCENE_PLACEABLE_FACTORIES,
   "scene.region": createSceneRegionHandlers,
-  "scene.sound": createSceneSoundHandlers,
-  "scene.template": createSceneTemplateHandlers,
-  "scene.tile": createSceneTileHandlers,
-  "scene.token": createSceneTokenHandlers,
-  "scene.wall": createSceneWallHandlers
+  "scene.token": createSceneTokenHandlers
 };
 
 const BATCH_CREATE_SUFFIX = ".create-many";
@@ -52,7 +38,7 @@ describe("scene placeable handler factory", () => {
 
   it.each(["update", "clone"])("keeps the %s preview if the source tile disappears", async (verb) => {
     installFakeFoundry();
-    const preview = createSceneTileHandlers()[`scene.tile.${verb}`]({
+    const preview = FAMILY_FACTORIES["scene.tile"]()[`scene.tile.${verb}`]({
       sceneId: "scene-1",
       tileId: "tile-a",
       patch: { x: 500 },
@@ -78,7 +64,7 @@ describe("scene placeable capability gate", () => {
     ["scene.template.clone", { sceneId: "scene-1", templateId: "template-fireball", patch: {} }],
     ["scene.template.delete", { sceneId: "scene-1", templateId: "template-fireball" }]
   ])("refuses %s when the Scene schema has no templates collection", async (command, params) => {
-    const handlers = createSceneTemplateHandlers();
+    const handlers = FAMILY_FACTORIES["scene.template"]();
     await expect(handlers[command](params)).rejects.toMatchObject({ code: "UNSUPPORTED_OPERATION" });
   });
 });

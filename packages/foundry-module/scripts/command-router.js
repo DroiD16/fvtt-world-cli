@@ -35,14 +35,7 @@ import { createMacroHandlers } from "./handlers/macros.js";
 import { createOwnershipHandlers } from "./handlers/ownership.js";
 import { createPlaylistHandlers } from "./handlers/playlists.js";
 import { createUserHandlers } from "./handlers/users.js";
-import { createSceneSoundHandlers } from "./handlers/scene-sounds.js";
-import { createSceneLevelHandlers } from "./handlers/scene-levels.js";
-import { createSceneTileHandlers } from "./handlers/scene-tiles.js";
-import { createSceneWallHandlers } from "./handlers/scene-walls.js";
-import { createSceneNoteHandlers } from "./handlers/scene-notes.js";
-import { createSceneDrawingHandlers } from "./handlers/scene-drawings.js";
-import { createSceneLightHandlers } from "./handlers/scene-lights.js";
-import { createSceneTemplateHandlers } from "./handlers/scene-templates.js";
+import { createStandardScenePlaceableHandlers } from "./handlers/scene-placeables.js";
 import { createSceneRegionHandlers } from "./handlers/scene-regions.js";
 import { createSceneFogHandlers } from "./handlers/scene-fog.js";
 import { createSceneSnapshotHandlers } from "./handlers/scene-snapshot.js";
@@ -169,15 +162,8 @@ export function createCommandRouter({ bridgeClient, approvalStoreOptions = {}, o
     ...createSceneSnapshotHandlers(),
     ...createSceneFogHandlers(),
     ...createSceneTokenHandlers(),
-    ...createSceneTileHandlers(),
-    ...createSceneWallHandlers(),
-    ...createSceneLevelHandlers(),
-    ...createSceneNoteHandlers(),
-    ...createSceneDrawingHandlers(),
-    ...createSceneLightHandlers(),
-    ...createSceneTemplateHandlers(),
+    ...createStandardScenePlaceableHandlers(),
     ...createSceneRegionHandlers(),
-    ...createSceneSoundHandlers(),
     ...createItemHandlers(),
 
     ...createCompendiumImportHandlers()

@@ -190,7 +190,7 @@ function expandLikeClient(patch) {
   return /** @type {any} */ (globalThis).foundry.utils.expandObject(patch ?? {});
 }
 
-export async function previewDocumentUpdate(document, patch = {}) {
+async function cloneForUpdateProbe(document, missingMessage) {
   if (typeof document?.clone !== "function" || typeof document?.updateSource !== "function") {
     throw createBridgeError(
       ERROR_CODES.BRIDGE_NOT_READY,
@@ -198,11 +198,16 @@ export async function previewDocumentUpdate(document, patch = {}) {
     );
   }
 
-  const preview = await document.clone({}, { keepId: true, save: false });
-  if (!preview || typeof preview.updateSource !== "function") {
-    throw createBridgeError(ERROR_CODES.INTERNAL_ERROR, "Document clone returned no update preview");
+  const clone = await document.clone({}, { keepId: true, save: false });
+  if (!clone || typeof clone.updateSource !== "function") {
+    throw createBridgeError(ERROR_CODES.INTERNAL_ERROR, missingMessage);
   }
 
+  return clone;
+}
+
+export async function previewDocumentUpdate(document, patch = {}) {
+  const preview = await cloneForUpdateProbe(document, "Document clone returned no update preview");
   preview.updateSource(expandLikeClient(patch));
   return preview;
 }
@@ -213,16 +218,7 @@ export async function previewDocumentUpdate(document, patch = {}) {
  * @returns {Promise<Record<string, any>>}
  */
 export async function computeDocumentUpdateDiff(document, patch = {}) {
-  if (typeof document?.clone !== "function" || typeof document?.updateSource !== "function") {
-    throw createBridgeError(
-      ERROR_CODES.BRIDGE_NOT_READY,
-      "Foundry document construction API is not available"
-    );
-  }
-  const probe = await document.clone({}, { keepId: true, save: false });
-  if (!probe || typeof probe.updateSource !== "function") {
-    throw createBridgeError(ERROR_CODES.INTERNAL_ERROR, "Document clone returned no update probe");
-  }
+  const probe = await cloneForUpdateProbe(document, "Document clone returned no update probe");
   const diff = probe.updateSource(expandLikeClient(patch), {
     dryRun: true,
     fallback: false,
