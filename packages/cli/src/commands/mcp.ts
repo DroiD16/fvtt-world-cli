@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Command, Option } from "commander";
+import { Command, InvalidArgumentError, Option } from "commander";
 
 import type { RegistrationContext } from "./shared.js";
 import { parsePositiveInt } from "../parse.js";
@@ -30,7 +30,10 @@ export function registerMcp({ program, dependencies }: RegistrationContext) {
     .option(
       "--allow-dir <path>",
       "Allow local file access beneath this directory (repeatable)",
-      (value: string, previous: string[] = []) => [...previous, value]
+      (value: string, previous: string[] = []) => {
+        if (!value.trim()) throw new InvalidArgumentError("Provide a non-empty directory path.");
+        return [...previous, value];
+      }
     )
     .addOption(
       new Option(

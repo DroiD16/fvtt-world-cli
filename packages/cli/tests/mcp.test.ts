@@ -64,6 +64,8 @@ describe("MCP serve command", () => {
   });
 
   it.each([
+    ["mcp", "serve", "--allow-dir", ""],
+    ["mcp", "serve", "--allow-dir", "  "],
     ["--json", "mcp", "serve", "--inline-result-bytes", "0"],
     ["mcp", "--json", "serve", "--inline-result-bytes", "0"],
     ["mcp", "serve", "--json", "--inline-result-bytes", "0"],

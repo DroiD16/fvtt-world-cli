@@ -304,7 +304,8 @@ excludes internal approval and policy operations. Pairing approval remains a hum
 pairing page with `pairing_open`, but no tool accepts a pairing code or approves a request, and
 no tool returns the page address or its token.
 
-Local file tools require an explicit nonempty list of allowed directories. Launch flags override
+Local file tools require an explicit nonempty list of allowed directories. A blank path is
+invalid, even alongside a valid directory. Launch flags override
 the optional `fileSourceDirectories` config array. Listing is shallow and bounded. Transfers check
 canonical containment, symlinks, and opened files; a path inside an allowed directory cannot use a
 link to escape it. These checks apply again when a delayed download saves its result. Local file

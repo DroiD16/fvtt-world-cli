@@ -77,6 +77,8 @@ export async function createLocalFiles(
   const roots: Array<{ path: string; identity: Stats }> = [];
   try {
     for (const directory of directories) {
+      if (!directory.trim())
+        throw new McpAdapterError("LOCAL_PATH_NOT_ALLOWED", "An allowed directory path cannot be blank.");
       const path = await realpath(resolve(directory));
       const identity = await stat(path);
       if (!identity.isDirectory())

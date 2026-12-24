@@ -36,6 +36,9 @@ afterEach(async () => {
 });
 
 describe("local file discovery", () => {
+  it("rejects a blank root even alongside a valid directory", async () => {
+    await expect(createLocalFiles([allowed, ""])).rejects.toMatchObject({ code: "LOCAL_PATH_NOT_ALLOWED" });
+  });
   it("lists roots and immediate children without opening contents and uploads a discovered name", async () => {
     const extra = join(scratch, "other root");
     await fs.mkdir(extra);

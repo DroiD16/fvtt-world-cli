@@ -365,8 +365,9 @@ after an upgrade loads the new package. The Foundry module and daemon must match
 release. [Connect an MCP app](getting-started.md#connect-an-mcp-app) shows the client entry.
 
 `--allow-dir <path>` is repeatable and grants local file access beneath each selected directory.
-Explicit flags replace the optional `fileSourceDirectories` array in the local config. No
-directories means no local listing, upload, or download tools. `--inline-result-bytes <bytes>` sets
+Each path must contain a non-whitespace character. Explicit flags replace the optional
+`fileSourceDirectories` array in the local config. No directories means no local listing, upload,
+or download tools. `--inline-result-bytes <bytes>` sets
 the inline JSON budget, 32 KiB by default. `--idle-minutes <minutes>` sets the
 managed daemon's idle grace when starting it.
 
