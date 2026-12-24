@@ -1,29 +1,20 @@
 import { createItemCloneParams, createItemCreateParams, createItemUpdateParams } from "../params.js";
-import { executeRemoteCommand } from "../exec.js";
 import { parseIdList } from "../parse.js";
 import { addItemFieldOptions, addItemGetIncludeOption, addReservedIncludeOption } from "./field-options.js";
 import { registerEffectCommands } from "./embedded.js";
 import {
   type RegistrationContext,
-  type WorldListOptions,
   addWorldListOptions,
   createSharedRegistrars,
   addIdempotencyKeyOption,
   bindProtocolCommand,
   worldListParams,
-  DELETE_RESULT_KEY_HELP
+  DELETE_RESULT_KEY_HELP,
+  remoteActions
 } from "./shared.js";
 
 interface ItemScopeOptions {
   itemId: string;
-}
-
-interface ItemFieldOptions {
-  img?: string;
-  folder?: string;
-  clearFolder?: boolean;
-  sort?: number;
-  systemJson?: string;
 }
 
 interface GetItemOptions extends ItemScopeOptions {
@@ -35,25 +26,8 @@ interface GetManyItemsOptions {
   include?: string[];
 }
 
-interface CreateItemOptions extends ItemFieldOptions {
-  name: string;
-  type: string;
-  dataJson?: string;
-  include?: string[];
-}
-
-interface UpdateItemOptions extends ItemScopeOptions, ItemFieldOptions {
-  name?: string;
-  patchJson?: string;
-  include?: string[];
-}
-
-interface CloneItemOptions extends ItemScopeOptions, ItemFieldOptions {
-  name?: string;
-  patchJson?: string;
-}
-
 export function registerItem({ program, dependencies }: RegistrationContext) {
+  const remote = remoteActions(dependencies);
   const { registerOwnershipSet, registerCompendiumImport, registerBatchWriteCommands } =
     createSharedRegistrars(dependencies);
   const item = program.command("item").description("Foundry world item commands");
@@ -74,46 +48,27 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
     commandName: "item.ownership.set",
     noun: "item"
   });
-  addWorldListOptions(bindProtocolCommand(item.command("list"), "item.list")).action(async function listItems(
-    options: WorldListOptions
-  ) {
-    await executeRemoteCommand({
-      commandName: "item.list",
-      params: worldListParams(options),
-      command: this,
-      dependencies
-    });
-  });
+  addWorldListOptions(bindProtocolCommand(item.command("list"), "item.list")).action(remote(worldListParams));
   addItemGetIncludeOption(
     bindProtocolCommand(item.command("get"), "item.get").requiredOption("--item-id <itemId>", "Item id")
-  ).action(async function getItem(options: GetItemOptions) {
-    await executeRemoteCommand({
-      commandName: "item.get",
-      params: {
-        itemId: options.itemId,
-        ...(options.include ? { include: options.include } : {})
-      },
-      command: this,
-      dependencies
-    });
-  });
+  ).action(
+    remote((options: GetItemOptions) => ({
+      itemId: options.itemId,
+      ...(options.include ? { include: options.include } : {})
+    }))
+  );
   addItemGetIncludeOption(
     bindProtocolCommand(item.command("get-many"), "item.get-many").requiredOption(
       "--ids <list>",
       "Comma-separated item ids (atomic: all must exist)",
       parseIdList
     )
-  ).action(async function getManyItems(options: GetManyItemsOptions) {
-    await executeRemoteCommand({
-      commandName: "item.get-many",
-      params: {
-        ids: options.ids,
-        ...(options.include ? { include: options.include } : {})
-      },
-      command: this,
-      dependencies
-    });
-  });
+  ).action(
+    remote((options: GetManyItemsOptions) => ({
+      ids: options.ids,
+      ...(options.include ? { include: options.include } : {})
+    }))
+  );
   addReservedIncludeOption(
     addItemFieldOptions(
       addIdempotencyKeyOption(bindProtocolCommand(item.command("create"), "item.create"))
@@ -122,14 +77,7 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
       "create"
     ).option("--data-json <json>", "Extra item fields (e.g. flags) as a JSON object (merged last)"),
     "in the result"
-  ).action(async function createItem(options: CreateItemOptions) {
-    await executeRemoteCommand({
-      commandName: "item.create",
-      params: createItemCreateParams(options),
-      command: this,
-      dependencies
-    });
-  });
+  ).action(remote(createItemCreateParams));
   addReservedIncludeOption(
     addItemFieldOptions(
       bindProtocolCommand(item.command("update"), "item.update")
@@ -138,14 +86,7 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
       "update"
     ).option("--patch-json <json>", "Extra item patch fields (e.g. flags) as a JSON object (merged last)"),
     "in the result"
-  ).action(async function updateItem(options: UpdateItemOptions) {
-    await executeRemoteCommand({
-      commandName: "item.update",
-      params: createItemUpdateParams(options),
-      command: this,
-      dependencies
-    });
-  });
+  ).action(remote(createItemUpdateParams));
   addItemFieldOptions(
     addIdempotencyKeyOption(bindProtocolCommand(item.command("clone"), "item.clone"))
       .requiredOption("--item-id <itemId>", "Source item id")
@@ -153,25 +94,11 @@ export function registerItem({ program, dependencies }: RegistrationContext) {
     "clone"
   )
     .option("--patch-json <json>", "Override fields for the clone as a JSON object (merged last)")
-    .action(async function cloneItem(options: CloneItemOptions) {
-      await executeRemoteCommand({
-        commandName: "item.clone",
-        params: createItemCloneParams(options),
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote(createItemCloneParams));
   bindProtocolCommand(item.command("delete"), "item.delete")
     .addHelpText("after", DELETE_RESULT_KEY_HELP)
     .requiredOption("--item-id <itemId>", "Item id")
-    .action(async function deleteItem(options: ItemScopeOptions) {
-      await executeRemoteCommand({
-        commandName: "item.delete",
-        params: { itemId: options.itemId },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: ItemScopeOptions) => ({ itemId: options.itemId })));
 
   registerCompendiumImport(item, {
     commandName: "item.import-from-compendium",

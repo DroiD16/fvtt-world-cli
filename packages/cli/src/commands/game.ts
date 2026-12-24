@@ -1,6 +1,5 @@
 import type { RegistrationContext } from "./shared.js";
-import { bindProtocolCommand } from "./shared.js";
-import { executeRemoteCommand } from "../exec.js";
+import { bindProtocolCommand, remoteActions } from "./shared.js";
 import { parseBoolean } from "../parse.js";
 
 interface PauseGameOptions {
@@ -8,6 +7,7 @@ interface PauseGameOptions {
 }
 
 export function registerGame({ program, dependencies }: RegistrationContext) {
+  const remote = remoteActions(dependencies);
   const game = program.command("game").description("Foundry game-state commands");
   game.addHelpText(
     "afterAll",
@@ -15,12 +15,5 @@ export function registerGame({ program, dependencies }: RegistrationContext) {
   );
   bindProtocolCommand(game.command("pause"), "game.pause")
     .requiredOption("--paused <paused>", "Target pause state (true|false)", parseBoolean)
-    .action(async function pauseGame(options: PauseGameOptions) {
-      await executeRemoteCommand({
-        commandName: "game.pause",
-        params: { paused: options.paused },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: PauseGameOptions) => ({ paused: options.paused })));
 }

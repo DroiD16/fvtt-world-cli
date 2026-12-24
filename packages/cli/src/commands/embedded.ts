@@ -1,7 +1,6 @@
 import type { Command } from "commander";
 
 import type { CliDependencies } from "../deps.js";
-import { executeRemoteCommand } from "../exec.js";
 import {
   type EffectFieldOptions,
   type WorldEntityFieldOptions,
@@ -32,6 +31,7 @@ import {
   createSharedRegistrars,
   nameFilterParams,
   paginationParams,
+  remoteActions,
   scopeParams
 } from "./shared.js";
 
@@ -60,24 +60,19 @@ function createScopedRegistrar<Options extends Record<string, unknown>>(
   group: Command,
   { prefix, scope, dependencies }: { prefix: string; scope: CommandScope; dependencies: CliDependencies }
 ) {
+  const remote = remoteActions(dependencies);
   return function register(
     verb: string,
     { creates = false, help, idOption }: { creates?: boolean; help?: string; idOption?: [string, string] },
     params: (options: Options) => Record<string, unknown>
   ): Command {
-    const commandName = `${prefix}.${verb}`;
-    const command = bindProtocolCommand(group.command(verb), commandName);
+    const command = bindProtocolCommand(group.command(verb), `${prefix}.${verb}`);
     if (creates) addIdempotencyKeyOption(command);
     if (help) command.addHelpText("after", help);
     for (const { flag, help: scopeHelp } of COMMAND_SCOPES[scope]) command.requiredOption(flag, scopeHelp);
     if (idOption) command.requiredOption(...idOption);
-    return command.action(async (options: Options) =>
-      executeRemoteCommand({
-        commandName,
-        params: { ...scopeParams(scope, options), ...params(options) },
-        command,
-        dependencies
-      })
+    return command.action(
+      remote((options: Options) => ({ ...scopeParams(scope, options), ...params(options) }))
     );
   };
 }

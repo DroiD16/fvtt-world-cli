@@ -3,11 +3,10 @@ import { Command, Option } from "commander";
 
 import type { CliDependencies } from "../deps.js";
 import { executeRemoteCommand } from "../exec.js";
-import { folderField, numberField, optionalPatch, stringField } from "../params.js";
+import { folderField, numberField, optionalJsonObject, optionalPatch, stringField } from "../params.js";
 import {
   parseBoolean,
   parseIdList,
-  parseJsonObject,
   parseJsonObjectArray,
   parseNonNegativeInt,
   parseNumber,
@@ -68,6 +67,18 @@ export function bindProtocolCommand(command: Command, protocolName: string): Com
 
 export function protocolCommandOf(command: Command): string | null {
   return PROTOCOL_BINDINGS.get(command) ?? null;
+}
+
+export function remoteActions(dependencies: CliDependencies) {
+  return function remote<Options>(params: (options: Options) => Record<string, unknown>) {
+    return async function runRemoteCommand(this: Command, options: Options) {
+      const commandName = protocolCommandOf(this);
+      if (commandName === null) {
+        throw new Error(`CLI command ${this.name()} is not bound to a protocol command`);
+      }
+      await executeRemoteCommand({ commandName, params: params(options), command: this, dependencies });
+    };
+  };
 }
 
 export function addIdempotencyKeyOption(command: Command): Command {
@@ -211,6 +222,8 @@ export function scopeParams(scope: CommandScope, options: Record<string, unknown
 }
 
 export function createSharedRegistrars(dependencies: CliDependencies) {
+  const remote = remoteActions(dependencies);
+
   function registerOwnershipSet(
     group: Command,
     {
@@ -255,20 +268,17 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
           .argParser(parseOwnershipUsers)
           .conflicts("user")
       )
-      .action(async function ownershipSet(this: Command, options: Record<string, unknown>) {
-        const params: Record<string, unknown> = { [idKey]: options[idKey] };
-        if (withPageId && options.pageId !== undefined) {
-          params.pageId = options.pageId;
-        }
-        if (options.default !== undefined) {
-          params.default = options.default;
-        }
-        const users = options.user ?? options.usersJson;
-        if (users !== undefined) {
-          params.users = users;
-        }
-        await executeRemoteCommand({ commandName, params, command: this, dependencies });
-      });
+      .action(
+        remote((options: Record<string, unknown>) => {
+          const users = options.user ?? options.usersJson;
+          return {
+            [idKey]: options[idKey],
+            ...(options.pageId !== undefined ? { pageId: options.pageId } : {}),
+            ...(options.default !== undefined ? { default: options.default } : {}),
+            ...(users !== undefined ? { users } : {})
+          };
+        })
+      );
   }
 
   function registerCompendiumImport(
@@ -297,26 +307,19 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
     }
     command
       .option("--patch-json <json>", "Extra override fields as a JSON object (merged into the patch)")
-      .action(async function importFromCompendium(this: Command, options: ImportFromCompendiumOptions) {
-        const patch = {
-          ...stringField("name", options.name),
-          ...stringField("img", options.img),
-          ...numberField("sort", options.sort),
-
-          ...(options.patchJson ? parseJsonObject(options.patchJson, "--patch-json") : {})
-        };
-        await executeRemoteCommand({
-          commandName,
-          params: {
-            pack: options.pack,
-            entryId: options.entryId,
-            ...folderField(options),
-            ...optionalPatch(patch)
-          },
-          command: this,
-          dependencies
-        });
-      });
+      .action(
+        remote((options: ImportFromCompendiumOptions) => ({
+          pack: options.pack,
+          entryId: options.entryId,
+          ...folderField(options),
+          ...optionalPatch({
+            ...stringField("name", options.name),
+            ...stringField("img", options.img),
+            ...numberField("sort", options.sort),
+            ...optionalJsonObject(options.patchJson, "--patch-json")
+          })
+        }))
+      );
   }
 
   function registerBatchWriteCommands(
@@ -370,18 +373,13 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
           dataHelp ?? `${noun[0].toUpperCase()}${noun.slice(1)} data as a JSON ARRAY of objects`,
           (value) => parseJsonObjectArray(value, "--data-json")
         )
-        .action(async function createMany(this: Command, options: CreateManyOptions) {
-          await executeRemoteCommand({
-            commandName: `${prefix}.create-many`,
-            params: {
-              ...scopeParams(scope, options),
-              data: options.dataJson,
-              ...(createExtras ? createExtras.params(options) : {})
-            },
-            command: this,
-            dependencies
-          });
-        });
+        .action(
+          remote((options: CreateManyOptions) => ({
+            ...scopeParams(scope, options),
+            data: options.dataJson,
+            ...(createExtras ? createExtras.params(options) : {})
+          }))
+        );
     }
 
     function registerBatchUpdateMany() {
@@ -394,14 +392,12 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
           `${noun[0].toUpperCase()}${noun.slice(1)} patches as a JSON ARRAY of {"id","patch"} objects`,
           (value) => parseJsonObjectArray(value, "--patches-json")
         )
-        .action(async function updateMany(this: Command, options: UpdateManyOptions) {
-          await executeRemoteCommand({
-            commandName: `${prefix}.update-many`,
-            params: { ...scopeParams(scope, options), patches: options.patchesJson },
-            command: this,
-            dependencies
-          });
-        });
+        .action(
+          remote((options: UpdateManyOptions) => ({
+            ...scopeParams(scope, options),
+            patches: options.patchesJson
+          }))
+        );
     }
 
     function registerBatchDeleteMany() {
@@ -416,18 +412,13 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
           `Delete even when an element trips the ${noun} delete guard (without it, ONE violation rejects the whole call naming its index)`
         );
       }
-      deleteCommand.action(async function deleteMany(this: Command, options: DeleteManyOptions) {
-        await executeRemoteCommand({
-          commandName: `${prefix}.delete-many`,
-          params: {
-            ...scopeParams(scope, options),
-            ids: options.ids,
-            ...(withForce && options.force === true ? { force: true } : {})
-          },
-          command: this,
-          dependencies
-        });
-      });
+      deleteCommand.action(
+        remote((options: DeleteManyOptions) => ({
+          ...scopeParams(scope, options),
+          ids: options.ids,
+          ...(options.force === true ? { force: true } : {})
+        }))
+      );
     }
   }
 

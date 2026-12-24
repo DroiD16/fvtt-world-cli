@@ -2,7 +2,7 @@ import { Command } from "commander";
 
 import { executeRemoteCommand, printRemoteResponse, sendRemoteCommand } from "../exec.js";
 import { parseCsvList } from "../parse.js";
-import { type RegistrationContext, bindProtocolCommand } from "./shared.js";
+import { type RegistrationContext, bindProtocolCommand, remoteActions } from "./shared.js";
 
 interface DocumentUuidOptions {
   uuid: string;
@@ -10,6 +10,7 @@ interface DocumentUuidOptions {
 }
 
 export function registerDocument({ program, dependencies }: RegistrationContext) {
+  const remote = remoteActions(dependencies);
   const document = program.command("document").description("Read a document by its Foundry UUID");
   document.addHelpText(
     "afterAll",
@@ -18,14 +19,7 @@ export function registerDocument({ program, dependencies }: RegistrationContext)
 
   bindProtocolCommand(document.command("resolve"), "document.resolve")
     .requiredOption("--uuid <uuid>", "Document UUID, such as Actor.<id> or Compendium.<pack>.<Type>.<id>")
-    .action(async function resolveDocument(this: Command, options: DocumentUuidOptions) {
-      await executeRemoteCommand({
-        commandName: "document.resolve",
-        params: { uuid: options.uuid },
-        command: this,
-        dependencies
-      });
-    });
+    .action(remote((options: DocumentUuidOptions) => ({ uuid: options.uuid })));
 
   document
     .command("get")

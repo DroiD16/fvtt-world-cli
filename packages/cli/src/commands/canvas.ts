@@ -1,7 +1,7 @@
 import { RENDERED_IMAGE_MAX_DIMENSION } from "@fvtt-world-cli/protocol";
 import { Option } from "commander";
 
-import { type RegistrationContext, bindProtocolCommand } from "./shared.js";
+import { type RegistrationContext, bindProtocolCommand, remoteActions } from "./shared.js";
 import { executeRemoteCommand } from "../exec.js";
 import {
   type ImageOutputOptions,
@@ -25,6 +25,7 @@ interface CanvasViewSceneOptions {
 }
 
 export function registerCanvas({ program, dependencies }: RegistrationContext) {
+  const remote = remoteActions(dependencies);
   const canvas = program.command("canvas").description("GM client canvas view commands");
   canvas.addHelpText(
     "after",
@@ -86,32 +87,22 @@ export function registerCanvas({ program, dependencies }: RegistrationContext) {
         "Center the scene and zoom so all of it fits on the screen (instead of --x/--y/--scale)"
       ).conflicts(["x", "y", "scale"])
     )
-    .action(async function panCanvas(options: CanvasPanOptions) {
-      await executeRemoteCommand({
-        commandName: "canvas.pan",
-        params: {
-          ...numberField("x", options.x),
-          ...numberField("y", options.y),
-          ...numberField("scale", options.scale),
-          ...booleanField("fit", options.fit)
-        },
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote((options: CanvasPanOptions) => ({
+        ...numberField("x", options.x),
+        ...numberField("y", options.y),
+        ...numberField("scale", options.scale),
+        ...booleanField("fit", options.fit)
+      }))
+    );
 
   bindProtocolCommand(canvas.command("view-scene"), "canvas.view-scene")
     .requiredOption("--scene-id <sceneId>", "Scene id")
     .option("--level-id <levelId>", "Level to view (Foundry v14)")
-    .action(async function viewScene(options: CanvasViewSceneOptions) {
-      await executeRemoteCommand({
-        commandName: "canvas.view-scene",
-        params: {
-          sceneId: options.sceneId,
-          ...stringField("levelId", options.levelId)
-        },
-        command: this,
-        dependencies
-      });
-    });
+    .action(
+      remote((options: CanvasViewSceneOptions) => ({
+        sceneId: options.sceneId,
+        ...stringField("levelId", options.levelId)
+      }))
+    );
 }
