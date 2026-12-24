@@ -30,6 +30,13 @@ export interface NameFilterOptions {
   name?: string;
 }
 
+interface OwnershipSetOptions extends Record<string, unknown> {
+  pageId?: string;
+  default?: number;
+  user?: Record<string, number | null>;
+  usersJson?: Record<string, number | null>;
+}
+
 interface ImportFromCompendiumOptions {
   pack: string;
   entryId: string;
@@ -269,7 +276,7 @@ export function createSharedRegistrars(dependencies: CliDependencies) {
           .conflicts("user")
       )
       .action(
-        remote((options: Record<string, unknown>) => {
+        remote((options: OwnershipSetOptions) => {
           const users = options.user ?? options.usersJson;
           return {
             [idKey]: options[idKey],

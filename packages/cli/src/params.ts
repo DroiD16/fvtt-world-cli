@@ -118,9 +118,20 @@ function buildWorldEntityFields(options: WorldEntityFieldOptions) {
   };
 }
 
-export function createItemCreateParams(
-  options: WorldEntityFieldOptions & { name: string; type: string; dataJson?: string; include?: string[] }
-) {
+interface CreateWorldEntityOptions extends WorldEntityFieldOptions {
+  name: string;
+  type: string;
+  dataJson?: string;
+  include?: string[];
+}
+
+interface ItemPatchOptions extends WorldEntityFieldOptions {
+  itemId: string;
+  patchJson?: string;
+  include?: string[];
+}
+
+export function createItemCreateParams(options: CreateWorldEntityOptions) {
   return {
     data: {
       name: options.name,
@@ -132,9 +143,7 @@ export function createItemCreateParams(
   };
 }
 
-export function createItemUpdateParams(
-  options: WorldEntityFieldOptions & { itemId: string; patchJson?: string; include?: string[] }
-) {
+export function createItemUpdateParams(options: ItemPatchOptions) {
   return {
     itemId: options.itemId,
     ...updatePatch(buildWorldEntityFields(options), options),
@@ -142,9 +151,7 @@ export function createItemUpdateParams(
   };
 }
 
-export function createItemCloneParams(
-  options: WorldEntityFieldOptions & { itemId: string; patchJson?: string }
-) {
+export function createItemCloneParams(options: ItemPatchOptions) {
   return { itemId: options.itemId, ...clonePatch(buildWorldEntityFields(options), options) };
 }
 
@@ -322,7 +329,7 @@ export function createMacroCreateParams(options: MacroFieldOptions & { name: str
   };
 }
 
-export function createChatCreateParams(options: {
+interface CreateChatOptions {
   content?: string;
   whisper?: string[];
   roll?: string;
@@ -332,7 +339,9 @@ export function createChatCreateParams(options: {
   sound?: string;
   speakerJson?: string;
   alias?: string;
-}) {
+}
+
+export function createChatCreateParams(options: CreateChatOptions) {
   const speaker: Record<string, unknown> = {
     ...(optionalJsonObject(options.speakerJson, "--speaker-json") ?? {})
   };
@@ -1032,9 +1041,7 @@ export function createEffectClonePatch(options: EffectFieldOptions) {
   return optionalPatch(buildEffectFields(options, optionalJsonObject(options.patchJson, "--patch-json")));
 }
 
-export function createActorCreateParams(
-  options: WorldEntityFieldOptions & { name: string; type: string; dataJson?: string; include?: string[] }
-) {
+export function createActorCreateParams(options: CreateWorldEntityOptions) {
   return {
     data: {
       name: options.name,
@@ -1066,7 +1073,7 @@ export function createActorCloneParams(
   };
 }
 
-export function createActorImportParams(options: {
+interface ImportActorOptions {
   pack: string;
   entryId: string;
   folder?: string;
@@ -1076,7 +1083,9 @@ export function createActorImportParams(options: {
   tokenImg?: string;
   sort?: number;
   patchJson?: string;
-}) {
+}
+
+export function createActorImportParams(options: ImportActorOptions) {
   const patch = {
     ...stringField("name", options.name),
     ...stringField("img", options.img),
@@ -1136,12 +1145,14 @@ export function createFolderUpdateParams(
   };
 }
 
-export function createFolderDeleteParams(options: {
+interface DeleteFolderOptions {
   folderId: string;
   deleteSubfolders?: boolean;
   deleteContents?: boolean;
   force?: boolean;
-}) {
+}
+
+export function createFolderDeleteParams(options: DeleteFolderOptions) {
   return {
     folderId: options.folderId,
     ...(options.deleteSubfolders ? { deleteSubfolders: true } : {}),
@@ -1481,14 +1492,16 @@ export function createExecutableBehaviorCloneParams(
   };
 }
 
-export function createMacroExecuteParams(options: {
+interface ExecuteMacroOptions {
   macroId: string;
   actorId?: string;
   sceneId?: string;
   tokenId?: string;
   argsJson?: string;
   macroTimeoutMs?: number;
-}) {
+}
+
+export function createMacroExecuteParams(options: ExecuteMacroOptions) {
   const scope = {
     ...stringField("actorId", options.actorId),
     ...stringField("sceneId", options.sceneId),

@@ -3,7 +3,6 @@ import type { Command } from "commander";
 import type { CliDependencies } from "../deps.js";
 import {
   type EffectFieldOptions,
-  type WorldEntityFieldOptions,
   createEffectClonePatch,
   createEffectCreateParams,
   createEffectUpdatePatch,
@@ -35,8 +34,7 @@ import {
   scopeParams
 } from "./shared.js";
 
-interface EffectCommandOptions
-  extends EffectFieldOptions, NameFilterOptions, PaginationOptions, Record<string, unknown> {
+interface EffectTargetOptions extends EffectFieldOptions {
   effectId: string;
 }
 
@@ -47,21 +45,21 @@ interface EffectCommandsConfig {
   transferNote?: string;
 }
 
-interface ItemCommandOptions extends WorldEntityFieldOptions, PaginationOptions, Record<string, unknown> {
-  name: string;
-  type: string;
-  itemId: string;
-  dataJson?: string;
-  patchJson?: string;
+interface ListEmbeddedOptions extends NameFilterOptions, PaginationOptions {
   include?: string[];
 }
 
-function createScopedRegistrar<Options extends Record<string, unknown>>(
+interface ItemTargetOptions {
+  itemId: string;
+  include?: string[];
+}
+
+function createScopedRegistrar(
   group: Command,
   { prefix, scope, dependencies }: { prefix: string; scope: CommandScope; dependencies: CliDependencies }
 ) {
   const remote = remoteActions(dependencies);
-  return function register(
+  return function register<Options>(
     verb: string,
     { creates = false, help, idOption }: { creates?: boolean; help?: string; idOption?: [string, string] },
     params: (options: Options) => Record<string, unknown>
@@ -72,7 +70,10 @@ function createScopedRegistrar<Options extends Record<string, unknown>>(
     for (const { flag, help: scopeHelp } of COMMAND_SCOPES[scope]) command.requiredOption(flag, scopeHelp);
     if (idOption) command.requiredOption(...idOption);
     return command.action(
-      remote((options: Options) => ({ ...scopeParams(scope, options), ...params(options) }))
+      remote((options: Options & Record<string, unknown>) => ({
+        ...scopeParams(scope, options),
+        ...params(options)
+      }))
     );
   };
 }
@@ -83,12 +84,15 @@ export function registerEffectCommands(
   dependencies: CliDependencies
 ) {
   createSharedRegistrars(dependencies).registerBatchWriteCommands(group, { prefix, noun: "effect", scope });
-  const register = createScopedRegistrar<EffectCommandOptions>(group, { prefix, scope, dependencies });
+  const register = createScopedRegistrar(group, { prefix, scope, dependencies });
   const effectId: [string, string] = ["--effect-id <effectId>", "Effect id"];
 
   addNameFilterOption(
     addPaginationOptions(
-      register("list", {}, (options) => ({ ...nameFilterParams(options), ...paginationParams(options) }))
+      register<ListEmbeddedOptions>("list", {}, (options) => ({
+        ...nameFilterParams(options),
+        ...paginationParams(options)
+      }))
     )
   );
   if (appliedResultKey) {
@@ -100,14 +104,14 @@ export function registerEffectCommands(
       )
     );
   }
-  register("get", { idOption: effectId }, ({ effectId }) => ({ effectId }));
+  register<EffectTargetOptions>("get", { idOption: effectId }, ({ effectId }) => ({ effectId }));
   addEffectFieldOptions(
     register("create", { creates: true }, createEffectCreateParams),
     "create",
     transferNote
   ).option("--data-json <json>", "Effect payload as JSON object (merged last, overrides typed flags)");
   addEffectFieldOptions(
-    register("update", { idOption: effectId }, (options) => ({
+    register<EffectTargetOptions>("update", { idOption: effectId }, (options) => ({
       effectId: options.effectId,
       patch: createEffectUpdatePatch(options)
     })),
@@ -115,7 +119,7 @@ export function registerEffectCommands(
     transferNote
   ).option("--patch-json <json>", "Effect patch as JSON object (merged last, overrides typed flags)");
   addEffectFieldOptions(
-    register(
+    register<EffectTargetOptions>(
       "clone",
       { creates: true, idOption: ["--effect-id <effectId>", "Source effect id"] },
       (options) => ({ effectId: options.effectId, ...createEffectClonePatch(options) })
@@ -123,7 +127,11 @@ export function registerEffectCommands(
     "clone",
     transferNote
   ).option("--patch-json <json>", "Effect override as JSON object (merged last, overrides typed flags)");
-  register("delete", { help: DELETE_RESULT_KEY_HELP, idOption: effectId }, ({ effectId }) => ({ effectId }));
+  register<EffectTargetOptions>(
+    "delete",
+    { help: DELETE_RESULT_KEY_HELP, idOption: effectId },
+    ({ effectId }) => ({ effectId })
+  );
 }
 
 export function createEmbeddedItemRegistrars(
@@ -131,13 +139,13 @@ export function createEmbeddedItemRegistrars(
   { prefix, scope }: { prefix: string; scope: CommandScope },
   dependencies: CliDependencies
 ) {
-  const register = createScopedRegistrar<ItemCommandOptions>(group, { prefix, scope, dependencies });
+  const register = createScopedRegistrar(group, { prefix, scope, dependencies });
   const itemId: [string, string] = ["--item-id <itemId>", "Item id"];
 
   return {
     list({ withInclude = false } = {}) {
       const command = addPaginationOptions(
-        register("list", {}, (options) => ({
+        register<ListEmbeddedOptions>("list", {}, (options) => ({
           ...nameFilterParams(options),
           ...paginationParams(options),
           ...(options.include ? { include: options.include } : {})
@@ -155,7 +163,7 @@ export function createEmbeddedItemRegistrars(
 
     get() {
       addItemGetIncludeOption(
-        register("get", { idOption: itemId }, (options) => ({
+        register<ItemTargetOptions>("get", { idOption: itemId }, (options) => ({
           itemId: options.itemId,
           ...(options.include ? { include: options.include } : {})
         }))
@@ -202,7 +210,11 @@ export function createEmbeddedItemRegistrars(
     },
 
     delete() {
-      register("delete", { help: DELETE_RESULT_KEY_HELP, idOption: itemId }, ({ itemId }) => ({ itemId }));
+      register<ItemTargetOptions>(
+        "delete",
+        { help: DELETE_RESULT_KEY_HELP, idOption: itemId },
+        ({ itemId }) => ({ itemId })
+      );
     }
   };
 }
