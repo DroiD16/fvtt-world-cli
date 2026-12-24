@@ -419,16 +419,6 @@ export async function updateCombatantGroup(combat, groupId, patch) {
   };
 }
 
-export async function deleteCombatant(combat, combatantId) {
-  const deleted = await combat.deleteEmbeddedDocuments("Combatant", [combatantId], { render: true });
-  return { committed: Array.isArray(deleted) ? deleted.length > 0 : Boolean(deleted) };
-}
-
-export async function deleteCombatantGroup(combat, groupId) {
-  const deleted = await combat.deleteEmbeddedDocuments("CombatantGroup", [groupId], { render: true });
-  return { committed: Array.isArray(deleted) ? deleted.length > 0 : Boolean(deleted) };
-}
-
 /**
  * @param {any} combat
  * @returns {Promise<any>}

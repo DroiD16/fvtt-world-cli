@@ -1,4 +1,5 @@
 import {
+  BATCH_GET_MAX_IDS,
   BATCH_WRITE_MAX_ITEMS,
   BATCH_WRITE_PERSISTED_STATUSES,
   BATCH_WRITE_STATUSES,
@@ -57,6 +58,20 @@ export function assertBatchWithinLimit(items, { command, field }) {
       `${command} accepts at most ${BATCH_WRITE_MAX_ITEMS} ${field} per call (received ${length}); split the batch. ` +
         BATCH_NO_WRITE_ASSURANCE,
       { max: BATCH_WRITE_MAX_ITEMS, received: length, field }
+    );
+  }
+}
+
+/**
+ * @param {string[]} ids
+ * @param {string} command
+ */
+export function assertGetManyWithinLimit(ids, command) {
+  if (ids.length > BATCH_GET_MAX_IDS) {
+    throw createBridgeError(
+      ERROR_CODES.INVALID_PARAMS,
+      `${command} accepts at most ${BATCH_GET_MAX_IDS} ids`,
+      { max: BATCH_GET_MAX_IDS, received: ids.length }
     );
   }
 }

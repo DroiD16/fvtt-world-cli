@@ -10,7 +10,6 @@ import {
   countPersistedAvailableTableResults,
   createTable,
   createTableResult,
-  deleteTableResult,
   drawFromTable,
   evaluateTableDrawEvidence,
   getTableById,
@@ -28,16 +27,14 @@ import {
 } from "../lib/table-docs.js";
 import {
   applyConfirmedUpdate,
-  assertDocumentDeleteCommitted,
-  assertRequestedWriteStorable
+  assertRequestedWriteStorable,
+  deleteEmbeddedDocument,
+  deleteWorldDocument,
+  updateDocument
 } from "../lib/write-confirmation.js";
-import {
-  assertClonePatchValid,
-  cloneDocument,
-  deleteDocument,
-  previewDocumentUpdate
-} from "../lib/world-docs.js";
-import { BATCH_GET_MAX_IDS, ERROR_CODES } from "../generated/protocol.js";
+import { assertClonePatchValid, cloneDocument, previewDocumentUpdate } from "../lib/world-docs.js";
+import { ERROR_CODES } from "../generated/protocol.js";
+import { assertGetManyWithinLimit } from "../lib/batch-write.js";
 import { createBridgeError, toFailureSummary } from "../lib/errors.js";
 import { createMutationQueue } from "../lib/mutation-queue.js";
 import {
@@ -153,13 +150,7 @@ export function createTableHandlers() {
 
     async "table.get-many"(params) {
       const ids = params.ids;
-      if (ids.length > BATCH_GET_MAX_IDS) {
-        throw createBridgeError(
-          ERROR_CODES.INVALID_PARAMS,
-          `table.get-many accepts at most ${BATCH_GET_MAX_IDS} ids`,
-          { max: BATCH_GET_MAX_IDS, received: ids.length }
-        );
-      }
+      assertGetManyWithinLimit(ids, "table.get-many");
 
       const tables = ids.map((id) => serializeTable(getTableById(id), { ownership: true }));
       return { tables };
@@ -184,29 +175,17 @@ export function createTableHandlers() {
         const table = getTableById(params.tableId);
 
         const patch = canonicalizeFilePathFields(params.patch, "RollTable");
-        if (isDryRun(params)) {
-          await assertRequestedWriteStorable({
-            document: table,
-            patch,
-            subject: `Roll table ${table.id ?? params.tableId}`,
-            details: { tableId: table.id ?? params.tableId }
-          });
-          const preview = await previewDocumentUpdate(table, patch);
-          return dryRunResponse({ table: serializeTable(preview) });
-        }
-
-        await applyConfirmedUpdate({
+        const updated = await updateDocument({
           document: table,
+          type: "RollTable",
           patch,
-          write: (payload) => table.update(payload, { diff: true, render: true }),
           subject: `Roll table ${table.id ?? params.tableId}`,
-          hookName: "preUpdateRollTable",
           details: { tableId: table.id ?? params.tableId },
-          remedy: TABLE_VETO_REMEDY
+          remedy: TABLE_VETO_REMEDY,
+          dryRun: isDryRun(params)
         });
-        return {
-          table: serializeTable(table)
-        };
+        const result = { table: serializeTable(updated) };
+        return isDryRun(params) ? dryRunResponse(result) : result;
       });
     },
 
@@ -231,11 +210,10 @@ export function createTableHandlers() {
           return dryRunResponse({ id, deleted: false });
         }
 
-        const deletedDocument = await deleteDocument(table);
-        assertDocumentDeleteCommitted({
-          committed: Boolean(deletedDocument),
+        await deleteWorldDocument({
+          document: table,
+          type: "RollTable",
           subject: `Roll table ${id}`,
-          hookName: "preDeleteRollTable",
           details: { tableId: id },
           remedy: TABLE_VETO_REMEDY
         });
@@ -508,14 +486,13 @@ export function createTableHandlers() {
 
     async "table.result.delete"(params) {
       return tableQueue.run(async () => {
-        const { committed } = await deleteTableResult(params.tableId, params.resultId, {
-          dryRun: isDryRun(params)
-        });
+        const { table } = getTableResultById(params.tableId, params.resultId);
         if (!isDryRun(params)) {
-          assertDocumentDeleteCommitted({
-            committed,
+          await deleteEmbeddedDocument({
+            parent: table,
+            type: "TableResult",
+            id: params.resultId,
             subject: `Table result ${params.resultId} of roll table ${params.tableId}`,
-            hookName: "preDeleteTableResult",
             details: { tableId: params.tableId, resultId: params.resultId },
             remedy: TABLE_VETO_REMEDY
           });

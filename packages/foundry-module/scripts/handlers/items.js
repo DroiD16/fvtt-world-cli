@@ -1,19 +1,8 @@
-import { BATCH_GET_MAX_IDS, ERROR_CODES } from "../generated/protocol.js";
+import { assertGetManyWithinLimit } from "../lib/batch-write.js";
 import { filterByFolder } from "../lib/folders.js";
 import { getItemById, getItemsCollection } from "../lib/game-collections.js";
-import {
-  cloneDocument,
-  createWorldItem,
-  deleteDocument,
-  previewDocumentUpdate,
-  previewWorldItemCreate
-} from "../lib/world-docs.js";
-import { createBridgeError } from "../lib/errors.js";
-import {
-  applyConfirmedUpdate,
-  assertDocumentDeleteCommitted,
-  assertRequestedWriteStorable
-} from "../lib/write-confirmation.js";
+import { cloneDocument, createWorldItem, previewWorldItemCreate } from "../lib/world-docs.js";
+import { deleteWorldDocument, updateDocument } from "../lib/write-confirmation.js";
 import { dryRunResponse, isDryRun } from "../lib/dry-run.js";
 import { canonicalizeFilePathFields } from "../lib/file-access.js";
 import {
@@ -60,13 +49,7 @@ export function createItemHandlers() {
 
     async "item.get-many"(params) {
       const ids = params.ids;
-      if (ids.length > BATCH_GET_MAX_IDS) {
-        throw createBridgeError(
-          ERROR_CODES.INVALID_PARAMS,
-          `item.get-many accepts at most ${BATCH_GET_MAX_IDS} ids`,
-          { max: BATCH_GET_MAX_IDS, received: ids.length }
-        );
-      }
+      assertGetManyWithinLimit(ids, "item.get-many");
 
       const items = ids.map((id) =>
         serializeItem(getItemById(id), { include: params.include, ownership: true })
@@ -90,28 +73,16 @@ export function createItemHandlers() {
     async "item.update"(params) {
       const item = getItemById(params.itemId);
       const patch = canonicalizeFilePathFields(params.patch, "Item");
-      if (isDryRun(params)) {
-        await assertRequestedWriteStorable({
-          document: item,
-          patch,
-          subject: `Item ${item.id ?? params.itemId}`,
-          details: { itemId: item.id ?? params.itemId }
-        });
-        const preview = await previewDocumentUpdate(item, patch);
-        return dryRunResponse({ item: serializeItem(preview, { include: params.include }) });
-      }
-
-      await applyConfirmedUpdate({
+      const updated = await updateDocument({
         document: item,
+        type: "Item",
         patch,
-        write: (payload) => item.update(payload, { diff: true, render: true }),
         subject: `Item ${item.id ?? params.itemId}`,
-        hookName: "preUpdateItem",
-        details: { itemId: item.id ?? params.itemId }
+        details: { itemId: item.id ?? params.itemId },
+        dryRun: isDryRun(params)
       });
-      return {
-        item: serializeItem(item, { include: params.include })
-      };
+      const result = { item: serializeItem(updated, { include: params.include }) };
+      return isDryRun(params) ? dryRunResponse(result) : result;
     },
 
     async "item.clone"(params) {
@@ -129,11 +100,10 @@ export function createItemHandlers() {
         return dryRunResponse({ id, deleted: false });
       }
 
-      const deletedDocument = await deleteDocument(item);
-      assertDocumentDeleteCommitted({
-        committed: Boolean(deletedDocument),
+      await deleteWorldDocument({
+        document: item,
+        type: "Item",
         subject: `Item ${id}`,
-        hookName: "preDeleteItem",
         details: { itemId: id }
       });
       return {

@@ -12,8 +12,8 @@ import {
   resolveFolderDocumentClass
 } from "../lib/folders.js";
 import { getFoldersCollection } from "../lib/game-collections.js";
-import { previewDocumentCreate, previewDocumentUpdate } from "../lib/world-docs.js";
-import { applyConfirmedUpdate, assertRequestedWriteStorable } from "../lib/write-confirmation.js";
+import { previewDocumentCreate } from "../lib/world-docs.js";
+import { updateDocument } from "../lib/write-confirmation.js";
 import { createBridgeError } from "../lib/errors.js";
 import { createMutationQueue } from "../lib/mutation-queue.js";
 import { dryRunResponse, isDryRun } from "../lib/dry-run.js";
@@ -285,30 +285,17 @@ export function createFolderHandlers() {
           assertFolderReparentValid(folder, patch.folder ?? null);
         }
 
-        if (isDryRun(params)) {
-          await assertRequestedWriteStorable({
-            document: folder,
-            patch,
-            subject: `Folder ${folder.id}`,
-            details: { folderId: folder.id }
-          });
-          const preview = await previewDocumentUpdate(folder, patch);
-          return dryRunResponse({ folder: serializeFolder(preview, folderCounts(folder)) });
-        }
-
-        await applyConfirmedUpdate({
+        const updated = await updateDocument({
           document: folder,
+          type: "Folder",
           patch,
-          write: (payload) => folder.update(payload, { diff: true, render: true }),
           subject: `Folder ${folder.id}`,
-          hookName: "preUpdateFolder",
           details: { folderId: folder.id },
-          remedy: FOLDER_VETO_REMEDY
+          remedy: FOLDER_VETO_REMEDY,
+          dryRun: isDryRun(params)
         });
-
-        return {
-          folder: serializeFolder(folder, folderCounts(folder))
-        };
+        const result = { folder: serializeFolder(updated, folderCounts(folder)) };
+        return isDryRun(params) ? dryRunResponse(result) : result;
       });
     },
 

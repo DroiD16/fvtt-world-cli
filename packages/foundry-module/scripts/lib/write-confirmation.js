@@ -19,7 +19,7 @@ import {
   requestedRoots,
   snapshotRoots
 } from "./mismatch-report.js";
-import { computeDocumentUpdateDiff, previewDocumentUpdate } from "./world-docs.js";
+import { computeDocumentUpdateDiff, deleteDocument, previewDocumentUpdate } from "./world-docs.js";
 
 /**
  * @param {unknown} result
@@ -245,4 +245,94 @@ export function assertDocumentDeleteCommitted({
     `${subject} was NOT deleted: Foundry resolved the delete without removing the document, which means a module's ${hookName} hook or a core _preDelete refused it. Nothing was deleted. ${remedy}`,
     details
   );
+}
+
+/**
+ * @typedef {object} DocumentWriteTarget
+ * @property {any} document
+ * @property {string} type
+ * @property {string} subject
+ * @property {Record<string, any>} details
+ * @property {string} [remedy]
+ */
+
+/**
+ * Returns the document to report: the merged preview in a dry run, the written document otherwise.
+ * @param {DocumentWriteTarget & {
+ *   patch: Record<string, any>,
+ *   write?: (payload: Record<string, any>) => Promise<any>,
+ *   dryRun: boolean
+ * }} args
+ * @returns {Promise<any>}
+ */
+export async function updateDocument({
+  document,
+  type,
+  patch,
+  write = (payload) => document.update(payload, { diff: true, render: true }),
+  subject,
+  details,
+  remedy,
+  dryRun
+}) {
+  if (dryRun) {
+    await assertRequestedWriteStorable({ document, patch, subject, details });
+    return previewDocumentUpdate(document, patch);
+  }
+
+  await applyConfirmedUpdate({
+    document,
+    patch,
+    write,
+    subject,
+    hookName: `preUpdate${type}`,
+    details,
+    remedy
+  });
+  return document;
+}
+
+/**
+ * @param {DocumentWriteTarget & { parent: any, patch: Record<string, any>, dryRun: boolean }} args
+ * @returns {Promise<any>}
+ */
+export async function updateEmbeddedDocument({ parent, ...args }) {
+  return updateDocument({
+    ...args,
+    write: (payload) =>
+      parent.updateEmbeddedDocuments(args.type, [{ ...payload, _id: args.document.id }], {
+        diff: true,
+        render: true
+      })
+  });
+}
+
+/**
+ * @param {DocumentWriteTarget} args
+ * @returns {Promise<void>}
+ */
+export async function deleteWorldDocument({ document, type, subject, details, remedy }) {
+  const deleted = await deleteDocument(document);
+  assertDocumentDeleteCommitted({
+    committed: Boolean(deleted),
+    subject,
+    hookName: `preDelete${type}`,
+    details,
+    remedy
+  });
+}
+
+/**
+ * @param {Omit<DocumentWriteTarget, "document"> & { parent: any, id: string }} args
+ * @returns {Promise<void>}
+ */
+export async function deleteEmbeddedDocument({ parent, type, id, subject, details, remedy }) {
+  const deleted = await parent.deleteEmbeddedDocuments(type, [id], { render: true });
+  assertDocumentDeleteCommitted({
+    committed: writeCommitted(deleted),
+    subject,
+    hookName: `preDelete${type}`,
+    details,
+    remedy
+  });
 }

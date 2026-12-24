@@ -1,28 +1,15 @@
 import { ERROR_CODES } from "../generated/protocol.js";
 import { createBridgeError } from "./errors.js";
-import {
-  applyConfirmedUpdate,
-  assertDocumentDeleteCommitted,
-  assertRequestedWriteStorable,
-  writeCommitted
-} from "./write-confirmation.js";
+import { deleteEmbeddedDocument, updateEmbeddedDocument } from "./write-confirmation.js";
 
 import { omitFields, sanitizeEffectCreateData, sanitizeEffectData } from "./sanitize.js";
 import {
+  assertEmbeddedApi,
   cloneDocument,
   getCreateResult,
   previewDocumentCreate,
-  previewDocumentUpdate,
   resolveEmbeddedDocumentClass
 } from "./world-docs.js";
-
-export async function previewEmbeddedEffectUpdate(parent, effect, patch) {
-  return previewDocumentUpdate(effect, prepareEmbeddedEffectUpdateData(parent, patch));
-}
-
-export function previewEmbeddedEffectCreate(parent, data) {
-  return previewPreparedEmbeddedEffectCreate(parent, prepareEmbeddedEffectCreateData(parent, data));
-}
 
 function coerceEffectTransferForParent(parent, prepared) {
   if (parent?.documentName === "Actor") {
@@ -69,27 +56,6 @@ export function previewPreparedEmbeddedEffectCreate(parent, preparedData) {
   });
 }
 
-export async function createEmbeddedEffectMany(parent, payloads) {
-  if (typeof parent?.createEmbeddedDocuments !== "function") {
-    throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Embedded document create API is not available");
-  }
-  return parent.createEmbeddedDocuments("ActiveEffect", payloads, { keepId: true, render: true });
-}
-
-export async function updateEmbeddedEffectMany(parent, entries) {
-  if (typeof parent?.updateEmbeddedDocuments !== "function") {
-    throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Embedded document update API is not available");
-  }
-  return parent.updateEmbeddedDocuments("ActiveEffect", entries, { diff: true, render: true });
-}
-
-export async function deleteEmbeddedEffectMany(parent, ids) {
-  if (typeof parent?.deleteEmbeddedDocuments !== "function") {
-    throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Embedded document delete API is not available");
-  }
-  return parent.deleteEmbeddedDocuments("ActiveEffect", ids, { render: true });
-}
-
 export function getEmbeddedEffect(parent, effectId, details = {}) {
   const effect = parent.effects?.get?.(effectId) ?? null;
   if (!effect) {
@@ -107,71 +73,44 @@ export function getEmbeddedEffect(parent, effectId, details = {}) {
 }
 
 export async function createEmbeddedEffect(parent, data, { dryRun = false } = {}) {
-  if (typeof parent.createEmbeddedDocuments !== "function") {
-    throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Embedded document create API is not available");
-  }
-
+  assertEmbeddedApi(parent, "create");
   const prepared = prepareEmbeddedEffectCreateData(parent, data);
-
   if (dryRun) {
-    return prepared;
+    return previewPreparedEmbeddedEffectCreate(parent, prepared);
   }
 
-  const results = await parent.createEmbeddedDocuments("ActiveEffect", [prepared], {
-    render: true
-  });
+  const results = await parent.createEmbeddedDocuments("ActiveEffect", [prepared], { render: true });
   return getCreateResult(results, "Embedded effect creation");
 }
 
+function effectSubject(parent, effectId) {
+  return `Active effect ${effectId} of ${parent.documentName ?? "document"} ${parent.id}`;
+}
+
 export async function updateEmbeddedEffect(parent, effectId, patch, details = {}, { dryRun = false } = {}) {
-  if (typeof parent.updateEmbeddedDocuments !== "function") {
-    throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Embedded document update API is not available");
-  }
-
-  const current = getEmbeddedEffect(parent, effectId, details);
-
-  const preparedPatch = prepareEmbeddedEffectUpdateData(parent, patch);
-  if (dryRun) {
-    await assertRequestedWriteStorable({
-      document: current,
-      patch: preparedPatch,
-      subject: `Active effect ${effectId} of ${parent.documentName ?? "document"} ${parent.id}`,
-      details: { ...details, effectId }
-    });
-    return current;
-  }
-
-  await applyConfirmedUpdate({
-    document: current,
-    patch: preparedPatch,
-    write: (payload) =>
-      parent.updateEmbeddedDocuments("ActiveEffect", [{ ...payload, _id: effectId }], {
-        diff: true,
-        render: true
-      }),
-    subject: `Active effect ${effectId} of ${parent.documentName ?? "document"} ${parent.id}`,
-    hookName: "preUpdateActiveEffect",
-    details: { ...details, effectId }
+  assertEmbeddedApi(parent, "update");
+  const updated = await updateEmbeddedDocument({
+    parent,
+    document: getEmbeddedEffect(parent, effectId, details),
+    type: "ActiveEffect",
+    patch: prepareEmbeddedEffectUpdateData(parent, patch),
+    subject: effectSubject(parent, effectId),
+    details: { ...details, effectId },
+    dryRun
   });
-  return getEmbeddedEffect(parent, effectId, details);
+  return dryRun ? updated : getEmbeddedEffect(parent, effectId, details);
 }
 
 export async function deleteEmbeddedEffect(parent, effectId, details = {}, { dryRun = false } = {}) {
-  if (typeof parent.deleteEmbeddedDocuments !== "function") {
-    throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Embedded document delete API is not available");
-  }
-
+  assertEmbeddedApi(parent, "delete");
   getEmbeddedEffect(parent, effectId, details);
+  if (dryRun) return;
 
-  if (dryRun) {
-    return;
-  }
-
-  const results = await parent.deleteEmbeddedDocuments("ActiveEffect", [effectId], { render: true });
-  assertDocumentDeleteCommitted({
-    committed: writeCommitted(results),
-    subject: `Active effect ${effectId} of ${parent.documentName ?? "document"} ${parent.id}`,
-    hookName: "preDeleteActiveEffect",
+  await deleteEmbeddedDocument({
+    parent,
+    type: "ActiveEffect",
+    id: effectId,
+    subject: effectSubject(parent, effectId),
     details: { ...details, effectId }
   });
 }

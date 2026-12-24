@@ -1,5 +1,6 @@
-import { BATCH_GET_MAX_IDS, ERROR_CODES, MODULE_ID } from "../generated/protocol.js";
+import { ERROR_CODES, MODULE_ID } from "../generated/protocol.js";
 import {
+  assertGetManyWithinLimit,
   BATCH_STATUS,
   annotateBatchElementFailure,
   assertBatchWithinLimit,
@@ -555,13 +556,7 @@ export function createSettingHandlers() {
 
     async "setting.get-many"(params) {
       const ids = params.ids;
-      if (ids.length > BATCH_GET_MAX_IDS) {
-        throw createBridgeError(
-          ERROR_CODES.INVALID_PARAMS,
-          `setting.get-many accepts at most ${BATCH_GET_MAX_IDS} ids`,
-          { max: BATCH_GET_MAX_IDS, received: ids.length }
-        );
-      }
+      assertGetManyWithinLimit(ids, "setting.get-many");
 
       const registry = getSettingsRegistry();
       const settings = ids.map((id) => {

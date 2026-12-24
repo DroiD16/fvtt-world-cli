@@ -11,7 +11,6 @@ import {
   prepareSceneEmbeddedCreateData,
   prepareSceneEmbeddedUpdateData,
   previewPreparedSceneEmbeddedCreate,
-  previewSceneEmbeddedUpdate,
   updateSceneEmbedded,
   updateSceneEmbeddedMany
 } from "../lib/scene-embedded.js";
@@ -22,13 +21,14 @@ import { executeBatchCreate, executeBatchDelete, executeBatchUpdate } from "../l
 import { createBridgeError } from "../lib/errors.js";
 
 /**
- * @param {{ type: keyof typeof SCENE_PLACEABLE_KEYS, notFoundCode: string, serialize: (document: any, params?: any) => any, serializeSummary: (document: any, params?: any) => any, listFilter?: (rows: any[], params: any) => any[], sequentialCreate?: boolean, prepareCreate?: (data: Record<string, any>, scene: any, params: any) => any, assertSupported?: (scene: any) => void, assertDeleteAllowed?: (scene: any, ids: string[]) => void, summarize?: (document: any) => Record<string, unknown> }} config
+ * @param {{ type: keyof typeof SCENE_PLACEABLE_KEYS, notFoundCode: string, serialize: (document: any, params?: any) => any, serializeSummary: (document: any, params?: any) => any, serializePreview?: (preview: any, params: any, stored: any) => any, listFilter?: (rows: any[], params: any) => any[], sequentialCreate?: boolean, prepareCreate?: (data: Record<string, any>, scene: any, params: any) => any, assertSupported?: (scene: any) => void, assertDeleteAllowed?: (scene: any, ids: string[]) => void, summarize?: (document: any) => Record<string, unknown> }} config
  */
 export function createScenePlaceableHandlers({
   type,
   notFoundCode,
   serialize,
   serializeSummary,
+  serializePreview = serialize,
   listFilter,
   sequentialCreate,
   prepareCreate,
@@ -51,6 +51,8 @@ export function createScenePlaceableHandlers({
   const deleteCommand = `${prefix}.delete-many`;
 
   const collectionOf = (scene) => getSceneEmbeddedCollection(scene, type);
+  const storedDocument = (params) =>
+    getSceneEmbeddedById(params.sceneId, type, params[idField], notFoundCode, idField).document;
 
   return {
     async [`${prefix}.list`](params) {
@@ -68,8 +70,7 @@ export function createScenePlaceableHandlers({
 
     async [`${prefix}.get`](params) {
       assertSupported?.(getSceneById(params.sceneId));
-      const { document } = getSceneEmbeddedById(params.sceneId, type, params[idField], notFoundCode, idField);
-      return { sceneId: params.sceneId, [resultKey]: serialize(document, params) };
+      return { sceneId: params.sceneId, [resultKey]: serialize(storedDocument(params), params) };
     },
 
     async [`${prefix}.create`](params) {
@@ -79,8 +80,10 @@ export function createScenePlaceableHandlers({
         : prepareSceneEmbeddedCreateData(type, params.data);
       const document = await createPreparedSceneEmbedded(scene, type, prepared, { dryRun: isDryRun(params) });
       if (isDryRun(params)) {
-        const preview = previewPreparedSceneEmbeddedCreate(scene, type, document);
-        return dryRunResponse({ sceneId: params.sceneId, [resultKey]: serialize(preview, params) });
+        return dryRunResponse({
+          sceneId: params.sceneId,
+          [resultKey]: serializePreview(document, params, null)
+        });
       }
       return { sceneId: params.sceneId, [resultKey]: serialize(document, params) };
     },
@@ -96,12 +99,13 @@ export function createScenePlaceableHandlers({
         idField,
         { dryRun: isDryRun(params) }
       );
-      const result = { sceneId: params.sceneId, [resultKey]: serialize(document, params) };
       if (isDryRun(params)) {
-        const preview = await previewSceneEmbeddedUpdate(document, params.patch);
-        return dryRunResponse({ ...result, [resultKey]: serialize(preview, params) });
+        return dryRunResponse({
+          sceneId: params.sceneId,
+          [resultKey]: serializePreview(document, params, storedDocument(params))
+        });
       }
-      return result;
+      return { sceneId: params.sceneId, [resultKey]: serialize(document, params) };
     },
 
     async [`${prefix}.clone`](params) {
@@ -115,8 +119,13 @@ export function createScenePlaceableHandlers({
         idField,
         { dryRun: isDryRun(params) }
       );
-      const result = { sceneId: params.sceneId, [resultKey]: serialize(clone, params) };
-      return isDryRun(params) ? dryRunResponse(result) : result;
+      if (isDryRun(params)) {
+        return dryRunResponse({
+          sceneId: params.sceneId,
+          [resultKey]: serializePreview(clone, params, storedDocument(params))
+        });
+      }
+      return { sceneId: params.sceneId, [resultKey]: serialize(clone, params) };
     },
 
     async [`${prefix}.delete`](params) {

@@ -1,16 +1,12 @@
 import { ERROR_CODES } from "../generated/protocol.js";
 import { createBridgeError } from "./errors.js";
 import { canonicalizeFilePathFields } from "./file-access.js";
-import {
-  applyConfirmedUpdate,
-  assertDocumentDeleteCommitted,
-  assertRequestedWriteStorable,
-  writeCommitted
-} from "./write-confirmation.js";
+import { deleteEmbeddedDocument, updateEmbeddedDocument } from "./write-confirmation.js";
 
 import { getActorById, getItemsCollection } from "./game-collections.js";
 import { sanitizeEmbeddedItemData, stripProtectedMeta } from "./sanitize.js";
 import {
+  assertEmbeddedApi,
   cloneDocument,
   getCreateResult,
   previewDocumentCreate,
@@ -36,14 +32,10 @@ export function getEmbeddedItem(actor, itemId, details = {}) {
 }
 
 export async function createEmbeddedItem(actor, data, { dryRun = false } = {}) {
-  if (typeof actor.createEmbeddedDocuments !== "function") {
-    throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Embedded document create API is not available");
-  }
-
+  assertEmbeddedApi(actor, "create");
   const prepared = prepareEmbeddedItemCreateData(data);
-
   if (dryRun) {
-    return prepared;
+    return previewPreparedEmbeddedItemCreate(actor, prepared);
   }
 
   const results = await actor.createEmbeddedDocuments("Item", [prepared], { render: true });
@@ -90,61 +82,41 @@ export async function importActorItemFromCompendium(
 }
 
 export async function updateEmbeddedItem(actor, itemId, patch, details = {}, { dryRun = false } = {}) {
-  if (typeof actor.updateEmbeddedDocuments !== "function") {
-    throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Embedded document update API is not available");
-  }
-
-  const current = getEmbeddedItem(actor, itemId, details);
-
-  const canonicalPatch = prepareEmbeddedItemUpdateData(patch);
-  if (dryRun) {
-    await assertRequestedWriteStorable({
-      document: current,
-      patch: canonicalPatch,
-      subject: `Item ${itemId} of actor ${actor.id}`,
-      details: { ...details, itemId }
-    });
-    return current;
-  }
-
-  await applyConfirmedUpdate({
-    document: current,
-    patch: canonicalPatch,
-    write: (payload) =>
-      actor.updateEmbeddedDocuments("Item", [{ _id: itemId, ...payload }], { diff: true, render: true }),
+  assertEmbeddedApi(actor, "update");
+  const updated = await updateEmbeddedDocument({
+    parent: actor,
+    document: getEmbeddedItem(actor, itemId, details),
+    type: "Item",
+    patch: prepareEmbeddedItemUpdateData(patch),
     subject: `Item ${itemId} of actor ${actor.id}`,
-    hookName: "preUpdateItem",
-    details: { ...details, itemId }
+    details: { ...details, itemId },
+    dryRun
   });
-  return getEmbeddedItem(actor, itemId, details);
+  return dryRun ? updated : getEmbeddedItem(actor, itemId, details);
 }
 
 export async function deleteEmbeddedItem(actor, itemId, details = {}, { dryRun = false } = {}) {
-  if (typeof actor.deleteEmbeddedDocuments !== "function") {
-    throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Embedded document delete API is not available");
-  }
-
+  assertEmbeddedApi(actor, "delete");
   getEmbeddedItem(actor, itemId, details);
+  if (dryRun) return;
 
-  if (dryRun) {
-    return;
-  }
-
-  const results = await actor.deleteEmbeddedDocuments("Item", [itemId], { render: true });
-  assertDocumentDeleteCommitted({
-    committed: writeCommitted(results),
+  await deleteEmbeddedDocument({
+    parent: actor,
+    type: "Item",
+    id: itemId,
     subject: `Item ${itemId} of actor ${actor.id}`,
-    hookName: "preDeleteItem",
     details: { ...details, itemId }
+  });
+}
+
+export async function cloneEmbeddedItem(actor, itemId, patch = {}, details = {}, { dryRun = false } = {}) {
+  return cloneDocument(getEmbeddedItem(actor, itemId, details), prepareEmbeddedItemUpdateData(patch), {
+    dryRun
   });
 }
 
 export function getActorItemById(actorId, itemId) {
   return getEmbeddedItem(getActorById(actorId), itemId, { actorId });
-}
-
-export async function updateActorItem(actorId, itemId, patch, { dryRun = false } = {}) {
-  return updateEmbeddedItem(getActorById(actorId), itemId, patch, { actorId }, { dryRun });
 }
 
 /** @param {Record<string, any>} data */
@@ -175,41 +147,12 @@ export function prepareEmbeddedItemUpdateData(patch) {
   return canonicalizeFilePathFields(patch, "Item");
 }
 
-export function previewEmbeddedItemCreate(parent, data) {
-  return previewPreparedEmbeddedItemCreate(parent, prepareEmbeddedItemCreateData(data));
-}
-
 /**
  * @param {any} parent
  * @param {Record<string, any>} preparedData
  */
 export function previewPreparedEmbeddedItemCreate(parent, preparedData) {
   return previewDocumentCreate(resolveEmbeddedDocumentClass(parent?.items, "Item"), preparedData, { parent });
-}
-
-export async function createEmbeddedItemMany(parent, payloads) {
-  if (typeof parent?.createEmbeddedDocuments !== "function") {
-    throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Embedded document create API is not available");
-  }
-  return parent.createEmbeddedDocuments("Item", payloads, { keepId: true, render: true });
-}
-
-export async function updateEmbeddedItemMany(parent, entries) {
-  if (typeof parent?.updateEmbeddedDocuments !== "function") {
-    throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Embedded document update API is not available");
-  }
-  return parent.updateEmbeddedDocuments("Item", entries, { diff: true, render: true });
-}
-
-export async function deleteEmbeddedItemMany(parent, ids) {
-  if (typeof parent?.deleteEmbeddedDocuments !== "function") {
-    throw createBridgeError(ERROR_CODES.BRIDGE_NOT_READY, "Embedded document delete API is not available");
-  }
-  return parent.deleteEmbeddedDocuments("Item", ids, { render: true });
-}
-
-export async function deleteActorItem(actorId, itemId, { dryRun = false } = {}) {
-  return deleteEmbeddedItem(getActorById(actorId), itemId, { actorId }, { dryRun });
 }
 
 export function getSceneTokenActor(sceneId, tokenId) {
@@ -230,10 +173,4 @@ export function getSceneTokenActor(sceneId, tokenId) {
   }
 
   return { token, actor, actorLink: Boolean(token.actorLink) };
-}
-
-export async function cloneActorItem(actorId, itemId, patch = {}, { dryRun = false } = {}) {
-  const item = getActorItemById(actorId, itemId);
-
-  return cloneDocument(item, canonicalizeFilePathFields(patch, "Item"), { dryRun });
 }

@@ -34,7 +34,8 @@ import { getCardsCollection } from "../lib/game-collections.js";
 import {
   applyConfirmedUpdate,
   assertDocumentDeleteCommitted,
-  assertRequestedWriteStorable
+  assertRequestedWriteStorable,
+  updateDocument
 } from "../lib/write-confirmation.js";
 import {
   assertClonePatchValid,
@@ -43,7 +44,6 @@ import {
   previewDocumentUpdate
 } from "../lib/world-docs.js";
 import {
-  BATCH_GET_MAX_IDS,
   CARDS_PASS_MAX_IDS,
   CARDS_ACTION_CHAT_STATUSES,
   CARDS_ACTION_MUTATION_OUTCOMES,
@@ -52,6 +52,7 @@ import {
   CARDS_RECALL_STATUSES,
   ERROR_CODES
 } from "../generated/protocol.js";
+import { assertGetManyWithinLimit } from "../lib/batch-write.js";
 import {
   createBridgeError,
   isFoundryValidationError,
@@ -959,13 +960,7 @@ export function createCardsHandlers() {
 
     async "cards.get-many"(params) {
       const ids = params.ids;
-      if (ids.length > BATCH_GET_MAX_IDS) {
-        throw createBridgeError(
-          ERROR_CODES.INVALID_PARAMS,
-          `cards.get-many accepts at most ${BATCH_GET_MAX_IDS} ids`,
-          { max: BATCH_GET_MAX_IDS, received: ids.length }
-        );
-      }
+      assertGetManyWithinLimit(ids, "cards.get-many");
 
       const stacks = ids.map((id) => serializeCards(getCardsById(id), { ownership: true }));
       return { cards: stacks };
@@ -988,27 +983,17 @@ export function createCardsHandlers() {
         const stack = getCardsById(params.cardsId);
 
         const patch = canonicalizeFilePathFields(params.patch, "Cards");
-        if (isDryRun(params)) {
-          await assertRequestedWriteStorable({
-            document: stack,
-            patch,
-            subject: `Cards ${stack.id ?? params.cardsId}`,
-            details: { cardsId: stack.id ?? params.cardsId }
-          });
-          const preview = await previewDocumentUpdate(stack, patch);
-          return dryRunResponse({ cards: serializeCards(preview) });
-        }
-
-        await applyConfirmedUpdate({
+        const updated = await updateDocument({
           document: stack,
+          type: "Cards",
           patch,
-          write: (payload) => stack.update(payload, { diff: true, render: true }),
           subject: `Cards ${stack.id ?? params.cardsId}`,
-          hookName: "preUpdateCards",
           details: { cardsId: stack.id ?? params.cardsId },
-          remedy: CARDS_VETO_REMEDY
+          remedy: CARDS_VETO_REMEDY,
+          dryRun: isDryRun(params)
         });
-        return { cards: serializeCards(stack) };
+        const result = { cards: serializeCards(updated) };
+        return isDryRun(params) ? dryRunResponse(result) : result;
       });
     },
 
