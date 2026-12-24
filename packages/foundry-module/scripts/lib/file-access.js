@@ -500,14 +500,13 @@ const FILE_PATH_FIELDS_BY_TYPE = Object.freeze({
     "prototypeToken.ring.subject.texture",
     "prototypeToken.turnMarker.src"
   ],
-  Scene: ["background.src", "foreground", "thumb", "fog.overlay"],
+  Scene: ["thumb"],
   Level: ["background.src", "foreground.src", "fog.src"],
   Token: ["texture.src", "ring.subject.texture", "turnMarker.src"],
   Tile: ["texture.src"],
   Note: ["texture.src"],
   Wall: ["animation.texture"],
   Drawing: ["texture"],
-  MeasuredTemplate: ["texture"],
   AmbientSound: ["path"],
   PlaylistSound: ["path"],
   JournalEntryPage: ["src"],
@@ -1047,7 +1046,7 @@ export async function deleteDataFile(path) {
   getFilePicker();
   throw createBridgeError(
     ERROR_CODES.UNSUPPORTED_OPERATION,
-    `file.delete is not supported: this Foundry version (v13/v14) exposes no public file-delete primitive, so the bridge cannot delete ${normalizedPath}; the Foundry FilePicker offers only browse/createDirectory/upload (no in-app delete control), so remove the file manually from the Foundry user data directory on the server instead`,
+    `file.delete is not supported: Foundry exposes no public file-delete primitive, so the bridge cannot delete ${normalizedPath}; the Foundry FilePicker offers only browse/createDirectory/upload (no in-app delete control), so remove the file manually from the Foundry user data directory on the server instead`,
     { path: normalizedPath }
   );
 }
@@ -1068,7 +1067,7 @@ export async function moveDataFile(from, to) {
   getFilePicker();
   throw createBridgeError(
     ERROR_CODES.UNSUPPORTED_OPERATION,
-    `file.move is not supported: this Foundry version (v13/v14) exposes no public file-move primitive, so the bridge cannot move ${normalizedFrom} to ${normalizedTo}; the Foundry FilePicker offers only browse/createDirectory/upload (no in-app move/rename control), so move the file manually in the Foundry user data directory on the server instead`,
+    `file.move is not supported: Foundry exposes no public file-move primitive, so the bridge cannot move ${normalizedFrom} to ${normalizedTo}; the Foundry FilePicker offers only browse/createDirectory/upload (no in-app move/rename control), so move the file manually in the Foundry user data directory on the server instead`,
     { from: normalizedFrom, to: normalizedTo }
   );
 }

@@ -953,7 +953,7 @@ describe("command router", () => {
               createdTime: 1,
               compendiumSource: "Compendium.a.b.ActiveEffect.c",
               duplicateSource: null,
-              exportSource: { worldId: "w", uuid: "Actor.x.ActiveEffect.y", coreVersion: "13", systemId: "s" }
+              exportSource: { worldId: "w", uuid: "Actor.x.ActiveEffect.y", coreVersion: "14", systemId: "s" }
             },
             ownership: { default: 3 },
             origin: "Item.keepme"
@@ -967,7 +967,7 @@ describe("command router", () => {
       expect(createdEntries[0]._stats).toEqual({
         compendiumSource: "Compendium.a.b.ActiveEffect.c",
         duplicateSource: null,
-        exportSource: { worldId: "w", uuid: "Actor.x.ActiveEffect.y", coreVersion: "13", systemId: "s" }
+        exportSource: { worldId: "w", uuid: "Actor.x.ActiveEffect.y", coreVersion: "14", systemId: "s" }
       });
       expect(createdEntries[0]).not.toHaveProperty("ownership");
       expect(createdEntries[0].origin).toBe("Item.keepme");

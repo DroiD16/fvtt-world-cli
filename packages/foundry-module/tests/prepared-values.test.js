@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 describe("serializePreparedValue", () => {
-  it("reads schema keys Foundry v13 defines non-enumerable, nested ones included, and keeps derived own values", () => {
+  it("keeps nested schema fields and derived values when a model uses non-enumerable properties", () => {
     class SystemModel extends DataModel {
       static schema = {
         fields: {
@@ -65,7 +65,7 @@ describe("serializePreparedValue", () => {
     });
   });
 
-  it("reads schema getter fields Foundry v14 defines as enumerable accessors", () => {
+  it("reads schema fields defined as enumerable accessors", () => {
     class SystemModel extends DataModel {
       static schema = { fields: { race: dataField(), level: dataField() } };
     }

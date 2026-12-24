@@ -110,8 +110,7 @@ export function createCanvasHandlers() {
 
     async "canvas.view-scene"(params) {
       const scene = getSceneById(params.sceneId);
-      const level =
-        params.levelId === undefined ? null : resolveSceneLevel(scene, params.levelId, "canvas.view-scene");
+      const level = params.levelId === undefined ? null : resolveSceneLevel(scene, params.levelId);
       assertCanvasEnabled("canvas.view-scene");
       assertCanvasNotLoading("canvas.view-scene");
 

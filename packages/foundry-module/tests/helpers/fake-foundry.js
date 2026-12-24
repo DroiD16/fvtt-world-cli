@@ -69,7 +69,7 @@ function isPlainMergeTarget(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-// Both cores REBUILD an array a patch descends into from the patch alone, destroying the entries
+// Foundry rebuilds an array a patch descends into from the patch alone, destroying the entries
 // the patch does not name; mirror that so the guards see what Foundry would store.
 function rebuildArray(container) {
   const rebuilt = [];
@@ -156,7 +156,7 @@ export function makeDataModelValidationError(message) {
 
 const STRICT_CONSTRUCTION_STATS = {
   compendiumSource: null,
-  coreVersion: "13.351",
+  coreVersion: "14.371",
   createdTime: null,
   duplicateSource: null,
   exportSource: null,
@@ -789,7 +789,7 @@ export function createJournalDocument(id, data, { validatePreview } = {}) {
         if (source && typeof source === "object") {
           source._id = null;
           source.flags ??= {};
-          source._stats = { coreVersion: "13.351" };
+          source._stats = { coreVersion: "14.371" };
         }
       },
 
@@ -1192,7 +1192,7 @@ export function createCombatantDocument(id, data) {
     hidden: data.hidden ?? false,
     defeated: data.defeated ?? false,
     group: data.group ?? null,
-    ...(data.roundJoined === undefined ? {} : { roundJoined: data.roundJoined }),
+    roundJoined: data.roundJoined ?? 1,
     flags: data.flags ?? {}
   });
   const combatant = createDocument(
@@ -1429,9 +1429,8 @@ function validateCardsCreatePreview(source) {
 /**
  * @param {string | null} id
  * @param {any} data
- * @param {{ arrayFieldSwallowsInvalidFaces?: boolean }} [options]
  */
-function createCardDocument(id, data, { arrayFieldSwallowsInvalidFaces = false } = {}) {
+function createCardDocument(id, data) {
   const card = createDocument(
     id,
     {
@@ -1453,7 +1452,7 @@ function createCardDocument(id, data, { arrayFieldSwallowsInvalidFaces = false }
     },
     {
       validatePreview: validateCardPreview,
-      swallowPatchKeys: arrayFieldSwallowsInvalidFaces ? swallowInvalidCardFaces : undefined
+      swallowPatchKeys: swallowInvalidCardFaces
     }
   );
 
@@ -1535,7 +1534,7 @@ function createCardDocument(id, data, { arrayFieldSwallowsInvalidFaces = false }
     delete source._stats;
     const cloneId = context.keepId ? card.id : context.save ? `${card.id}-clone` : null;
 
-    const copy = createCardDocument(cloneId, { ...source, id: cloneId }, { arrayFieldSwallowsInvalidFaces });
+    const copy = createCardDocument(cloneId, { ...source, id: cloneId });
     if (context.save && card.parent) {
       copy.parent = card.parent;
       card.parent.cards.set(copy);
@@ -1566,11 +1565,10 @@ function applyCardDerivedData(card, stack) {
 /**
  * @param {string | null} id
  * @param {any} data
- * @param {{ arrayFieldSwallowsInvalidFaces?: boolean }} [options]
  */
-export function createCardsDocument(id, data, { arrayFieldSwallowsInvalidFaces = false } = {}) {
+export function createCardsDocument(id, data) {
   const cardDocs = (data.cards ?? []).map((card, index) =>
-    createCardDocument(card.id ?? `${id}-card-${index + 1}`, card, { arrayFieldSwallowsInvalidFaces })
+    createCardDocument(card.id ?? `${id}-card-${index + 1}`, card)
   );
   const cards = createCollection(cardDocs, {
     applyDefaults: () => ({
@@ -1699,11 +1697,10 @@ export function createCardsDocument(id, data, { arrayFieldSwallowsInvalidFaces =
     });
     const merged = applyDocumentMerge(cardsToObject(), patch, { performDeletions: true });
     delete merged._id;
-    return createCardsDocument(
-      context.keepId ? id : context.save ? `${id}-clone` : null,
-      { ...merged, cards: rows },
-      { arrayFieldSwallowsInvalidFaces }
-    );
+    return createCardsDocument(context.keepId ? id : context.save ? `${id}-clone` : null, {
+      ...merged,
+      cards: rows
+    });
   });
 
   stack.createEmbeddedDocuments = vi.fn(async (type, entries, options = {}) => {
@@ -1723,9 +1720,7 @@ export function createCardsDocument(id, data, { arrayFieldSwallowsInvalidFaces =
       }
     }
     return entries.map((entry, index) => {
-      const created = createCardDocument(entry.id ?? `${id}-card-created-${cards.size + index + 1}`, entry, {
-        arrayFieldSwallowsInvalidFaces
-      });
+      const created = createCardDocument(entry.id ?? `${id}-card-created-${cards.size + index + 1}`, entry);
       created.parent = stack;
       cards.set(created);
       applyCardDerivedData(created, stack);
@@ -1742,7 +1737,7 @@ export function createCardsDocument(id, data, { arrayFieldSwallowsInvalidFaces =
       if (vetoed?.has?.(entry._id)) continue;
       const rawChanges = Object.fromEntries(Object.entries(entry).filter(([key]) => key !== "_id"));
 
-      const swallowedKeys = arrayFieldSwallowsInvalidFaces ? swallowInvalidCardFaces(rawChanges) : [];
+      const swallowedKeys = swallowInvalidCardFaces(rawChanges);
       const changes = swallowedKeys.length
         ? Object.fromEntries(Object.entries(rawChanges).filter(([key]) => !swallowedKeys.includes(key)))
         : rawChanges;
@@ -1995,7 +1990,7 @@ export function createCombatDocument(id, data) {
         hidden: false,
         defeated: false,
         group: null,
-        ...(data.v14Combatants === true ? { roundJoined: 1 } : {}),
+        roundJoined: 1,
         flags: {}
       }),
 
@@ -2208,7 +2203,6 @@ export function createCombatDocument(id, data) {
   }
 
   function applyFixtureCombatantPreCreate(entry) {
-    if (data.v14Combatants !== true) return entry;
     const round = Number(combat.round);
     if (!Number.isInteger(round) || round < 1) return entry;
     return { ...entry, roundJoined: round };
@@ -2877,7 +2871,7 @@ export function createActorDocument(id, data) {
 function mutateRegionBehaviorSource(source) {
   if (!source || typeof source !== "object") return;
   source._id = null;
-  source._stats = { coreVersion: "13.351" };
+  source._stats = { coreVersion: "14.371" };
   if (source.system && typeof source.system === "object") {
     source.system.__cleaned = true;
   }
@@ -3023,7 +3017,6 @@ function createSceneDocument(id, data) {
     notes = [],
     drawings = [],
     lights = [],
-    templates = [],
     regions = [],
     levels = [],
     ...rest
@@ -3040,7 +3033,6 @@ function createSceneDocument(id, data) {
     ["Note", "note", notes],
     ["Drawing", "drawing", drawings],
     ["AmbientLight", "light", lights],
-    ["MeasuredTemplate", "template", templates],
     ["Region", "region", regions],
     ["Level", "level", levels]
   ]) {
@@ -3160,7 +3152,6 @@ function createSceneDocument(id, data) {
   scene.notes = collections.Note;
   scene.drawings = collections.Drawing;
   scene.lights = collections.AmbientLight;
-  scene.templates = collections.MeasuredTemplate;
   scene.regions = collections.Region;
   scene.levels = collections.Level;
 
@@ -3382,9 +3373,6 @@ export function installFakeFoundry() {
     tokenVision: true,
     weather: "clear",
     padding: 0,
-    background: {
-      src: "worlds/world-1/maps/dungeon.webp"
-    },
     levels: [
       {
         id: "level-ground",
@@ -3503,31 +3491,6 @@ export function installFakeFoundry() {
         hidden: false
       }
     ],
-    templates: [
-      {
-        id: "template-fireball",
-        author: "user-1",
-        t: "circle",
-        x: 500,
-        y: 500,
-        distance: 20,
-        direction: 0,
-        angle: 0,
-        fillColor: "#ff6600",
-        hidden: false
-      },
-      {
-        id: "template-cone",
-        author: "user-1",
-        t: "cone",
-        x: 800,
-        y: 300,
-        distance: 15,
-        direction: 90,
-        angle: 53,
-        hidden: true
-      }
-    ],
     regions: [
       {
         id: "region-lava",
@@ -3576,9 +3539,7 @@ export function installFakeFoundry() {
     width: 2000,
     height: 1500,
     grid: 100,
-    background: {
-      src: "worlds/world-1/maps/tavern.webp"
-    },
+    levels: [{ id: "level-tavern", name: "Tavern", background: { src: "worlds/world-1/maps/tavern.webp" } }],
 
     tokens: [{ id: "token-1", actorId: "actor-1" }]
   });
@@ -3978,7 +3939,13 @@ export function installFakeFoundry() {
       "scn-src": {
         _id: "scn-src",
         name: "Sunken Temple",
-        levels: [{ _id: "lvl-src-1", name: "Temple Floor" }],
+        levels: [
+          {
+            _id: "lvl-src-1",
+            name: "Temple Floor",
+            background: { src: "packs/temple.webp", color: "#101010" }
+          }
+        ],
         folder: "pack-folder-scenes",
         sort: 900,
 
@@ -3987,9 +3954,6 @@ export function installFakeFoundry() {
         navOrder: 42,
         width: 3000,
         height: 2000,
-        background: { src: "packs/temple.webp" },
-
-        backgroundColor: "#101010",
         regions: [
           {
             _id: "rgn-src",
@@ -4261,10 +4225,14 @@ export function installFakeFoundry() {
   });
 
   globalThis.Scene = makeDocumentClass({
+    applyDefaults: () => ({ levels: [] }),
     validatePreview: (source) => validateFilePathFieldPreview(source, "thumb"),
     mutateSource: mutateWorldSourceLikeCore,
     create: vi.fn(async (data, options) => {
-      const sceneDoc = createDocument(createdDocumentId(data, options, "scene-created"), data);
+      const sceneDoc = createDocument(createdDocumentId(data, options, "scene-created"), {
+        levels: [],
+        ...data
+      });
       globalThis.game.scenes.set(sceneDoc);
       return sceneDoc;
     })

@@ -2,7 +2,7 @@ import { ERROR_CODES } from "../generated/protocol.js";
 import { assertGetManyWithinLimit } from "../lib/batch-write.js";
 import { filterByFolder } from "../lib/folders.js";
 import { getSceneById, getScenesCollection } from "../lib/game-collections.js";
-import { assertInitialLevelExists, assertSceneLevelsFieldsSupported } from "../lib/scene-embedded.js";
+import { assertInitialLevelExists } from "../lib/scene-embedded.js";
 import { cloneDocument, createScene, previewSceneCreate } from "../lib/world-docs.js";
 import { resolveBroadcastUsers } from "../lib/broadcast-targets.js";
 import { createBridgeError } from "../lib/errors.js";
@@ -15,7 +15,6 @@ import { filterByName, paginate, serializeScene } from "../lib/serializers.js";
 const SCENE_DETAIL = { flags: true, provenance: true, levels: true };
 
 function assertScenePatch(scene, patch) {
-  assertSceneLevelsFieldsSupported(patch);
   assertInitialLevelExists(
     patch,
     Array.from(scene.levels ?? [], (level) => level.id),
@@ -56,8 +55,6 @@ export function createSceneHandlers() {
     },
 
     async "scene.create"(params) {
-      assertSceneLevelsFieldsSupported(params.data);
-
       const canonical = canonicalizeFilePathFields(params.data, "Scene");
       const data = canonical.levels
         ? {
@@ -194,8 +191,6 @@ export function createSceneHandlers() {
         );
       }
 
-      // Foundry only reaches a connected client, and one supported version throws on an empty list, so
-      // a call with nothing to pull stays on this side of the socket.
       if (users.active.length > 0) {
         scene.pullUsers(users.active);
       }

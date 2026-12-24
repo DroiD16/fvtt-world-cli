@@ -79,9 +79,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       "\nCRUD cannot change `active`/`round`/`turn` or the combatant/group collections: activation" +
       " and turn/round transitions are separate verbs, and combatants are added with" +
       " `combat combatant create`. There is no `combat clone`, no `combat get-many` and no" +
-      " `combat ownership set` (a Combat has no ownership field)." +
-      "\n`--name` is v14-ONLY: on a v13 core the Combat document has no `name` field at all and the" +
-      " bridge rejects the flag (INVALID_PARAMS) rather than let Foundry drop it silently."
+      " `combat ownership set` (a Combat has no ownership field)."
   );
   addPaginationOptions(bindProtocolCommand(combat.command("list"), "combat.list")).action(
     remote((options: PaginationOptions) => ({ ...paginationParams(options) }))
@@ -91,7 +89,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
     .action(remote((options: CombatScopeOptions) => ({ combatId: options.combatId })));
   addCombatFieldOptions(
     addIdempotencyKeyOption(bindProtocolCommand(combat.command("create"), "combat.create"))
-      .option("--name <name>", "Combat name (v14 only — rejected on v13, where Combat has no name field)")
+      .option("--name <name>", "Combat name")
       .option(
         "--type <type>",
         "Combat document subtype (default `base`; a system/module may register others)"
@@ -103,7 +101,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
   addCombatFieldOptions(
     bindProtocolCommand(combat.command("update"), "combat.update")
       .requiredOption("--combat-id <combatId>", "Combat id")
-      .option("--name <name>", "New combat name (v14 only — rejected on v13)"),
+      .option("--name <name>", "New combat name"),
     "update"
   )
     .option("--patch-json <json>", "Extra combat patch fields (e.g. flags) as a JSON object (merged last)")
@@ -131,12 +129,11 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       "\nSIDE EFFECTS THE BRIDGE CANNOT SUPPRESS OR REPORT, on every turn/round move: Foundry runs" +
       " its turn-event cascade WITHOUT awaiting it, so REGION BEHAVIORS containing a combatant's" +
       " token auto-fire AFTER the command has already answered — including `executeScript` and" +
-      " `executeMacro`, i.e. GM-authored JavaScript. World time also advances (6s per round in both" +
-      " dnd5e test worlds, 0s per turn), `combatRound`/`combatTurn` hooks fire, ActiveEffect" +
-      " durations are processed, and token movement history is cleared (ALL combatants' tokens on" +
-      " v14, one on v13). `combat start` and `roll-initiative` additionally trigger the game" +
+      " `executeMacro`, i.e. GM-authored JavaScript. World time also advances (6s per round in the" +
+      " dnd5e test world, 0s per turn), `combatRound`/`combatTurn` hooks fire, ActiveEffect" +
+      " durations are processed, and token movement history is cleared for all combatants. `combat start` and `roll-initiative` additionally trigger the game" +
       " system's own writes (dnd5e recovers per-encounter item uses)." +
-      "\nThere is no `combat end`: Foundry's endCombat opens a modal dialog on both cores — use" +
+      "\nThere is no `combat end`: Foundry's endCombat opens a modal dialog — use" +
       " `combat delete`."
   );
   addIdempotencyKeyOption(bindProtocolCommand(combat.command("start"), "combat.start"))
@@ -228,7 +225,7 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
     .addOption(
       new Option(
         "--roll-mode <mode>",
-        "Chat visibility of the initiative messages (translated per Foundry version; default public). An EXPLICIT mode OVERRIDES Foundry's hidden-combatant privacy default, so `--roll-mode public` PUBLICLY reveals a hidden combatant's initiative."
+        "Chat visibility of the initiative messages (default public). An EXPLICIT mode OVERRIDES Foundry's hidden-combatant privacy default, so `--roll-mode public` PUBLICLY reveals a hidden combatant's initiative."
       ).choices([...COMBAT_ROLL_MODES])
     )
     .action(
@@ -241,14 +238,10 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
         ...(options.rollMode !== undefined ? { rollMode: options.rollMode } : {})
       }))
     )
-    // The chat half stated where an operator looks for it. Without this, the only place the
-    // no-suppression fact lived was a source comment and docs/commands.md, so somebody reading
-    // `--help` (and finding no `--no-chat`, which `table draw` does have) could not tell whether chat
-    // is suppressible or why the response carries a `chatMessages` block at all.
     .addHelpText(
       "after",
       "\nCHAT: Foundry ALWAYS posts one message per rolled combatant and exposes NO suppression" +
-        " option on either supported core, so there is deliberately no `--no-chat` here (unlike" +
+        " option, so there is deliberately no `--no-chat` here (unlike" +
         " `table draw`) and the partial-commit window — initiative stored, chat missing — is" +
         " unavoidable. The response reports both halves separately, and every id in" +
         " `.result.chatMessages.ids` carries this call's unique correlation flag, so it is provably" +
@@ -292,20 +285,13 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       " write) and .result.combatSceneUnlinked, because a combatant write is also a PARENT write:" +
       " it moves `combat.turn` on a STARTED encounter, and Foundry's server silently sets" +
       " `combat.scene` to null whenever ANY of that combat's combatants sits on a different scene" +
-      " (confirmed live on v13 and v14) — so a write to a perfectly on-scene combatant can unlink" +
+      " — so a write to a perfectly on-scene combatant can unlink" +
       " the encounter too, because the server checks the whole collection, not the row you wrote." +
       "\n`update` additionally returns .result.groupInitiativeChanges — the groups whose STORED" +
       " initiative CHANGED across the write, `[{groupId, initiativeBefore, initiativeAfter}]`, measured" +
-      " before/after and empty when nothing moved. A game SYSTEM can propagate the written" +
-      " combatant's initiative onto its group: dnd5e (both test worlds) does it on EVERY combatant" +
-      " update, and because this patch never carries `initiative` the propagated value is undefined —" +
-      " which a v13 core commits as null (v14 drops it, both measured on the real installs). So on" +
-      " v13+dnd5e `--group <id>` CLEARS that group's initiative override, and since a group's" +
-      " initiative OVERRIDES its members', the whole turn order moves. Restore it with `combat group" +
-      " update --initiative <n>`." +
-      "\nDuplicate combatants for the same token are ALLOWED — Foundry itself permits them (probed" +
-      " live on both versions: no guard, no warning), and a creature acting twice per round is a" +
-      " real table pattern. A double-add is visible in `combat get`." +
+      " before/after and empty when nothing moved. A game system can propagate a combatant's" +
+      " initiative to its group." +
+      "\nFoundry permits duplicate combatants for the same token. Check `combat get` for double entries." +
       "\nIds are BARE 16-character Foundry ids, never uuids (`--token-id abc…`, not `Token.abc…`)." +
       '\n`--name ""` is legal and MEANINGFUL: a blank stored name is how Foundry is told to display' +
       " the token's/actor's name. `--img \"\"` is rejected instead (it would silently clear the" +
@@ -313,17 +299,9 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       "\n`--initiative` exists on `create` only: initiative CHANGES belong to the dedicated" +
       " initiative verbs. Omitting it stores null, which is the state `roll-initiative`'s" +
       " roll-all/roll-npc modes select on." +
-      "\n`--round-joined` is v14-ONLY (rejected on v13, where the field does not exist). On CREATE," +
-      " and only on create, Foundry may replace what you send: v14's `Combatant#_preCreate` does" +
-      " `if (this.parent?.started) this.updateSource({roundJoined: this.parent.round})` — so on a" +
-      " STARTED encounter the stored value is the current round, and the response reports what was" +
-      " stored. A `--dry-run` create previews that same overwrite (it applies the one deterministic" +
-      " `_preCreate` adjustment a constructor never runs) rather than echoing what you sent. An UPDATE" +
-      " stores exactly what you send (v14 has no update-path counterpart, and v13 has no `_preCreate`" +
-      " at all)." +
-      "\nSIDE EFFECTS FOUNDRY PERFORMS THAT NO RESPONSE FIELD REPORTS (core's own writes, dispatched" +
-      " without an await, so they land AFTER the command has answered; read in v13.351 + v14.365, not" +
-      " an exhaustive list — a system or module can add more):" +
+      "\nWhen you add a combatant to a started encounter, Foundry sets `roundJoined` to the" +
+      " current round. A dry run previews that value. An update stores the round you supply." +
+      "\nFoundry can make further changes after the command returns. Systems and modules can add more." +
       "\n  · `delete` of a TOKEN-LINKED combatant CLEARS that token's movement history (a Token" +
       " document write via Combat#_onExit -> TokenDocument#clearMovementHistory; skipped when the" +
       " token has no recorded movement). Removing a combatant to undo a double-add takes the" +
@@ -334,8 +312,8 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       " executeScript/executeMacro RegionBehaviors. Deleting any other combatant skips it, and an" +
       " unstarted combat fires none of it." +
       "\n  · `create` on a STARTED encounter refreshes ActiveEffect durations for the added" +
-      " combatant's ACTOR — v14 ONLY (absent on v13) — which can WRITE ActiveEffects on that actor:" +
-      " `duration.expired: true` on a stock v14, or a delete where CONFIG.ActiveEffect.expiryAction" +
+      " combatant's actor. Foundry can write ActiveEffects on that actor with" +
+      " `duration.expired: true` on stock Foundry, or a delete where CONFIG.ActiveEffect.expiryAction" +
       ' is set to "delete".' +
       "\nThere is no `combat combatant clone` (a clone is a create with a copied payload)."
   );
@@ -431,18 +409,17 @@ export function registerCombat({ program, dependencies }: RegistrationContext) {
       " `combat get`'s turns[]/currentCombatantId and `combat combatant list`'s ordering keep" +
       " reporting the order from BEFORE this write until Foundry next rebuilds it (a combatant" +
       " create/update/delete does; a token rename while that token is in combat does; so does a" +
-      " client reload — not an exhaustive list). Read on v13.351 and v14.365. The bridge deliberately does not call `setupTurns()` itself: that" +
+      " client reload — not an exhaustive list). The bridge deliberately does not call `setupTurns()` itself: that" +
       " mutates the encounter's in-memory round/turn, a write nobody asked for." +
-      "\nA game system may also propagate a COMBATANT's initiative back onto its group — on v13+dnd5e" +
-      " a `combat combatant update` CLEARS the group's initiative. That one IS reported, as" +
-      " .result.groupInitiativeChanges on the combatant update." +
+      "\nIf a game system propagates a combatant's initiative to its group, `combat combatant update`" +
+      " reports the change in .result.groupInitiativeChanges." +
       "\n`ownership` is returned by `combat group get` only and is READ-ONLY: CombatantGroup is the" +
       " one combat document that carries the field, and there is no `combat group ownership set` verb" +
       " (a raw `ownership` key is rejected). A stored `-1` (INHERIT) is echoed as-is but INHERITS" +
       " NOTHING: the parent Combat has no `ownership` field and no parent of its own, so Foundry" +
       " resolves it to NONE — for every non-GM a group's `-1` behaves exactly like `0`. Do NOT read it" +
       " as 'visibility follows the encounter'. (A journal PAGE is the opposite case: its entry HAS the" +
-      " field, so `-1` there really does inherit.) Measured on v13.351 and v14.365." +
+      " field, so `-1` there really does inherit.)" +
       "\nDeleting a group clears NOTHING: its members keep a stored `group` id that no longer" +
       " resolves (they render ungrouped), and the delete result lists them as" +
       " .result.danglingCombatantIds." +

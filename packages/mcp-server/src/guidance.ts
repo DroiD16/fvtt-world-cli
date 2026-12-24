@@ -5,8 +5,7 @@ import type { McpConnection } from "./connection.js";
 
 const BRIDGE_GUIDANCE_INFO_MS = 2000;
 
-const PACKAGE_UPDATE =
-  "On Foundry v13, keep the module at 2.0.0 and run npm install -g fvtt-world-cli@2.0.0. On v14, run npm install -g fvtt-world-cli@latest.";
+const PACKAGE_UPDATE = "Run npm install -g fvtt-world-cli@latest.";
 
 export const USER_GUIDANCE = {
   starting: "The local helper is still starting, so nothing was sent. Retry the request in a moment.",

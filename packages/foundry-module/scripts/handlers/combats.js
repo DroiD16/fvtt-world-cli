@@ -11,9 +11,7 @@ import {
   assertCombatReferenceIdsNotBlank,
   assertCombatSceneContainsCombatants,
   assertCombatStarted,
-  assertCombatVersionFields,
   assertCombatantGroupReference,
-  assertCombatantVersionFields,
   combatStoredSceneId,
   combatStoredState,
   combatTransition,
@@ -198,7 +196,6 @@ export function createCombatHandlers() {
     },
 
     async "combat.create"(params) {
-      assertCombatVersionFields(params.data, { verb: "combat.create" });
       assertCombatReferenceIdsNotBlank(params.data, ["scene"], { verb: "combat.create" });
       const data = params.data ?? {};
 
@@ -219,7 +216,6 @@ export function createCombatHandlers() {
         const combatId = combat.id ?? params.combatId;
         const patch = params.patch;
 
-        assertCombatVersionFields(patch, { verb: "combat.update" });
         assertCombatReferenceIdsNotBlank(patch, ["scene"], { combatId, verb: "combat.update" });
         assertCombatSceneContainsCombatants(combat, patch, { combatId });
         if (isDryRun(params)) {
@@ -581,7 +577,7 @@ export function createCombatHandlers() {
                 capturedIds.length
               } initiative chat message(s) — ${capturedIds.join(
                 ", "
-              )} — announcing rolls the world never recorded (initiative is written first, chat second, and neither core offers a suppression option). Those ids carry this call's correlation flag, so they are provably ours: confirm one with chat get and remove it with chat delete, then retry. Underlying failure: ${
+              )} — announcing rolls the world never recorded (initiative is written first, chat second, and Foundry offers no suppression option). Those ids carry this call's correlation flag, so they are provably ours: confirm one with chat get and remove it with chat delete, then retry. Underlying failure: ${
                 toFailureSummary(rollError).message
               }`,
               {
@@ -819,7 +815,6 @@ export function createCombatHandlers() {
         const combat = getCombatById(params.combatId);
         const combatId = combat.id ?? params.combatId;
 
-        assertCombatantVersionFields(params.data, { verb: "combat.combatant.create" });
         assertCombatReferenceIdsNotBlank(params.data, COMBATANT_REFERENCE_ID_FIELDS, {
           combatId,
           verb: "combat.combatant.create"
@@ -857,7 +852,6 @@ export function createCombatHandlers() {
         const { combat, combatant } = getCombatantById(params.combatId, params.combatantId);
         const combatId = combat.id ?? params.combatId;
 
-        assertCombatantVersionFields(params.patch, { verb: "combat.combatant.update" });
         assertCombatReferenceIdsNotBlank(params.patch, COMBATANT_REFERENCE_ID_FIELDS, {
           combatId,
           combatantId: params.combatantId,

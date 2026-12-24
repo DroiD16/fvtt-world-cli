@@ -27,16 +27,11 @@ export function renderSceneDetails(scene: any) {
     `nav order: ${scene?.navOrder ?? 0}`,
     `size: ${scene?.width}x${scene?.height}`,
     `grid: ${JSON.stringify(scene?.grid ?? null)}`,
-    ...(scene && Object.hasOwn(scene, "background")
-      ? [`background: ${JSON.stringify(scene.background ?? null)}`]
-      : []),
     `token vision: ${String(Boolean(scene?.tokenVision))}`,
     `weather: ${scene?.weather ?? ""}`,
-    `playlist: ${scene?.playlist ?? ""}`
+    `playlist: ${scene?.playlist ?? ""}`,
+    `initial level: ${scene?.initialLevel ?? "(first level)"}`
   ];
-  if (scene && Object.hasOwn(scene, "initialLevel")) {
-    lines.push(`initial level: ${scene.initialLevel ?? "(first level)"}`);
-  }
   for (const level of Array.isArray(scene?.levels) ? scene.levels : []) {
     lines.push(`level: ${renderLevelRow(level)}`);
   }
@@ -152,6 +147,7 @@ export function renderTileDetails(sceneId: string, tile: any) {
   return [
     `scene: ${sceneId}`,
     `id: ${tile?.id}`,
+    `name: ${tile?.name ?? ""}`,
     `position: (${tile?.x ?? 0}, ${tile?.y ?? 0})`,
     `size: ${tile?.width}x${tile?.height}`,
     `rotation: ${tile?.rotation ?? 0}`,
@@ -168,6 +164,7 @@ export function renderSoundDetails(sceneId: string, sound: any) {
   return [
     `scene: ${sceneId}`,
     `id: ${sound?.id}`,
+    `name: ${sound?.name ?? ""}`,
     `path: ${sound?.path ?? ""}`,
     `position: (${sound?.x ?? 0}, ${sound?.y ?? 0})`,
     `radius: ${sound?.radius ?? 0}`,
@@ -239,7 +236,6 @@ export function renderDrawingDetails(sceneId: string, drawing: any) {
   return [
     `scene: ${sceneId}`,
     `id: ${drawing?.id}`,
-
     `name: ${drawing?.name ?? ""}`,
     `author: ${drawing?.author ?? ""}`,
     `text: ${drawing?.text ?? ""}`,
@@ -260,7 +256,6 @@ export function renderLightDetails(sceneId: string, light: any) {
   return [
     `scene: ${sceneId}`,
     `id: ${light?.id}`,
-
     `name: ${light?.name ?? ""}`,
     `position: (${light?.x ?? 0}, ${light?.y ?? 0})`,
     `elevation: ${light?.elevation ?? 0}`,
@@ -270,22 +265,6 @@ export function renderLightDetails(sceneId: string, light: any) {
     `vision: ${String(Boolean(light?.vision))}`,
     `config: ${JSON.stringify(light?.config ?? null)}`,
     `hidden: ${String(Boolean(light?.hidden))}`
-  ].join("\n");
-}
-
-export function renderTemplateDetails(sceneId: string, template: any) {
-  return [
-    `scene: ${sceneId}`,
-    `id: ${template?.id}`,
-    `author: ${template?.author ?? ""}`,
-    `t: ${template?.t ?? ""}`,
-    `position: (${template?.x ?? 0}, ${template?.y ?? 0})`,
-    `distance: ${template?.distance ?? 0}`,
-    `direction: ${template?.direction ?? 0}`,
-    `angle: ${template?.angle ?? 0}`,
-    `width: ${template?.width ?? 0}`,
-    `elevation: ${template?.elevation ?? 0}`,
-    `hidden: ${String(Boolean(template?.hidden))}`
   ].join("\n");
 }
 

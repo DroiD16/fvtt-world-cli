@@ -41,7 +41,7 @@ export function registerCanvas({ program, dependencies }: RegistrationContext) {
     "afterAll",
     [
       "",
-      "Result key (--json): .result.sceneId, .result.levelId (v14), .result.position {x, y, scale},",
+      "Result key (--json): .result.sceneId, .result.levelId, .result.position {x, y, scale},",
       ".result.view {x, y, width, height} (the canvas rectangle on screen); capture adds .result.image",
       "{path, mimeType, width, height, sizeBytes} and .result.transform {scale, offsetX, offsetY}",
       "(image pixel = coordinate * scale + offset); pan adds .result.previous; view-scene reports",
@@ -94,7 +94,7 @@ export function registerCanvas({ program, dependencies }: RegistrationContext) {
 
   bindProtocolCommand(canvas.command("view-scene"), "canvas.view-scene")
     .requiredOption("--scene-id <sceneId>", "Scene id")
-    .option("--level-id <levelId>", "Level to view (Foundry v14)")
+    .option("--level-id <levelId>", "Level to view")
     .action(
       remote((options: CanvasViewSceneOptions) => ({
         sceneId: options.sceneId,

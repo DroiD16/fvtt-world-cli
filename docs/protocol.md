@@ -308,8 +308,17 @@ The protocol package exports `REQUEST_SCHEMA` and `COMMAND_RESPONSE_SCHEMA` for 
 Document results use type-named keys and expose `id` as the public identifier. A source `_id`
 mirror may accompany it. List responses use smaller projections than single-document reads;
 filters apply before pagination. Previewed documents have no persistent identity, so an id
-observed during a preview must not be reused. Some result fields depend on the connected Foundry
-version; [Foundry compatibility](compatibility.md) lists them.
+observed during a preview must not be reused.
+
+Scene maps belong to levels. Pass `levels` on `scene.create` or write a level using
+`scene.level.*`. Scene writes reject map fields such as `background` and `fog.overlay` with
+`INVALID_PARAMS`. A token has one `level`. Other placeables use `levels`, where an empty array
+means all levels. Tiles, ambient sounds, drawings and lights include their stored `name` in
+detail, list and batch create or update results.
+
+`scene.snapshot` returns the rendered `levelId`, `layers`, `transform`, `view` and `image`.
+`scene.thumbnail.generate` reports `thumb`, `storedPath`, `sizeBytes`, `outputWidth`,
+`outputHeight` and `persisted` under `thumbnail`.
 
 World document reads carry `compendiumSource` and `duplicateSource`, hoisted from Foundry's
 `_stats` and `null` when absent.

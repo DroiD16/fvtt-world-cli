@@ -126,8 +126,8 @@ describe("fvtt-world-cli commands", () => {
         "Dungeon Level 2",
         "--active",
         "false",
-        "--background-json",
-        '{"src":"worlds/world-1/maps/level-2.webp"}'
+        "--initial-level",
+        "level-2"
       ],
       "scene.update",
       {
@@ -135,9 +135,7 @@ describe("fvtt-world-cli commands", () => {
         patch: {
           name: "Dungeon Level 2",
           active: false,
-          background: {
-            src: "worlds/world-1/maps/level-2.webp"
-          }
+          initialLevel: "level-2"
         }
       }
     ],
@@ -1899,13 +1897,6 @@ describe("fvtt-world-cli commands", () => {
       { x: 50, y: 60, config: { dim: 40, bright: 20, color: "#ff9900" } },
       { config: { dim: 10 } },
       { x: 11 }
-    ),
-    ...jsonPlaceableCases(
-      "template",
-      "tpl-a",
-      { t: "circle", x: 100, y: 100, distance: 20 },
-      { distance: 30 },
-      { x: 7 }
     ),
     ...jsonPlaceableCases(
       "region",

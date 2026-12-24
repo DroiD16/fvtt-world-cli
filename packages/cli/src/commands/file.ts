@@ -119,7 +119,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
   addIdempotencyKeyOption(
     bindProtocolCommand(file.command("move"), "file.move").addHelpText(
       "after",
-      "\nCapability-gated: returns UNSUPPORTED_OPERATION on stock Foundry v13/v14."
+      "\nCapability-gated: returns UNSUPPORTED_OPERATION on stock Foundry."
     )
   )
     .requiredOption("--from <path>", "Data-relative source file path")
@@ -129,7 +129,7 @@ export function registerFile({ program, dependencies }: RegistrationContext) {
   addIdempotencyKeyOption(
     bindProtocolCommand(file.command("rename"), "file.move").addHelpText(
       "after",
-      "\nRenames the file's leaf name; an alias of file move with the same capability gate (UNSUPPORTED_OPERATION on stock Foundry v13/v14)."
+      "\nRenames the file's leaf name; an alias of file move with the same capability gate (UNSUPPORTED_OPERATION on stock Foundry)."
     )
   )
     .requiredOption("--from <path>", "Data-relative source file path")

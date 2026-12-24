@@ -21,7 +21,6 @@ import {
   previewTableCreate,
   previewTableResultCreate,
   resetTableResults,
-  resolveTableDrawMessageMode,
   snapshotTableDrawEvidence,
   updateTableResult
 } from "../lib/table-docs.js";
@@ -232,8 +231,6 @@ export function createTableHandlers() {
         const recursive = params.recursive ?? true;
         const chat = params.chat ?? true;
 
-        const rollMode = params.rollMode ?? "public";
-
         assertTableDrawSupported(table);
         assertTableDrawCountSupported(table, { count, recursive });
 
@@ -264,7 +261,7 @@ export function createTableHandlers() {
             count,
             recursive,
             chat,
-            mode: resolveTableDrawMessageMode(rollMode)
+            messageMode: params.rollMode ?? "public"
           });
         } catch (error) {
           drawError = error;

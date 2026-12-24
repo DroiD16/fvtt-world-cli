@@ -68,7 +68,6 @@ import {
   renderSceneDetails,
   renderScenePullUsersResult,
   renderSoundDetails,
-  renderTemplateDetails,
   renderTileDetails,
   renderTokenDeltaRestore,
   renderTokenDetails,
@@ -461,11 +460,6 @@ export const RENDERERS = registerRenderers([
           ? "n/a (dry run)"
           : `${thumbnail.outputWidth}x${thumbnail.outputHeight} px (decoded from the rendered image)`
       }`,
-      `source: ${
-        thumbnail.sourceWidth == null || thumbnail.sourceHeight == null
-          ? "not reported by this Foundry version"
-          : `${thumbnail.sourceWidth}x${thumbnail.sourceHeight}`
-      }`,
       `size: ${thumbnail.sizeBytes == null ? "n/a (dry run)" : `${thumbnail.sizeBytes} bytes`}`,
       `persisted: ${String(Boolean(thumbnail.persisted))}`,
 
@@ -485,10 +479,7 @@ export const RENDERERS = registerRenderers([
     [
       `Rendered ${sceneLabel(result)}`,
       ...renderImageLines(result),
-      `layers: ${(result.layers ?? []).join(", ") || "none"}`,
-      ...(result.partialRender
-        ? ["partial render: Foundry drew only part of the scene's tiles (v13, no background image)"]
-        : [])
+      `layers: ${(result.layers ?? []).join(", ") || "none"}`
     ].join("\n")
   ),
   detailRenderer("scene.fog.reset", (result) =>
@@ -1221,13 +1212,13 @@ export const RENDERERS = registerRenderers([
   scenePlaceableRenderers("tile", {
     heading: "Tiles",
     row: (tile) =>
-      `${tile.id}\t(${tile.x},${tile.y})\t${tile.width}x${tile.height}\thidden=${String(Boolean(tile.hidden))}${levelMembershipCell(tile)}`,
+      `${tile.id}\t(${tile.x},${tile.y})\t${tile.width}x${tile.height}\thidden=${String(Boolean(tile.hidden))}\t${tile.name ?? "(no name)"}${levelMembershipCell(tile)}`,
     details: renderTileDetails
   }),
   scenePlaceableRenderers("sound", {
     heading: "Sounds",
     row: (sound) =>
-      `${sound.id}\t${sound.path ?? ""}\t(${sound.x},${sound.y})\tr=${sound.radius}\thidden=${String(Boolean(sound.hidden))}${levelMembershipCell(sound)}`,
+      `${sound.id}\t${sound.path ?? ""}\t(${sound.x},${sound.y})\tr=${sound.radius}\thidden=${String(Boolean(sound.hidden))}\t${sound.name ?? "(no name)"}${levelMembershipCell(sound)}`,
     details: renderSoundDetails
   }),
   scenePlaceableRenderers("wall", {
@@ -1261,12 +1252,6 @@ export const RENDERERS = registerRenderers([
     row: (light) =>
       `${light.id}\t(${light.x},${light.y})\t${light.config?.dim ?? ""}/${light.config?.bright ?? ""}\t${String(Boolean(light.hidden))}\t${light.name ?? "(no name)"}${levelMembershipCell(light)}`,
     details: renderLightDetails
-  }),
-  scenePlaceableRenderers("template", {
-    heading: "Templates",
-    row: (template) =>
-      `${template.id}\t${template.t ?? ""}\t(${template.x},${template.y})\t${template.distance ?? 0}\t${String(Boolean(template.hidden))}`,
-    details: renderTemplateDetails
   }),
   scenePlaceableRenderers("region", {
     heading: "Regions",

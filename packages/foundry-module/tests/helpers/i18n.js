@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 const CATALOG = JSON.parse(readFileSync(new URL("../../languages/en.json", import.meta.url), "utf8"));
 
 // Foundry's Localization#format substitutes every {name} with data[name] and stringifies a missing
-// key as "undefined" (v13 localization.mjs:415-422, v14 localization.mjs:435-445, format === localize).
+// key as "undefined".
 const PLACEHOLDER_PATTERN = /{[^}]+}/g;
 
 /** @param {string} key */

@@ -2,12 +2,7 @@
 
 ## Before you begin
 
-> [!IMPORTANT]
-> On Foundry VTT v13, use the [2.0.0 module manifest](https://github.com/DroiD16/fvtt-world-cli/releases/download/2.0.0/module.json)
-> and `npm install -g fvtt-world-cli@2.0.0` in the steps below. Keep both at 2.0.0 until you
-> upgrade Foundry.
-
-You need Foundry VTT v13 or v14 and a GM account in the target world. The agent app and the GM
+You need Foundry VTT v14 and a GM account in the target world. The agent app and the GM
 browser run on the same computer. The Foundry server can be hosted elsewhere; the bridge runs in
 your browser.
 
@@ -137,9 +132,6 @@ automatically* is disabled in the module settings. The daemon runs once `bridge 
 server of an agent app has started it.
 
 ## Updating
-
-On Foundry VTT v13, use the [pinned versions above](#before-you-begin). The following instructions
-for installing the latest release apply to Foundry VTT v14.
 
 The npm package and the Foundry module update to the same release. Components from
 different releases refuse to connect, even when their command lists look the same.

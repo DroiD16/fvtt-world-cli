@@ -25,267 +25,42 @@ describe("command router", () => {
           name: "Dungeon Level 2",
           tokenVision: false,
           weather: "storm",
-          environment: { darkness: 0.8 },
-          background: {
-            src: "worlds/world-1/maps/level-2.webp"
-          }
+          environment: { darknessLevel: 0.8 },
+          fog: { mode: 0, colors: { explored: "#001122" } }
         }
       })
     );
 
     expect(response.ok).toBe(true);
     expect(response.result.scene.name).toBe("Dungeon Level 2");
-    expect(response.result.scene.background.src).toBe("worlds/world-1/maps/level-2.webp");
     expect(response.result.scene.tokenVision).toBe(false);
     expect(response.result.scene.weather).toBe("storm");
-    expect(response.result.scene.environment).toEqual({ darkness: 0.8 });
+    expect(response.result.scene.environment).toEqual({ darknessLevel: 0.8 });
+    expect(response.result.scene.fog).toEqual({ mode: 0, colors: { explored: "#001122" } });
   });
 
-  it("canonicalizes a literal scene background.src and passes an absolute https:// value through", async () => {
+  it.each([
+    { background: { src: "map.webp" } },
+    { backgroundColor: "#111111" },
+    { foreground: null },
+    { foregroundElevation: 20 },
+    { fog: { overlay: "map.webp" } },
+    { fog: { "-=overlay": null } },
+    { fog: { "==overlay": "map.webp" } }
+  ])("rejects level-only fields %j before writing or previewing a scene", async (patch) => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-
-    const response = await router.route(
-      createRequest("scene.update", {
-        sceneId: "scene-1",
-        patch: {
-          background: { src: "worlds/world-1/maps/level 2 (v3).webp" },
-          foreground: "https://cdn.example.com/fg top.webp"
-        }
-      })
-    );
-    expect(response.ok).toBe(true);
-    expect(response.result.scene.background.src).toBe("worlds/world-1/maps/level%202%20(v3).webp");
-    expect(response.result.scene.foreground).toBe("https://cdn.example.com/fg top.webp");
-  });
-
-  describe("scene levels-relocated fields v13-only gate", () => {
-    const v14 = () => {
-      globalThis.game.release = { version: "14.365", generation: 14 };
-    };
-
-    it("scene.update with foreground rejects on v14 (UNSUPPORTED_OPERATION), reporting only the supplied field", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.update", { sceneId: "scene-1", patch: { foreground: "worlds/world-1/fg.webp" } })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe("UNSUPPORTED_OPERATION");
-      expect(response.error.message).toContain("scene.level.update");
-      expect(response.error.details.fields).toEqual(["foreground"]);
-    });
-
-    it("scene.update with foregroundElevation rejects on v14", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.update", { sceneId: "scene-1", patch: { foregroundElevation: 20 } })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe("UNSUPPORTED_OPERATION");
-      expect(response.error.details.fields).toEqual(["foregroundElevation"]);
-    });
-
-    it("scene.update with background rejects on v14 (the whole key relocated to levels[])", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.update", {
-          sceneId: "scene-1",
-          patch: { background: { src: "worlds/world-1/bg.webp" } }
-        })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe("UNSUPPORTED_OPERATION");
-      expect(response.error.details.fields).toEqual(["background"]);
-    });
-
-    it("scene.update with backgroundColor rejects on v14", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.update", { sceneId: "scene-1", patch: { backgroundColor: "#112233" } })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe("UNSUPPORTED_OPERATION");
-      expect(response.error.details.fields).toEqual(["backgroundColor"]);
-    });
-
-    it("scene.update with fog.overlay rejects on v14, but fog.mode/fog.colors do NOT (still top-level)", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const rejected = await router.route(
-        createRequest("scene.update", {
-          sceneId: "scene-1",
-          patch: { fog: { overlay: "worlds/world-1/fog.webp" } }
-        })
-      );
-      expect(rejected.ok).toBe(false);
-      expect(rejected.error.code).toBe("UNSUPPORTED_OPERATION");
-      expect(rejected.error.details.fields).toEqual(["fog.overlay"]);
-
-      const allowed = await router.route(
-        createRequest("scene.update", {
-          sceneId: "scene-1",
-          patch: { fog: { mode: 0, colors: { explored: "#001122" } } }
-        })
-      );
-      expect(allowed.ok).toBe(true);
-    });
-
-    it("scene.update with the fog.overlay DELETION form (-=overlay) rejects on v14", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.update", { sceneId: "scene-1", patch: { fog: { "-=overlay": null } } })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe("UNSUPPORTED_OPERATION");
-      expect(response.error.details.fields).toEqual(["fog.overlay"]);
-    });
-
-    it("scene.clone with the fog.overlay DELETION form (-=overlay) in the patch rejects on v14", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.clone", { sceneId: "scene-1", patch: { fog: { "-=overlay": null } } })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe("UNSUPPORTED_OPERATION");
-      expect(response.error.details.fields).toEqual(["fog.overlay"]);
-    });
-
-    it("scene.update with the fog.overlay DELETION form (-=overlay) is allowed on v13", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.update", { sceneId: "scene-1", patch: { fog: { "-=overlay": null } } })
-      );
-      expect(response.ok).toBe(true);
-    });
-
-    it("scene.update reports EVERY supplied gated field in details.fields", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.update", {
-          sceneId: "scene-1",
-          patch: {
-            foreground: "worlds/world-1/fg.webp",
-            backgroundColor: "#000000",
-            fog: { overlay: "worlds/world-1/o.webp" }
-          }
-        })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.details.fields).toEqual(["foreground", "backgroundColor", "fog.overlay"]);
-    });
-
-    it("scene.update with a foreground:null CLEAR still rejects on v14 (presence, not truthiness)", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.update", { sceneId: "scene-1", patch: { foreground: null } })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe("UNSUPPORTED_OPERATION");
-    });
-
-    it("scene.update gate fires under dryRun too (dry-run is not a bypass)", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.update", {
-          sceneId: "scene-1",
-          patch: { foreground: "worlds/world-1/fg.webp" },
-          dryRun: true
-        })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe("UNSUPPORTED_OPERATION");
-    });
-
-    it("scene.create with foreground rejects on v14 (partial/asymmetric migration → v13-only)", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.create", { data: { name: "New Scene", foreground: "worlds/world-1/fg.webp" } })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe("UNSUPPORTED_OPERATION");
-    });
-
-    it("scene.create with background rejects on v14", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.create", {
-          data: { name: "New Scene", background: { src: "worlds/world-1/bg.webp" } }
-        })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe("UNSUPPORTED_OPERATION");
-    });
-
-    it("scene.create gate fires under dryRun too on v14", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.create", {
-          data: { name: "New Scene", backgroundColor: "#334455" },
-          dryRun: true
-        })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe("UNSUPPORTED_OPERATION");
-    });
-
-    it("scene.clone with a gated field in the patch rejects on v14", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.clone", { sceneId: "scene-1", patch: { foreground: "worlds/world-1/fg.webp" } })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe("UNSUPPORTED_OPERATION");
-    });
-
-    it("scene.clone gate fires under dryRun too on v14", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.clone", {
-          sceneId: "scene-1",
-          patch: { background: { src: "worlds/world-1/bg.webp" } },
-          dryRun: true
-        })
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error.code).toBe("UNSUPPORTED_OPERATION");
-    });
-
-    it("scene.clone WITHOUT a gated field in the patch is allowed on v14 (supply-only)", async () => {
-      v14();
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.clone", { sceneId: "scene-1", patch: { name: "Copy" } })
-      );
-      expect(response.ok).toBe(true);
-    });
-
-    it("scene.update with the gated fields is allowed on v13 (generation 13 round-trips)", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
-      const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-      const response = await router.route(
-        createRequest("scene.update", {
-          sceneId: "scene-1",
-          patch: { foreground: "worlds/world-1/fg.webp", foregroundElevation: 30 }
-        })
-      );
-      expect(response.ok).toBe(true);
-      expect(response.result.scene.foreground).toBe("worlds/world-1/fg.webp");
-      expect(response.result.scene.foregroundElevation).toBe(30);
-    });
+    for (const dryRun of [false, true]) {
+      for (const [command, params] of Object.entries({
+        "scene.create": { data: { name: "Tower", ...patch } },
+        "scene.update": { sceneId: "scene-1", patch },
+        "scene.clone": { sceneId: "scene-1", patch }
+      })) {
+        const response = await router.route(createRequest(command, { ...params, dryRun }));
+        expect(response.error.code, command).toBe("INVALID_PARAMS");
+      }
+    }
+    expect(globalThis.Scene.create).not.toHaveBeenCalled();
+    expect(globalThis.game.scenes.get("scene-1").update).not.toHaveBeenCalled();
   });
 
   describe("scene action verbs", () => {
@@ -306,17 +81,7 @@ describe("command router", () => {
       return `data:image/webp;base64,${padded}`;
     }
 
-    function v13ThumbnailResult(thumb, { width, height }) {
-      return {
-        src: { __pixiContainer: true },
-        texture: { __destroyedRenderTexture: true },
-        thumb,
-        width,
-        height
-      };
-    }
-
-    function v14ThumbnailResult(thumb, { width, height }) {
+    function thumbnailResult(thumb, { width, height }) {
       const result = { thumb, width, height, format: "image/webp", quality: 0.8 };
       Object.defineProperties(result, {
         src: {
@@ -335,12 +100,10 @@ describe("command router", () => {
 
     /**
      * @param {any} scene
-     * @returns {{ storedPathFor: (dataUrl: string) => string }}
      */
     function installServerFilePathModel(scene) {
       const baseToObject = scene.toObject.bind(scene);
       let storedThumb = baseToObject()?.thumb ?? null;
-      const generation = globalThis.game?.release?.generation ?? null;
 
       const digest = (/** @type {string} */ value) => {
         let hash = 0;
@@ -350,9 +113,7 @@ describe("command router", () => {
         return Math.abs(hash).toString(36);
       };
       const storedPathFor = (/** @type {string} */ dataUrl) =>
-        generation !== null && generation >= 14
-          ? `worlds/test-world/assets/scenes/thumb-${digest(dataUrl)}.webp`
-          : `worlds/test-world/assets/scenes/${scene.id}-thumb.webp`;
+        `worlds/test-world/assets/scenes/thumb-${digest(dataUrl)}.webp`;
 
       scene.update = vi.fn(async (patch) => {
         for (const [key, value] of Object.entries(patch)) {
@@ -368,7 +129,6 @@ describe("command router", () => {
         return scene;
       });
       scene.toObject = () => ({ ...baseToObject(), thumb: storedThumb });
-      return { storedPathFor };
     }
 
     /** @param {{ viewedSceneId?: string | null, ids?: any[], reset?: any }} [options] */
@@ -401,12 +161,11 @@ describe("command router", () => {
       delete (/** @type {any} */ (globalThis).createImageBitmap);
     });
 
-    it("generates + persists a thumbnail on v13, reporting the decoded image size and Foundry's SOURCE dims", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
+    it("persists a thumbnail and reports the decoded image size", async () => {
       const scene = globalThis.game.scenes.get("scene-1");
       const thumb = makeThumbDataUrl(1200);
 
-      scene.createThumbnail = vi.fn(async () => v13ThumbnailResult(thumb, { width: 4000, height: 3000 }));
+      scene.createThumbnail = vi.fn(async () => thumbnailResult(thumb, { width: 4000, height: 3000 }));
       installServerFilePathModel(scene);
 
       const response = await routerFor().route(
@@ -418,29 +177,23 @@ describe("command router", () => {
       expect(response.result.thumbnail).toEqual({
         thumb: null,
 
-        storedPath: "worlds/test-world/assets/scenes/scene-1-thumb.webp",
+        storedPath: scene.toObject().thumb,
         sizeBytes: 1200,
 
         outputWidth: 450,
         outputHeight: 150,
-        sourceWidth: 4000,
-        sourceHeight: 3000,
         persisted: true
       });
       expect(scene.createThumbnail).toHaveBeenCalledWith({ width: 300, height: 100 });
 
       expect(scene.update).toHaveBeenCalledWith({ thumb }, { diff: true, render: true });
-
-      expect(JSON.stringify(response)).not.toContain("__pixiContainer");
-      expect(JSON.stringify(response)).not.toContain("__destroyedRenderTexture");
     });
 
-    it("reports the decoded image size on v14 rather than the size Foundry reports, and no source dims", async () => {
-      globalThis.game.release = { version: "14.365", generation: 14 };
+    it("reports the dimensions decoded from the image when the renderer reports a different size", async () => {
       decodedSize = { width: 600, height: 450 };
       const scene = globalThis.game.scenes.get("scene-1");
       scene.createThumbnail = vi.fn(async () =>
-        v14ThumbnailResult(makeThumbDataUrl(900), { width: 400, height: 300 })
+        thumbnailResult(makeThumbDataUrl(900), { width: 400, height: 300 })
       );
       installServerFilePathModel(scene);
 
@@ -452,9 +205,6 @@ describe("command router", () => {
       expect(response.result.thumbnail).toMatchObject({
         outputWidth: 600,
         outputHeight: 450,
-
-        sourceWidth: null,
-        sourceHeight: null,
         persisted: true
       });
 
@@ -463,11 +213,10 @@ describe("command router", () => {
       expect(scene.createThumbnail).toHaveBeenCalledWith({ width: 400, height: 300 });
     });
 
-    it("a v13 repeat generate stays ok:true with the same stored path", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
+    it("regenerating an identical thumbnail keeps the stored path", async () => {
       const scene = globalThis.game.scenes.get("scene-1");
       scene.createThumbnail = vi.fn(async () =>
-        v13ThumbnailResult(makeThumbDataUrl(800), { width: 100, height: 100 })
+        thumbnailResult(makeThumbDataUrl(800), { width: 100, height: 100 })
       );
       installServerFilePathModel(scene);
 
@@ -484,11 +233,10 @@ describe("command router", () => {
       expect(second.result.thumbnail.storedPath).toBe(first.result.thumbnail.storedPath);
     });
 
-    it("reports the freshly stored path on a v14 regenerate at a different size", async () => {
-      globalThis.game.release = { version: "14.365", generation: 14 };
+    it("reports the newly stored path after regenerating at a different size", async () => {
       const scene = globalThis.game.scenes.get("scene-1");
       scene.createThumbnail = vi.fn(async ({ width }) =>
-        v14ThumbnailResult(makeThumbDataUrl(width === 300 ? 300 : 900), { width, height: 100 })
+        thumbnailResult(makeThumbDataUrl(width === 300 ? 300 : 900), { width, height: 100 })
       );
       installServerFilePathModel(scene);
 
@@ -503,49 +251,13 @@ describe("command router", () => {
       expect(second.ok).toBe(true);
       expect(second.result.thumbnail.persisted).toBe(true);
       expect(second.result.thumbnail.storedPath).toBe(scene.toObject().thumb);
-      expect(second.result.thumbnail.storedPath).not.toContain("data:");
-    });
-
-    it("is NOT subject to the v14 scene-levels gate", async () => {
-      globalThis.game.release = { version: "14.365", generation: 14 };
-      const scene = globalThis.game.scenes.get("scene-1");
-      scene.createThumbnail = vi.fn(async () =>
-        v14ThumbnailResult(makeThumbDataUrl(64), { width: 300, height: 100 })
-      );
-      installServerFilePathModel(scene);
-
-      const response = await routerFor().route(
-        createRequest("scene.thumbnail.generate", { sceneId: "scene-1" })
-      );
-
-      expect(response.ok).toBe(true);
-      expect(response.error).toBeUndefined();
-      expect(scene.update).toHaveBeenCalled();
-    });
-
-    it("claims no source dims when the Foundry generation is unknown", async () => {
-      const scene = globalThis.game.scenes.get("scene-1");
-      scene.createThumbnail = vi.fn(async () => ({ thumb: makeThumbDataUrl(30), width: 4000, height: 3000 }));
-      installServerFilePathModel(scene);
-
-      const response = await routerFor().route(
-        createRequest("scene.thumbnail.generate", { sceneId: "scene-1", width: 320, height: 240 })
-      );
-
-      expect(response.ok).toBe(true);
-      expect(response.result.thumbnail).toMatchObject({
-        outputWidth: 450,
-        outputHeight: 150,
-        sourceWidth: null,
-        sourceHeight: null
-      });
+      expect(second.result.thumbnail.storedPath).not.toBe(first.result.thumbnail.storedPath);
     });
 
     it("echoes the data URL only when includeThumb is requested", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
       const scene = globalThis.game.scenes.get("scene-1");
       const thumb = makeThumbDataUrl(600);
-      scene.createThumbnail = vi.fn(async () => v13ThumbnailResult(thumb, { width: 1000, height: 800 }));
+      scene.createThumbnail = vi.fn(async () => thumbnailResult(thumb, { width: 1000, height: 800 }));
       installServerFilePathModel(scene);
 
       const response = await routerFor().route(
@@ -555,14 +267,14 @@ describe("command router", () => {
       expect(response.ok).toBe(true);
 
       expect(response.result.thumbnail.thumb).toBe(thumb);
-      expect(response.result.thumbnail.storedPath).toBe("worlds/test-world/assets/scenes/scene-1-thumb.webp");
+      expect(response.result.thumbnail.storedPath).toBe(scene.toObject().thumb);
       expect(response.result.thumbnail.sizeBytes).toBe(600);
     });
 
     it("a dry-run NEVER echoes a thumb, even with includeThumb (nothing is rendered)", async () => {
       const scene = globalThis.game.scenes.get("scene-1");
       scene.createThumbnail = vi.fn(async () =>
-        v13ThumbnailResult(makeThumbDataUrl(600), { width: 10, height: 10 })
+        thumbnailResult(makeThumbDataUrl(600), { width: 10, height: 10 })
       );
 
       const response = await routerFor().route(
@@ -579,10 +291,9 @@ describe("command router", () => {
     });
 
     it("scene.get returns the STORED thumb path after a generate, not Foundry's cache-busted live value", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
       const scene = globalThis.game.scenes.get("scene-1");
       scene.createThumbnail = vi.fn(async () =>
-        v13ThumbnailResult(makeThumbDataUrl(600), { width: 4000, height: 3000 })
+        thumbnailResult(makeThumbDataUrl(600), { width: 4000, height: 3000 })
       );
       installServerFilePathModel(scene);
 
@@ -599,15 +310,14 @@ describe("command router", () => {
       expect(read.ok).toBe(true);
 
       expect(read.result.scene.thumb).toBe(generated.result.thumbnail.storedPath);
-      expect(read.result.scene.thumb).toBe("worlds/test-world/assets/scenes/scene-1-thumb.webp");
+      expect(read.result.scene.thumb).toBe(scene.toObject().thumb);
       expect(read.result.scene.thumb).not.toContain("?");
     });
 
     it("scene.get reports thumb:null after a clear, never the cache-busted path of a prior generate", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
       const scene = globalThis.game.scenes.get("scene-1");
       scene.createThumbnail = vi.fn(async () =>
-        v13ThumbnailResult(makeThumbDataUrl(600), { width: 4000, height: 3000 })
+        thumbnailResult(makeThumbDataUrl(600), { width: 4000, height: 3000 })
       );
       installServerFilePathModel(scene);
 
@@ -616,9 +326,7 @@ describe("command router", () => {
       );
       expect(generated.ok).toBe(true);
 
-      expect(generated.result.thumbnail.storedPath).toBe(
-        "worlds/test-world/assets/scenes/scene-1-thumb.webp"
-      );
+      expect(generated.result.thumbnail.storedPath).toBe(scene.toObject().thumb);
       expect(scene.thumb).toMatch(/\?\d+$/);
 
       const cleared = await routerFor().route(
@@ -634,7 +342,7 @@ describe("command router", () => {
       expect(read.ok).toBe(true);
       expect(read.result.scene.thumb).toBeNull();
 
-      expect(JSON.stringify(read.result.scene)).not.toContain("-thumb.webp");
+      expect(JSON.stringify(read.result.scene)).not.toContain("thumb-");
     });
 
     it("reports a REJECTED thumb write with a named code and persisted:false, not a raw Foundry throw", async () => {
@@ -642,7 +350,7 @@ describe("command router", () => {
       try {
         const scene = globalThis.game.scenes.get("scene-1");
         scene.createThumbnail = vi.fn(async () =>
-          v13ThumbnailResult(makeThumbDataUrl(600), { width: 1000, height: 800 })
+          thumbnailResult(makeThumbDataUrl(600), { width: 1000, height: 800 })
         );
         scene.update = vi.fn(async () => {
           throw new Error(
@@ -673,7 +381,7 @@ describe("command router", () => {
     it("lets a Foundry validation error on the thumb write keep its INVALID_PARAMS classification", async () => {
       const scene = globalThis.game.scenes.get("scene-1");
       scene.createThumbnail = vi.fn(async () =>
-        v13ThumbnailResult(makeThumbDataUrl(600), { width: 1000, height: 800 })
+        thumbnailResult(makeThumbDataUrl(600), { width: 1000, height: 800 })
       );
       const validationError = new Error("thumb: does not have a valid file extension");
       validationError.name = "DataModelValidationError";
@@ -696,7 +404,7 @@ describe("command router", () => {
       try {
         const scene = globalThis.game.scenes.get("scene-1");
         const thumb = makeThumbDataUrl(600);
-        scene.createThumbnail = vi.fn(async () => v13ThumbnailResult(thumb, { width: 1000, height: 800 }));
+        scene.createThumbnail = vi.fn(async () => thumbnailResult(thumb, { width: 1000, height: 800 }));
         scene.update = vi.fn(async () => undefined);
 
         const response = await routerFor().route(
@@ -721,11 +429,11 @@ describe("command router", () => {
       const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       try {
         const scene = globalThis.game.scenes.get("scene-1");
-        const priorPath = "worlds/test-world/assets/scenes/scene-1-thumb.webp";
+        const priorPath = "worlds/test-world/assets/scenes/thumb-previous.webp";
         const baseToObject = scene.toObject.bind(scene);
         scene.toObject = () => ({ ...baseToObject(), thumb: priorPath });
         scene.createThumbnail = vi.fn(async () =>
-          v13ThumbnailResult(makeThumbDataUrl(600), { width: 1000, height: 800 })
+          thumbnailResult(makeThumbDataUrl(600), { width: 1000, height: 800 })
         );
         scene.update = vi.fn(async () => undefined);
 
@@ -751,7 +459,7 @@ describe("command router", () => {
         const baseToObject = scene.toObject.bind(scene);
         scene.toObject = () => ({ ...baseToObject(), thumb: null });
         scene.createThumbnail = vi.fn(async () =>
-          v13ThumbnailResult(makeThumbDataUrl(600), { width: 1000, height: 800 })
+          thumbnailResult(makeThumbDataUrl(600), { width: 1000, height: 800 })
         );
 
         scene.update = vi.fn(async () => scene);
@@ -777,10 +485,9 @@ describe("command router", () => {
     });
 
     it("dry-run returns the same shape without rendering or persisting", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
       const scene = globalThis.game.scenes.get("scene-1");
       scene.createThumbnail = vi.fn(async () =>
-        v13ThumbnailResult(makeThumbDataUrl(100), { width: 10, height: 10 })
+        thumbnailResult(makeThumbDataUrl(100), { width: 10, height: 10 })
       );
 
       const response = await routerFor().route(
@@ -801,8 +508,6 @@ describe("command router", () => {
         sizeBytes: null,
         outputWidth: null,
         outputHeight: null,
-        sourceWidth: null,
-        sourceHeight: null,
         persisted: false
       });
 
@@ -811,8 +516,6 @@ describe("command router", () => {
         "outputWidth",
         "persisted",
         "sizeBytes",
-        "sourceHeight",
-        "sourceWidth",
         "storedPath",
         "thumb"
       ]);
@@ -821,10 +524,9 @@ describe("command router", () => {
     });
 
     it("pins the real success body and the dry-run body to the SAME key set", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
       const scene = globalThis.game.scenes.get("scene-1");
       scene.createThumbnail = vi.fn(async () =>
-        v13ThumbnailResult(makeThumbDataUrl(200), { width: 40, height: 40 })
+        thumbnailResult(makeThumbDataUrl(200), { width: 40, height: 40 })
       );
       installServerFilePathModel(scene);
 
@@ -844,19 +546,16 @@ describe("command router", () => {
         "outputWidth",
         "persisted",
         "sizeBytes",
-        "sourceHeight",
-        "sourceWidth",
         "storedPath",
         "thumb"
       ]);
     });
 
     it("rejects an over-cap thumbnail BEFORE persisting (thumbnail-bytes cap, always enforced)", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
       const scene = globalThis.game.scenes.get("scene-1");
 
       scene.createThumbnail = vi.fn(async () =>
-        v13ThumbnailResult(makeThumbDataUrl(3 * 1024 * 1024), { width: 4000, height: 3000 })
+        thumbnailResult(makeThumbDataUrl(3 * 1024 * 1024), { width: 4000, height: 3000 })
       );
 
       const response = await routerFor().route(
@@ -872,11 +571,10 @@ describe("command router", () => {
     });
 
     it("rejects an over-cap includeThumb echo BEFORE persisting (response-bytes cap)", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
       const scene = globalThis.game.scenes.get("scene-1");
 
       scene.createThumbnail = vi.fn(async () =>
-        v13ThumbnailResult(makeThumbDataUrl(Math.floor(1.5 * 1024 * 1024)), { width: 4000, height: 3000 })
+        thumbnailResult(makeThumbDataUrl(Math.floor(1.5 * 1024 * 1024)), { width: 4000, height: 3000 })
       );
 
       const response = await routerFor().route(
@@ -891,10 +589,9 @@ describe("command router", () => {
     });
 
     it("persists a thumb that is under the persistence cap even when the echo cap would trip", async () => {
-      globalThis.game.release = { version: "13.351", generation: 13 };
       const scene = globalThis.game.scenes.get("scene-1");
       scene.createThumbnail = vi.fn(async () =>
-        v13ThumbnailResult(makeThumbDataUrl(Math.floor(1.5 * 1024 * 1024)), { width: 4000, height: 3000 })
+        thumbnailResult(makeThumbDataUrl(Math.floor(1.5 * 1024 * 1024)), { width: 4000, height: 3000 })
       );
       installServerFilePathModel(scene);
 
@@ -904,7 +601,7 @@ describe("command router", () => {
 
       expect(response.ok).toBe(true);
       expect(response.result.thumbnail.persisted).toBe(true);
-      expect(response.result.thumbnail.storedPath).toBe("worlds/test-world/assets/scenes/scene-1-thumb.webp");
+      expect(response.result.thumbnail.storedPath).toBe(scene.toObject().thumb);
       expect(scene.update).toHaveBeenCalled();
     });
 
@@ -912,7 +609,7 @@ describe("command router", () => {
       globalThis.game.user.can = vi.fn((permission) => permission !== "FILES_UPLOAD");
       const scene = globalThis.game.scenes.get("scene-1");
       scene.createThumbnail = vi.fn(async () =>
-        v13ThumbnailResult(makeThumbDataUrl(10), { width: 10, height: 10 })
+        thumbnailResult(makeThumbDataUrl(10), { width: 10, height: 10 })
       );
 
       const real = await routerFor().route(createRequest("scene.thumbnail.generate", { sceneId: "scene-1" }));
@@ -1432,26 +1129,6 @@ describe("command router", () => {
     expect(cleared.result.scene.folder).toBeNull();
   });
 
-  it("round-trips the full v13 background texture on scene.update", async () => {
-    globalThis.game.release = { version: "13.351", generation: 13 };
-    const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-
-    const response = await router.route(
-      createRequest("scene.update", {
-        sceneId: "scene-1",
-        patch: { background: { anchorX: 0.25, anchorY: 0.75, fit: "cover", alphaThreshold: 0.5 } }
-      })
-    );
-    expect(response.ok).toBe(true);
-    expect(response.result.scene.background).toMatchObject({
-      src: "worlds/world-1/maps/dungeon.webp",
-      anchorX: 0.25,
-      anchorY: 0.75,
-      fit: "cover",
-      alphaThreshold: 0.5
-    });
-  });
-
   it("clones scenes with an optional patch", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
 
@@ -1502,11 +1179,7 @@ describe("command router", () => {
     expect(response.result.scene.active).toBe(false);
   });
 
-  it.each([
-    [13, { templates: 2 }],
-    [14, { levels: 2 }]
-  ])("scene.get counts only the embedded collections Foundry v%i has", async (generation, versionCounts) => {
-    globalThis.game.release = { version: `${generation}.0`, generation };
+  it("scene.get counts all embedded collections", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
 
     const getResponse = await router.route(createRequest("scene.get", { sceneId: "scene-1" }));
@@ -1522,7 +1195,7 @@ describe("command router", () => {
       drawings: 2,
       lights: 1,
       regions: 2,
-      ...versionCounts
+      levels: 2
     });
 
     expect(getResponse.result.scene).toHaveProperty("flags");

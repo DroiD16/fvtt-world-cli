@@ -77,10 +77,11 @@ describe("user + ownership axis", () => {
     });
 
     scene = createDocument("scene-own", {
+      levels: [],
       name: "Dungeon",
       ownership: { default: 1 },
       flags: { mymod: { note: "keep" } },
-      _stats: { compendiumSource: OWNERSHIP_SCENE_COMPENDIUM_SOURCE, coreVersion: "13.351" }
+      _stats: { compendiumSource: OWNERSHIP_SCENE_COMPENDIUM_SOURCE, coreVersion: "14.371" }
     });
     macro = createDocument("macro-own", {
       name: "Whisper",

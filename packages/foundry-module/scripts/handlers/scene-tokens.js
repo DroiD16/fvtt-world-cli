@@ -15,7 +15,7 @@ import {
   serializeTokenSummary,
   storedTokenDelta,
   summarizeTokenDelta,
-  tokenName
+  placeableName
 } from "../lib/serializers.js";
 import { createScenePlaceableHandlers } from "./scene-placeables.js";
 
@@ -37,7 +37,7 @@ export function createSceneTokenHandlers() {
         params.placement
       ),
 
-    summarize: (document) => ({ name: tokenName(document) })
+    summarize: (document) => ({ name: placeableName(document) })
   });
 
   return {

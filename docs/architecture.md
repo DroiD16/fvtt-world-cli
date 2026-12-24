@@ -139,12 +139,13 @@ minute of uncertainty and could attach whichever of two open GM browsers retried
 
 ## Compatibility strategy
 
-Narrow adapters handle differences between supported Foundry versions. Unsupported operations
-return `UNSUPPORTED_OPERATION`. The CLI, daemon, and module must share the same release version.
+The bridge targets Foundry VTT v14. For features added during the release series, the bridge
+checks whether the required API is present and returns `UNSUPPORTED_OPERATION` when it is missing.
+The CLI, daemon and module must share the same release version.
 
 Mocks check contracts and edge cases. Only the [live smoke workflow](../scripts/live-smoke.mjs)
 establishes which operations were exercised against Foundry. See
-[Foundry compatibility](compatibility.md) for differences users need to act on.
+[Foundry compatibility](compatibility.md) for runtime requirements.
 
 ## MCP server
 

@@ -456,7 +456,7 @@ describe("command router", () => {
     });
   });
 
-  it("table reads are SOURCE-first: a v14-style derived `formula` accessor never leaks", async () => {
+  it("table reads are SOURCE-first: a derived `formula` accessor never leaks", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
 
     const derived = createTableDocument("table-derived", { name: "Empty", formula: "" });
@@ -471,7 +471,7 @@ describe("command router", () => {
     expect(listResponse.result.tables[0].formula).toBe("");
   });
 
-  it("table.get and table.list agree on the LIVE result set when a v14 loader dropped a legacy row", async () => {
+  it("table.get and table.list agree on the LIVE result set when Foundry dropped a legacy row", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
 
     const legacy = createTableDocument("table-legacy", {
@@ -825,7 +825,7 @@ describe("command router", () => {
     }
   });
 
-  it("table.result.update REFUSES a descending range v14 would silently drop", async () => {
+  it("table.result.update REFUSES a descending range Foundry would silently drop", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
     const table = globalThis.game.tables.get("table-1");
     const before = table.results.get("result-1").toObject().range;
@@ -1274,31 +1274,23 @@ describe("command router", () => {
     expect(globalThis.Hooks._listeners.get("createChatMessage") ?? []).toHaveLength(0);
   });
 
-  it("table.draw translates BOTH the roll-mode option name and value per Foundry generation", async () => {
+  it("table.draw uses the public message mode by default and forwards an explicit mode", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
     const table = globalThis.game.tables.get("table-1");
 
-    globalThis.game.release = { generation: 13 };
-    await router.route(createRequest("table.draw", { tableId: "table-1", idempotencyKey: "k13" }));
-    expect(table.drawCalls.at(-1)).toMatchObject({ rollMode: "publicroll" });
-    expect(table.drawCalls.at(-1).messageMode).toBeUndefined();
+    await router.route(createRequest("table.draw", { tableId: "table-1", idempotencyKey: "public" }));
+    expect(table.drawCalls.at(-1)).toMatchObject({ messageMode: "public" });
 
-    globalThis.game.release = { generation: 14 };
     await router.route(
-      createRequest("table.draw", { tableId: "table-1", idempotencyKey: "k14", rollMode: "gm" })
+      createRequest("table.draw", { tableId: "table-1", idempotencyKey: "gm", rollMode: "gm" })
     );
     expect(table.drawCalls.at(-1)).toMatchObject({ messageMode: "gm" });
     expect(table.drawCalls.at(-1).rollMode).toBeUndefined();
 
-    delete globalThis.game.release;
     await router.route(
-      createRequest("table.draw", { tableId: "table-1", idempotencyKey: "k?", rollMode: "blind" })
+      createRequest("table.draw", { tableId: "table-1", idempotencyKey: "blind", rollMode: "blind" })
     );
-    expect(table.drawCalls.at(-1)).toMatchObject({ rollMode: "blindroll" });
-
-    for (const call of table.drawCalls) {
-      expect(call.rollMode ?? call.messageMode).toBeDefined();
-    }
+    expect(table.drawCalls.at(-1)).toMatchObject({ messageMode: "blind" });
   });
 
   it("table.draw --no-chat requests no message and reports not-requested", async () => {
@@ -2298,8 +2290,8 @@ describe("command router", () => {
       }
     }
     const [unqueuedA, unqueuedB] = await Promise.all([
-      rootA.draw({ recursive: true, displayChat: false, rollMode: "publicroll" }),
-      rootB.draw({ recursive: true, displayChat: false, rollMode: "publicroll" })
+      rootA.draw({ recursive: true, displayChat: false, messageMode: "public" }),
+      rootB.draw({ recursive: true, displayChat: false, messageMode: "public" })
     ]);
     expect(unqueuedA.results[0].id).toBe(unqueuedB.results[0].id);
   });

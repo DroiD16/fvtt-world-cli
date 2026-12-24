@@ -1407,7 +1407,7 @@ describe("world.search index core", () => {
       expect(result.index.compendium.matchCount).toBe(0);
     });
 
-    it("INDEXES a v14 pack-level ActiveEffect pack instead of skipping it", async () => {
+    it("indexes an ActiveEffect pack", async () => {
       globalThis.game.packs = makeCollection([
         makePack("world.conditions", "ActiveEffect", [{ _id: "pack-effect-1", name: "Bullywug Curse" }], {
           label: "Saltmarsh Conditions"

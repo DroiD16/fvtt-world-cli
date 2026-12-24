@@ -4,7 +4,6 @@ import { createBridgeError } from "./errors.js";
 import { canonicalizeFilePathFields } from "./file-access.js";
 import { BRIDGE_FLAG_SCOPE } from "./chat-capture.js";
 
-import { getFoundryGeneration } from "./foundry-capabilities.js";
 import { getCombatsCollection } from "./game-collections.js";
 import {
   createWorldDocument,
@@ -36,24 +35,6 @@ export async function createCombat(data) {
 
 export function previewCombatCreate(data) {
   return previewDocumentCreate(resolveWorldDocumentClass("Combat"), data);
-}
-
-/**
- * @param {any} data
- * @param {{ verb?: string }} [options]
- */
-export function assertCombatVersionFields(data, { verb = "combat.create" } = {}) {
-  if (!data || typeof data !== "object") return;
-  if (!Object.prototype.hasOwnProperty.call(data, "name")) return;
-  const generation = getFoundryGeneration();
-  if (generation !== null && generation >= 14) return;
-  throw createBridgeError(
-    ERROR_CODES.INVALID_PARAMS,
-    `Combat \`name\` is not a field of the Combat document in this Foundry version (added in v14; this core reports generation ${
-      generation ?? "unknown"
-    }). A v14-only key handed to a v13 core is silently DROPPED with no error, so ${verb} refuses it rather than reporting a write that never landed: omit \`name\` (combats are identified by id and by their linked scene on v13), or set it from Foundry's Combat Tracker on a v14 world`,
-    { family: "combat", fields: ["name"], generation }
-  );
 }
 
 const FOUNDRY_DOCUMENT_ID_PATTERN = /^[a-zA-Z0-9]{16}$/;
@@ -157,7 +138,7 @@ export function assertCombatReferenceIdsNotBlank(payload, fields, details = {}) 
     ERROR_CODES.INVALID_PARAMS,
     `${blank.length === 1 ? "Field" : "Fields"} ${blank.map((field) => `\`${field}\``).join(", ")} ${
       blank.length === 1 ? "was" : "were"
-    } sent as a BLANK string. Foundry trims these reference ids and cleans an empty result to \`null\` — verified by execution on v13.351 and v14.365, on create and on both update arms — so the write would SILENTLY DROP the link (a scene-less combat, a combatant with no actor/token/scene, or a combatant left ungrouped) and the response would report that as success. Nothing was written. Send the id, or clear the link deliberately with ${blank
+    } sent as a BLANK string. Foundry trims these reference ids and cleans an empty result to \`null\`, so the write would SILENTLY DROP the link (a scene-less combat, a combatant with no actor/token/scene, or a combatant left ungrouped) and the response would report that as success. Nothing was written. Send the id, or clear the link deliberately with ${blank
       .map(
         (field) =>
           `\`${field}: null\`${
@@ -310,24 +291,6 @@ export function getCombatantGroupById(combatId, groupId) {
 }
 
 /**
- * @param {any} data
- * @param {{ verb?: string }} [options]
- */
-export function assertCombatantVersionFields(data, { verb = "combat.combatant.create" } = {}) {
-  if (!data || typeof data !== "object") return;
-  if (!Object.prototype.hasOwnProperty.call(data, "roundJoined")) return;
-  const generation = getFoundryGeneration();
-  if (generation !== null && generation >= 14) return;
-  throw createBridgeError(
-    ERROR_CODES.INVALID_PARAMS,
-    `Combatant \`roundJoined\` is not a field of the Combatant document in this Foundry version (added in v14; this core reports generation ${
-      generation ?? "unknown"
-    }). A v14-only key handed to a v13 core is silently DROPPED with no error, so ${verb} refuses it rather than reporting a write that never landed: omit \`roundJoined\``,
-    { family: "combat.combatant", fields: ["roundJoined"], generation }
-  );
-}
-
-/**
  * @param {any} combat
  * @param {Record<string, any>} payload
  * @param {{ combatId?: string, combatantId?: string }} [details]
@@ -452,11 +415,9 @@ export async function previewCombatantCreate(combat, data) {
  */
 function applyCombatantRoundJoinedPreCreate(preview, combat) {
   if (typeof preview?.updateSource !== "function") return;
-  const source = typeof preview.toObject === "function" ? preview.toObject() : preview;
-  if (!source || typeof source !== "object" || !Object.hasOwn(source, "roundJoined")) return;
   const round = Number(combat?.round);
   if (!Number.isInteger(round) || round < 1) return;
-  if (source.roundJoined === round) return;
+  if (preview.roundJoined === round) return;
   preview.updateSource({ roundJoined: round });
 }
 
@@ -609,7 +570,7 @@ export function assertCombatLiveStateConverged(combat, stored, { combatId, verb 
       liveRound ?? "unknown"
     } and turn ${
       liveTurn === undefined ? "unknown" : (liveTurn ?? "null")
-    }. Foundry's nextTurn/nextRound/previousTurn/previousRound compute their write from the LIVE pair, so the encounter would move from a position this response does not describe — EXECUTED on both supported cores, a next-round from stored round 1 with a live round 2 lands round 3. The cause is a stored \`turn\` outside the current turn order: Combat#setupTurns() clamps the live turn to 0 and INCREMENTS the live round in memory, leaving the stored pair untouched. Nothing was called. Repair the stored turn first — \`combat start --combat-id ${combatId}\` re-bases the encounter to round 1 turn 0 (it discards the round progress), or \`combat reset-initiative --combat-id ${combatId}\` writes a valid turn back (it clears every combatant's initiative) — then re-read with \`combat get\` and retry.`,
+    }. Foundry's nextTurn/nextRound/previousTurn/previousRound compute their write from the LIVE pair, so the encounter would move from a position this response does not describe. A next-round from stored round 1 with a live round 2 lands round 3. The cause is a stored \`turn\` outside the current turn order: Combat#setupTurns() clamps the live turn to 0 and INCREMENTS the live round in memory, leaving the stored pair untouched. Nothing was called. Repair the stored turn first — \`combat start --combat-id ${combatId}\` re-bases the encounter to round 1 turn 0 (it discards the round progress), or \`combat reset-initiative --combat-id ${combatId}\` writes a valid turn back (it clears every combatant's initiative) — then re-read with \`combat get\` and retry.`,
     {
       combatId,
       round: stored.round,
@@ -692,13 +653,7 @@ export async function resetCombatInitiative(combat) {
  */
 export function resolveCombatInitiativeOptions(rollMode, correlationId, formula = null) {
   const flags = { [BRIDGE_FLAG_SCOPE]: { correlationId } };
-  const generation = getFoundryGeneration();
-  const base = formula ? { formula } : {};
-  if (generation !== null && generation >= 14) {
-    return { ...base, messageMode: rollMode, messageOptions: { flags } };
-  }
-  const legacy = { public: "publicroll", gm: "gmroll", blind: "blindroll", self: "selfroll" };
-  return { ...base, messageOptions: { rollMode: legacy[rollMode], flags } };
+  return { ...(formula ? { formula } : {}), messageMode: rollMode, messageOptions: { flags } };
 }
 
 /**

@@ -1120,7 +1120,7 @@ describe("fvtt-world-cli commands", () => {
       });
     });
 
-    it("rejects an out-of-enum --roll-mode locally (never sends v13/v14 wire values)", async () => {
+    it("rejects an out-of-enum --roll-mode locally", async () => {
       const sendCommand = okResult({});
 
       for (const mode of ["roll", "ic", "publicroll"]) {

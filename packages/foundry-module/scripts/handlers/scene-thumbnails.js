@@ -3,7 +3,6 @@ import {
   SCENE_THUMBNAIL_MAX_BYTES,
   SCENE_THUMBNAIL_RESPONSE_MAX_BYTES
 } from "../generated/protocol.js";
-import { getFoundryGeneration } from "../lib/foundry-capabilities.js";
 import { getSceneById } from "../lib/game-collections.js";
 import {
   assertThumbnailSupported,
@@ -24,8 +23,6 @@ function thumbnailResultBody({
   sizeBytes,
   outputWidth,
   outputHeight,
-  sourceWidth,
-  sourceHeight,
   persisted
 }) {
   return {
@@ -36,8 +33,6 @@ function thumbnailResultBody({
       sizeBytes,
       outputWidth,
       outputHeight,
-      sourceWidth,
-      sourceHeight,
       persisted
     }
   };
@@ -63,14 +58,12 @@ export function createSceneThumbnailHandlers() {
             sizeBytes: null,
             outputWidth: null,
             outputHeight: null,
-            sourceWidth: null,
-            sourceHeight: null,
             persisted: false
           })
         );
       }
 
-      const { thumb, reportedWidth, reportedHeight } = await renderSceneThumbnail(scene, {
+      const thumb = await renderSceneThumbnail(scene, {
         width: requestedWidth,
         height: requestedHeight
       });
@@ -108,12 +101,9 @@ export function createSceneThumbnailHandlers() {
       }
 
       const decoded = await decodeDataUrlImage(thumb);
-      const reportsSource = getFoundryGeneration() === 13;
       const dims = {
         outputWidth: decoded.width,
-        outputHeight: decoded.height,
-        sourceWidth: reportsSource ? reportedWidth : null,
-        sourceHeight: reportsSource ? reportedHeight : null
+        outputHeight: decoded.height
       };
       decoded.close();
 

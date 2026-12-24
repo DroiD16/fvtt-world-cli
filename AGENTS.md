@@ -177,7 +177,7 @@ in repository-scoped memory or version control.
 - `skills/foundry-world-editor/SKILL.md`: CLI operating instructions and interface choice for
   AI-agent consumers, distributed as an installable Agent Skill
 - `docs/skill.md`: user-facing skill lifecycle reference (installing, updating, removing)
-- `docs/compatibility.md`: operator-visible differences between supported Foundry versions
+- `docs/compatibility.md`: Foundry requirements and operator-visible capability limits
 
 Keep durable Foundry-version discoveries in the repository-scoped basic-memory project when useful to
 future investigations. Keep release history in release notes or version control. Promote a discovery
@@ -194,7 +194,7 @@ Behavioral changes require documentation review and any necessary updates in the
   `skills/foundry-world-editor/SKILL.md`. MCP tool text: update `packages/mcp-server/src/`.
 - Skill installation, update, or removal behavior: update `docs/skill.md`.
 - Version-dependent capabilities or capability gates: update `docs/compatibility.md`, keeping it
-  limited to differences users or contributors must act on.
+  limited to requirements and limitations users or contributors must act on.
 - Authentication, transport, permissions, or trust boundaries: update `docs/security.md` and
   `docs/architecture.md`.
 - Setup or packaging: update `README.md` and `docs/getting-started.md`.

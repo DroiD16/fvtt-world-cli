@@ -4,7 +4,7 @@
   "description": "Minimal Playlist, Cards and Scene compendium packs used by scripts/live-smoke.mjs to live-test *.import-from-compendium for the pack types no designated test instance ships. Installed and removed by scripts/fixtures/foundry-test-packs/install.mjs. NOT a release artifact — never deploy this to a real world.",
   "version": "1.0.0",
   "compatibility": {
-    "minimum": "13",
+    "minimum": "14",
     "verified": "14"
   },
   "authors": [

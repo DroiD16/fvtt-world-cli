@@ -445,8 +445,7 @@ function appendTimeoutHazardNote(summary) {
         first.timeoutMs ? `, ${first.timeoutMs}ms` : ""
       }); first: ${first.command}. Affected commands: ${commands.join(", ")}.`,
       "MOST LIKELY CAUSE — not a bridge fault: a module or game system WRAPPED the typed Foundry method this verb calls and made it INTERACTIVE (a confirmation dialog). The bridge invokes the method; it cannot answer a dialog, so the wrapper never resolves and the request ages out.",
-      'MEASURED example (v13.351 / ghosts-of-saltmarsh, 2026-07-30): `monks-combat-details` patches `Combat.prototype.startCombat` and prompts "Not all Initiative have been rolled" whenever any combatant\'s initiative is null (its `prevent-initiative` setting defaults to ON) — `combat.start` then timed out after 60000ms and stored NOTHING (`round` stayed 0). Remedy: set/roll initiative first (`combat set-initiative` / `combat roll-initiative`), or answer the dialog in a real browser session.',
-      "The write-or-not conclusion above is measured for THAT case only. Another wrapper could open its dialog AFTER writing, so treat any timeout as an UNKNOWN outcome and re-read the document before retrying.",
+      "A wrapper can open a dialog after writing. Read the document again before retrying a timed-out command.",
       ...(combatAffected
         ? [
             "Because bridge combat commands share ONE global mutation queue whose tail never settles after a task that never resolves, the LATER combat timeouts in this run may be CONSEQUENCES of the first rather than independent hazards (measured: after a hung `combat.start`, `combat.update` timed out while `chat.create` answered in 0.2s). Reloading the GM client clears it."
@@ -2597,54 +2596,10 @@ function sameIds(left, right) {
   return Array.isArray(left) && JSON.stringify([...left].sort()) === JSON.stringify([...right].sort());
 }
 
-function runV13PlaceableLevelKeyCoverage(summary, { sceneId, stamp }) {
-  const tile = expectOk(
-    summary,
-    "scene.tile.create(v13 level-key check)",
-    runFoundryctl(["scene", "tile", "create", "--scene-id", sceneId, "--width", "100", "--height", "100"])
-  )?.tile;
+function runPlaceableLevelCoverage(summary, { sceneId, ground, roof, actorId, stamp }) {
   const token = expectOk(
     summary,
-    "scene.token.create(v13 level-key check)",
-    runFoundryctl([
-      "scene",
-      "token",
-      "create",
-      "--scene-id",
-      sceneId,
-      "--data-json",
-      JSON.stringify({ name: `Smoke Level Key Token ${stamp}` })
-    ])
-  )?.token;
-  const tileGet = tile?.id
-    ? expectOk(
-        summary,
-        "scene.tile.get(v13 level-key check)",
-        runFoundryctl(["scene", "tile", "get", "--scene-id", sceneId, "--tile-id", tile.id])
-      )?.tile
-    : null;
-  const tokenRow = placeableRow(
-    expectOk(
-      summary,
-      "scene.token.list(v13)",
-      runFoundryctl(["scene", "token", "list", "--scene-id", sceneId])
-    )?.tokens,
-    token?.id
-  );
-  markAndPush(
-    summary,
-    "scene placeables(v13: no level or levels keys)",
-    [tile, tileGet, token, tokenRow].every(
-      (result) => result && !("level" in result) && !("levels" in result)
-    ),
-    { tile: tileGet ?? null, token: token ?? null, tokenRow }
-  );
-}
-
-function runV14PlaceableLevelCoverage(summary, { sceneId, ground, roof, actorId, stamp }) {
-  const token = expectOk(
-    summary,
-    "scene.token.create(v14: on the second level)",
+    "scene.token.create(on the second level)",
     runFoundryctl([
       "scene",
       "token",
@@ -2658,7 +2613,7 @@ function runV14PlaceableLevelCoverage(summary, { sceneId, ground, roof, actorId,
   )?.token;
   const tile = expectOk(
     summary,
-    "scene.tile.create(v14: on both levels)",
+    "scene.tile.create(on both levels)",
     runFoundryctl([
       "scene",
       "tile",
@@ -2676,7 +2631,7 @@ function runV14PlaceableLevelCoverage(summary, { sceneId, ground, roof, actorId,
   const tokenRow = placeableRow(
     expectOk(
       summary,
-      "scene.token.list(v14 level scene)",
+      "scene.token.list(level scene)",
       runFoundryctl(["scene", "token", "list", "--scene-id", sceneId])
     )?.tokens,
     token?.id
@@ -2684,13 +2639,13 @@ function runV14PlaceableLevelCoverage(summary, { sceneId, ground, roof, actorId,
   const tileGet = tile?.id
     ? expectOk(
         summary,
-        "scene.tile.get(v14 level tile)",
+        "scene.tile.get(level tile)",
         runFoundryctl(["scene", "tile", "get", "--scene-id", sceneId, "--tile-id", tile.id])
       )?.tile
     : null;
   markAndPush(
     summary,
-    "scene placeables(v14: token level and tile levels round-trip)",
+    "scene placeables(token level and tile levels round-trip)",
     token?.level === roof.id &&
       tokenRow?.level === roof.id &&
       sameIds(tile?.levels, [ground.id, roof.id]) &&
@@ -3094,7 +3049,7 @@ function runDocumentUuidCoverage(summary, { stamp, actorId }) {
   );
 }
 
-function runSceneLevelCoverage(summary, { stamp, worldId, isV14, created, actorId }) {
+function runSceneLevelCoverage(summary, { stamp, worldId, created, actorId }) {
   const folder = expectOk(
     summary,
     "scene.folder(create Scene folder)",
@@ -3103,99 +3058,10 @@ function runSceneLevelCoverage(summary, { stamp, worldId, isV14, created, actorI
   const folderId = folder?.folder?.id ?? null;
   if (folderId) created.folders.push(folderId);
 
-  if (!isV14) {
-    const background = {
-      src: `worlds/${worldId}/fvtt-world-cli/smoke/level bg.webp`,
-      anchorX: 0.25,
-      anchorY: 0.75,
-      fit: "cover",
-      alphaThreshold: 0.5
-    };
-    const v13Scene = expectOk(
-      summary,
-      "scene.create(v13: folder + full background texture)",
-      runFoundryctl([
-        "scene",
-        "create",
-        "--name",
-        `Smoke Background Scene ${stamp}`,
-        ...(folderId ? ["--folder", folderId] : []),
-        "--background-json",
-        JSON.stringify(background)
-      ])
-    )?.scene;
-    if (v13Scene?.id) created.scenes.push(v13Scene.id);
-    markAndPush(
-      summary,
-      "scene.create(v13: background fields and folder round-trip, no level fields)",
-      v13Scene?.folder === folderId &&
-        v13Scene?.background?.src === background.src.replace(" ", "%20") &&
-        v13Scene?.background?.anchorX === 0.25 &&
-        v13Scene?.background?.anchorY === 0.75 &&
-        v13Scene?.background?.fit === "cover" &&
-        v13Scene?.background?.alphaThreshold === 0.5 &&
-        !("levels" in (v13Scene ?? {})) &&
-        !("initialLevel" in (v13Scene ?? {})),
-      { scene: v13Scene ?? null }
-    );
-    if (v13Scene?.id) {
-      runV13PlaceableLevelKeyCoverage(summary, { sceneId: v13Scene.id, stamp });
-      expectErr(
-        summary,
-        "scene.token.create(level v13 gate)",
-        runFoundryctl([
-          "scene",
-          "token",
-          "create",
-          "--scene-id",
-          v13Scene.id,
-          "--data-json",
-          JSON.stringify({ name: `Smoke Level Gate Token ${stamp}`, level: "defaultLevel0000" })
-        ]),
-        ERROR_CODES.UNSUPPORTED_OPERATION
-      );
-      expectErr(
-        summary,
-        "scene.level.list(v13 gate)",
-        runFoundryctl(["scene", "level", "list", "--scene-id", v13Scene.id]),
-        ERROR_CODES.UNSUPPORTED_OPERATION
-      );
-      expectErr(
-        summary,
-        "scene.update(initialLevel v13 gate)",
-        runFoundryctl(["scene", "update", "--scene-id", v13Scene.id, "--initial-level", "defaultLevel0000"]),
-        ERROR_CODES.UNSUPPORTED_OPERATION
-      );
-      const cleared = expectOk(
-        summary,
-        "scene.update(clear folder)",
-        runFoundryctl(["scene", "update", "--scene-id", v13Scene.id, "--clear-folder"])
-      );
-      markAndPush(summary, "scene.update(folder cleared)", cleared?.scene?.folder === null, {
-        folder: cleared?.scene?.folder
-      });
-    }
-    expectErr(
-      summary,
-      "scene.create(levels v13 gate)",
-      runFoundryctl([
-        "--dry-run",
-        "scene",
-        "create",
-        "--name",
-        `Smoke Levels ${stamp}`,
-        "--data-json",
-        JSON.stringify({ levels: [{ name: "Ground" }] })
-      ]),
-      ERROR_CODES.UNSUPPORTED_OPERATION
-    );
-    return;
-  }
-
   const groundSrc = `worlds/${worldId}/fvtt-world-cli/smoke/ground floor.webp`;
   const levelScene = expectOk(
     summary,
-    "scene.create(v14: levels + folder)",
+    "scene.create(levels + folder)",
     runFoundryctl([
       "scene",
       "create",
@@ -3216,7 +3082,7 @@ function runSceneLevelCoverage(summary, { stamp, worldId, isV14, created, actorI
   const [ground, roof] = levelScene?.levels ?? [];
   markAndPush(
     summary,
-    "scene.create(v14: levels stored in order, canonical paths, folder, no legacy fields)",
+    "scene.create(levels stored in order, canonical paths, folder, no legacy fields)",
     levelScene?.levels?.length === 2 &&
       ground?.name === "Smoke Ground" &&
       ground?.background?.src === groundSrc.replace(" ", "%20") &&
@@ -3257,7 +3123,7 @@ function runSceneLevelCoverage(summary, { stamp, worldId, isV14, created, actorI
     ERROR_CODES.LEVEL_NOT_FOUND
   );
 
-  runV14PlaceableLevelCoverage(summary, { sceneId, ground, roof, actorId, stamp });
+  runPlaceableLevelCoverage(summary, { sceneId, ground, roof, actorId, stamp });
 
   const roofForeground = `worlds/${worldId}/fvtt-world-cli/smoke/roof.webp`;
   const roofUpdate = expectOk(
@@ -3406,21 +3272,6 @@ function runSceneLevelCoverage(summary, { stamp, worldId, isV14, created, actorI
   });
   expectErr(
     summary,
-    "scene.create(background v14 gate)",
-    runFoundryctl([
-      "--dry-run",
-      "scene",
-      "create",
-      "--name",
-      `Smoke Levels ${stamp}`,
-      "--background-json",
-      JSON.stringify({ src: groundSrc })
-    ]),
-    ERROR_CODES.UNSUPPORTED_OPERATION
-  );
-
-  expectErr(
-    summary,
     "scene.level.delete-many(every level refused)",
     runFoundryctl([
       "scene",
@@ -3458,13 +3309,13 @@ function runSceneLevelCoverage(summary, { stamp, worldId, isV14, created, actorI
 
   const sceneClone = expectOk(
     summary,
-    "scene.clone(v14: levels kept)",
+    "scene.clone(levels kept)",
     runFoundryctl(["scene", "clone", "--scene-id", sceneId, "--name", `Smoke Level Scene Copy ${stamp}`])
   )?.scene;
   if (sceneClone?.id) created.scenes.push(sceneClone.id);
   markAndPush(
     summary,
-    "scene.clone(v14: level ids preserved)",
+    "scene.clone(level ids preserved)",
     sceneClone?.levels?.length === 1 && sceneClone.levels[0].id === roof.id,
     { levels: sceneClone?.levels ?? null }
   );
@@ -3778,7 +3629,7 @@ function runTokenDeltaCoverage(summary, { targetSceneId, actorId, stamp, created
   );
 }
 
-function runPageReferenceItemBulkCoverage(summary, { targetSceneId, actorId, stamp, created, isV14 }) {
+function runPageReferenceItemBulkCoverage(summary, { targetSceneId, actorId, stamp, created }) {
   const fixture = runFoundryctl(["actor", "get", "--actor-id", actorId, "--include", "items"]).response
     ?.result?.actor;
   const actorType = fixture?.type ?? null;
@@ -4130,7 +3981,7 @@ function runPageReferenceItemBulkCoverage(summary, { targetSceneId, actorId, sta
     }
   }
 
-  runReferenceSourceCoverage(summary, { scratchUuid, journalId, introPageId, stamp, created, isV14 });
+  runReferenceSourceCoverage(summary, { scratchUuid, journalId, introPageId, stamp, created });
 }
 
 function referenceRows(args) {
@@ -4144,7 +3995,7 @@ function referenceRows(args) {
   };
 }
 
-function runReferenceSourceCoverage(summary, { scratchUuid, journalId, introPageId, stamp, created, isV14 }) {
+function runReferenceSourceCoverage(summary, { scratchUuid, journalId, introPageId, stamp, created }) {
   if (journalId) {
     const flagged = expectOk(
       summary,
@@ -4265,15 +4116,9 @@ function runReferenceSourceCoverage(summary, { scratchUuid, journalId, introPage
       const parentRow = `JournalEntry.${journalId}.JournalEntryPage.${parentPageId}|text.content|relative|${otherUuid}`;
       markAndPush(
         summary,
-        isV14
-          ? "world.references(v14 resolves @UUID[..<journalId>] one parent up, to the other journal)"
-          : "world.references(v13 resolves no @UUID[..<journalId>] link to the other journal)",
-        Boolean(
-          parentPageId &&
-          parentRelative.run.response?.ok &&
-          (isV14 ? parentRelative.rows.includes(parentRow) : parentRelative.rows.length === 0)
-        ),
-        { isV14, expectedRow: isV14 ? parentRow : null, rows: parentRelative.rows }
+        "world.references(resolves @UUID[..<journalId>] one parent up)",
+        Boolean(parentPageId && parentRelative.run.response?.ok && parentRelative.rows.includes(parentRow)),
+        { expectedRow: parentRow, rows: parentRelative.rows }
       );
     }
   }
@@ -4339,7 +4184,7 @@ function runReferenceSourceCoverage(summary, { scratchUuid, journalId, introPage
 
 const TOKEN_SORT_SCRIPT = (sceneId, tokenIds) => `
   const scene = game.scenes.get(${JSON.stringify(sceneId)});
-  return { viewed: canvas?.scene?.id ?? null, sorts: ${JSON.stringify(tokenIds)}.map((id) => scene.tokens.get(id)?.sort ?? null) };
+  return { sorts: ${JSON.stringify(tokenIds)}.map((id) => scene.tokens.get(id)?.sort ?? null) };
 `;
 
 const TOKEN_PLACEMENT_SCRIPT = (sceneId, tokenId) => `
@@ -4349,7 +4194,7 @@ const TOKEN_PLACEMENT_SCRIPT = (sceneId, tokenId) => `
   return { x: token.x, y: token.y, center: { x: center.x, y: center.y }, snapped: { x: snapped.x, y: snapped.y } };
 `;
 
-async function runTokenPlacementCoverage(summary, { actorId, targetSceneId, stamp, isV14, gmControlUrl }) {
+async function runTokenPlacementCoverage(summary, { actorId, targetSceneId, stamp, gmControlUrl }) {
   const actorType =
     runFoundryctl(["actor", "get", "--actor-id", actorId]).response?.result?.actor?.type ?? null;
   if (!targetSceneId || !actorType) {
@@ -4452,16 +4297,6 @@ async function runTokenPlacementCoverage(summary, { actorId, targetSceneId, stam
     });
     if (!numberedActorId) return;
 
-    const view = gmControlUrl
-      ? await evaluateInGmPage(gmControlUrl, TOKEN_SORT_SCRIPT(targetSceneId, []))
-      : null;
-    if (!isV14 && view?.viewed !== targetSceneId) {
-      summary.notes.push(
-        `token numbering: on Foundry v13 Foundry numbers tokens against the scene the GM is viewing (${view?.viewed ?? "unknown, no --gm-control"}), not the target scene ${targetSceneId}, so the numbering assertions were not run`
-      );
-      return;
-    }
-
     const elements = [0, 1, 2].map((index) => ({ actorId: numberedActorId, x: 1700 + index * 100, y: 1800 }));
     const dry = runFoundryctl([
       "--dry-run",
@@ -4549,7 +4384,7 @@ function canvasViewArgs(view) {
   ];
 }
 
-async function runSceneImageCoverage(summary, { actorId, stamp, isV14, gmControlUrl }) {
+async function runSceneImageCoverage(summary, { actorId, stamp, gmControlUrl }) {
   const imageDir = mkdtempSync(join(tmpdir(), "fvtt-world-cli-smoke-images-"));
   let sceneId = null;
   let original = null;
@@ -4624,26 +4459,11 @@ async function runSceneImageCoverage(summary, { actorId, stamp, isV14, gmControl
     );
     markAndPush(
       summary,
-      isV14
-        ? "scene.snapshot(v14: renders a level, no templates layer by default)"
-        : "scene.snapshot(v13: no level, templates layer by default)",
+      "scene.snapshot(renders the initial level and default overlays)",
       ["walls", "lights", "tokens"].every((layer) => snapshot?.layers?.includes(layer)) &&
-        (isV14
-          ? typeof snapshot?.levelId === "string" && !snapshot.layers.includes("templates")
-          : snapshot?.levelId === null && snapshot.layers.includes("templates")),
+        typeof snapshot?.levelId === "string",
       { levelId: snapshot?.levelId ?? null, layers: snapshot?.layers ?? null }
     );
-    expectErr(
-      summary,
-      isV14 ? "scene.snapshot(templates layer refused on v14)" : "scene.snapshot(levelId refused on v13)",
-      runFoundryctl(
-        isV14
-          ? ["scene", "snapshot", "--scene-id", sceneId, "--layers", "templates"]
-          : ["scene", "snapshot", "--scene-id", sceneId, "--level-id", "level0000000000"]
-      ),
-      ERROR_CODES.UNSUPPORTED_OPERATION
-    );
-
     expectOk(
       summary,
       "scene.tile.create(image scratch, smaller than the scene)",
@@ -4680,11 +4500,11 @@ async function runSceneImageCoverage(summary, { actorId, stamp, isV14, gmControl
     );
     markAndPush(
       summary,
-      isV14
-        ? "scene.snapshot(v14: partialRender false with and without a tile)"
-        : "scene.snapshot(v13: partialRender false without tiles, true once Foundry renders only a tile)",
-      snapshot?.partialRender === false && tiled?.partialRender === !isV14,
-      { withoutTile: snapshot?.partialRender ?? null, withTile: tiled?.partialRender ?? null }
+      "scene.snapshot(adding a tile leaves the view unchanged)",
+      tiled?.view?.width === snapshot?.view?.width &&
+        tiled?.view?.height === snapshot?.view?.height &&
+        tiled?.layers?.length === 0,
+      { withoutTile: snapshot?.view, withTile: tiled?.view }
     );
 
     const before = runFoundryctl([
@@ -4874,7 +4694,6 @@ const PLACEABLE_COLLECTIONS = Object.freeze({
   note: "notes",
   drawing: "drawings",
   light: "lights",
-  template: "templates",
   region: "regions",
   level: "levels",
   behavior: "behaviors"
@@ -4950,7 +4769,7 @@ async function runPlaceableSourceCoverage(summary, { sceneId, regionId, gmContro
   }
 }
 
-async function runUiParityCoverage(summary, { actorId, stamp, isV14, gmControlUrl }) {
+async function runUiParityCoverage(summary, { actorId, stamp, gmControlUrl }) {
   if (!gmControlUrl) {
     summary.notes.push(
       "UI parity coverage (stored placeable keys, clone source and author, nested effect ids, stopped playlist clones) skipped: run with --gm-control or --gm-client-cmd"
@@ -5013,10 +4832,7 @@ async function runUiParityCoverage(summary, { actorId, stamp, isV14, gmControlUr
           "drawing",
           ["--data-json", JSON.stringify({ x: 100, y: 100, shape: { type: "r", width: 200, height: 120 } })]
         ],
-        ["light", ["--data-json", JSON.stringify({ x: 600, y: 400, config: { dim: 30, bright: 15 } })]],
-        ...(isV14
-          ? []
-          : [["template", ["--data-json", JSON.stringify({ t: "circle", x: 600, y: 600, distance: 20 })]]])
+        ["light", ["--data-json", JSON.stringify({ x: 600, y: 400, config: { dim: 30, bright: 15 } })]]
       ];
       const createdIds = {};
       for (const [family, args] of placeables) {
@@ -5291,7 +5107,7 @@ async function runUiParityCoverage(summary, { actorId, stamp, isV14, gmControlUr
 
 function runExtendedCoverage(
   summary,
-  { actorId, targetSceneId, targetSceneActive, gmUserId, stamp, worldId, isV14 = false }
+  { actorId, targetSceneId, targetSceneActive, gmUserId, stamp, worldId }
 ) {
   const created = {
     scenes: [],
@@ -5305,7 +5121,6 @@ function runExtendedCoverage(
     notes: [],
     drawings: [],
     lights: [],
-    templates: [],
     regions: [],
     playlists: [],
     macros: [],
@@ -5318,7 +5133,7 @@ function runExtendedCoverage(
   };
 
   try {
-    runSceneLevelCoverage(summary, { stamp, worldId, isV14, created, actorId });
+    runSceneLevelCoverage(summary, { stamp, worldId, created, actorId });
     runListFilterCoverage(summary, { stamp, created, actorId });
     runStatusEffectCoverage(summary, { stamp, created, actorId });
     runDocumentUuidCoverage(summary, { stamp, actorId });
@@ -5424,22 +5239,6 @@ function runExtendedCoverage(
         }
       );
 
-      markAndPush(
-        summary,
-        isV14
-          ? "scene.thumbnail.generate(v14: no source dims reported)"
-          : "scene.thumbnail.generate(v13: source dims reported)",
-        isV14
-          ? generatedThumb?.sourceWidth === null && generatedThumb?.sourceHeight === null
-          : typeof generatedThumb?.sourceWidth === "number" &&
-              typeof generatedThumb?.sourceHeight === "number",
-        {
-          generation: isV14 ? 14 : 13,
-          sourceWidth: generatedThumb?.sourceWidth ?? null,
-          sourceHeight: generatedThumb?.sourceHeight ?? null
-        }
-      );
-
       const sceneAfterThumb = expectOk(
         summary,
         "scene.get(after thumbnail)",
@@ -5464,10 +5263,8 @@ function runExtendedCoverage(
 
       markAndPush(summary, "scene.thumbnail.generate(extracted asset file left on disk)", true, {
         storedPath: generatedThumb?.storedPath ?? null,
-        reclaimedOnSceneDelete: isV14 ? false : true,
-        note: isV14
-          ? "v14 names the extracted file from an md5 of the image bytes, so the server never reclaims it — delete it manually if the world's assets dir matters"
-          : "v13 names it <sceneId>-thumb.webp, reclaimed when the scratch scene is deleted below"
+        reclaimedOnSceneDelete: false,
+        note: "Foundry names the thumbnail after its contents. Deleting the scene leaves the file in place."
       });
 
       const fogDryRun = expectOk(
@@ -5613,7 +5410,7 @@ function runExtendedCoverage(
             "the world's system stored no TypedObjectField activity on a weapon; the deletion cases are covered by the local confirmation harness only"
         });
         summary.notes.push(
-          "Typed-object deletion (system.activities) was not exercised live: the system stored no activity on a weapon. The local confirmation harness covers it on v13 and v14."
+          "Typed-object deletion (system.activities) was not exercised live: the system stored no activity on a weapon. The local confirmation harness covers it."
         );
       } else {
         expectOk(
@@ -8301,7 +8098,7 @@ function runExtendedCoverage(
         }
 
         runTokenDeltaCoverage(summary, { targetSceneId, actorId, stamp, created });
-        runPageReferenceItemBulkCoverage(summary, { targetSceneId, actorId, stamp, created, isV14 });
+        runPageReferenceItemBulkCoverage(summary, { targetSceneId, actorId, stamp, created });
 
         const tokenEffectName = `Smoke Token Buff ${stamp}`;
         const tokenEffectCreate = expectOk(
@@ -9131,7 +8928,7 @@ function runExtendedCoverage(
 
         expectErr(
           summary,
-          "scene.wall.update-many(dotted array path c.0 → INVALID_PARAMS on both versions)",
+          "scene.wall.update-many(dotted array path c.0 → INVALID_PARAMS)",
           runFoundryctl([
             "scene",
             "wall",
@@ -9503,42 +9300,26 @@ function runExtendedCoverage(
       }
 
       const bulkNamedFamilies = [
+        { family: "tile", ledger: created.tiles, data: { x: 2400, y: 400, width: 100, height: 100 } },
+        {
+          family: "sound",
+          ledger: created.sounds,
+          data: { path: "sounds/notifications/hover.ogg", x: 2400, y: 550, radius: 20 }
+        },
         {
           family: "drawing",
-          idKey: "drawingId",
-          getKey: "drawing",
           ledger: created.drawings,
-          suppliedName: `Bulk named drawing ${stamp}`,
-          nameLandsOn: "v14-only",
-          data: [
-            {
-              name: `Bulk named drawing ${stamp}`,
-              shape: { type: "r", width: 40, height: 40 },
-              x: 2400,
-              y: 100
-            }
-          ]
+          data: { shape: { type: "r", width: 40, height: 40 }, x: 2400, y: 100 }
         },
         {
           family: "light",
-          idKey: "lightId",
-          getKey: "light",
           ledger: created.lights,
-          suppliedName: `Bulk named light ${stamp}`,
-          nameLandsOn: "v14-only",
-          data: [{ name: `Bulk named light ${stamp}`, x: 2400, y: 250, config: { dim: 15, bright: 5 } }]
+          data: { x: 2400, y: 250, config: { dim: 15, bright: 5 } }
         },
-        {
-          family: "region",
-          idKey: "regionId",
-          getKey: "region",
-          ledger: created.regions,
-          suppliedName: `Bulk named region ${stamp}`,
-          nameLandsOn: "both",
-          data: [{ name: `Bulk named region ${stamp}`, shapes: [] }]
-        }
+        { family: "region", ledger: created.regions, data: { shapes: [] } }
       ];
       for (const spec of bulkNamedFamilies) {
+        const suppliedName = `Bulk named ${spec.family} ${stamp}`;
         const label = `scene.${spec.family}`;
         const namedCreate = expectOk(
           summary,
@@ -9550,14 +9331,14 @@ function runExtendedCoverage(
             "--scene-id",
             targetSceneId,
             "--data-json",
-            JSON.stringify(spec.data),
+            JSON.stringify([{ ...spec.data, name: suppliedName }]),
             "--idempotency-key",
             `bulk-named-${spec.family}-${stamp}`
           ])
         );
         const namedId = namedCreate?.outcomes?.[0]?.id ?? null;
         if (namedId) {
-          spec.ledger.push({ sceneId: targetSceneId, [spec.idKey]: namedId });
+          spec.ledger.push({ sceneId: targetSceneId, [`${spec.family}Id`]: namedId });
           const namedGet = expectOk(
             summary,
             `${label}.get(the batch-created id resolves)`,
@@ -9572,191 +9353,25 @@ function runExtendedCoverage(
             ])
           );
 
-          markAndPush(
+          const namedList = expectOk(
             summary,
-            `${label}.create-many(outcome name == the name ${label}.get reports)`,
-            "name" in (namedCreate?.outcomes?.[0] ?? {}) &&
-              (namedCreate.outcomes[0].name ?? null) === (namedGet?.[spec.getKey]?.name ?? null),
-            {
-              observed: namedCreate?.outcomes?.[0]?.name ?? null,
-              expected: namedGet?.[spec.getKey]?.name ?? null,
-              generation: isV14 ? 14 : 13
-            }
+            `${label}.list(the batch-created id resolves)`,
+            runFoundryctl(["scene", spec.family, "list", "--scene-id", targetSceneId])
           );
-
-          const nameLands = spec.nameLandsOn === "both" || isV14;
-          const expectedName = nameLands ? spec.suppliedName : null;
+          const listed = namedList?.[`${spec.family}s`]?.find((entry) => entry.id === namedId);
           markAndPush(
             summary,
-            `${label}.create-many(the SUPPLIED name round-trips: ${nameLands ? "stored" : "null on v13"})`,
-            (namedCreate?.outcomes?.[0]?.name ?? null) === expectedName &&
-              (namedGet?.[spec.getKey]?.name ?? null) === expectedName,
+            `${label}.create-many(the supplied name round-trips)`,
+            namedCreate?.outcomes?.[0]?.name === suppliedName &&
+              namedGet?.[spec.family]?.name === suppliedName &&
+              listed?.name === suppliedName,
             {
               outcomeName: namedCreate?.outcomes?.[0]?.name ?? null,
-              getName: namedGet?.[spec.getKey]?.name ?? null,
-              expected: expectedName,
-              generation: isV14 ? 14 : 13
+              getName: namedGet?.[spec.family]?.name ?? null,
+              listName: listed?.name ?? null,
+              expected: suppliedName
             }
           );
-        }
-      }
-
-      if (isV14) {
-        for (const [verbLabel, argv] of [
-          [
-            "create-many",
-            [
-              "scene",
-              "template",
-              "create-many",
-              "--scene-id",
-              targetSceneId,
-              "--data-json",
-              JSON.stringify([{ t: "circle", x: 10, y: 10, distance: 5 }])
-            ]
-          ],
-          [
-            "update-many",
-            [
-              "scene",
-              "template",
-              "update-many",
-              "--scene-id",
-              targetSceneId,
-              "--patches-json",
-              JSON.stringify([{ id: "nosuchid00000001", patch: { distance: 9 } }])
-            ]
-          ],
-          [
-            "delete-many",
-            ["scene", "template", "delete-many", "--scene-id", targetSceneId, "--ids", "nosuchid00000001"]
-          ]
-        ]) {
-          expectErr(
-            summary,
-            `scene.template.${verbLabel}(v14 gate)`,
-            runFoundryctl(argv),
-            ERROR_CODES.UNSUPPORTED_OPERATION
-          );
-        }
-
-        expectErr(
-          summary,
-          "scene.template.delete-many(v14 gate BEATS the duplicate-id refusal)",
-          runFoundryctl([
-            "scene",
-            "template",
-            "delete-many",
-            "--scene-id",
-            targetSceneId,
-            "--ids",
-            "nosuchid00000001,nosuchid00000001"
-          ]),
-          ERROR_CODES.UNSUPPORTED_OPERATION
-        );
-        expectErr(
-          summary,
-          "scene.template.delete-many(v14 gate BEATS the element cap)",
-          runFoundryctl([
-            "scene",
-            "template",
-            "delete-many",
-            "--scene-id",
-            targetSceneId,
-            "--ids",
-            Array.from({ length: 101 }, (_unused, index) => `tplid${String(index).padStart(11, "0")}`).join(
-              ","
-            )
-          ]),
-          ERROR_CODES.UNSUPPORTED_OPERATION
-        );
-      } else {
-        const bulkTemplateCreate = expectOk(
-          summary,
-          "scene.template.create-many(2 elements, ONE call)",
-          runFoundryctl([
-            "scene",
-            "template",
-            "create-many",
-            "--scene-id",
-            targetSceneId,
-            "--data-json",
-            JSON.stringify([
-              { t: "circle", x: 2500, y: 100, distance: 10 },
-              { t: "cone", x: 2500, y: 250, distance: 10, direction: 90, angle: 53 }
-            ]),
-            "--idempotency-key",
-            `bulk-template-${stamp}`
-          ])
-        );
-        const bulkTemplateIds = (bulkTemplateCreate?.outcomes ?? [])
-          .map((outcome) => outcome.id)
-          .filter(Boolean);
-        markAndPush(
-          summary,
-          "scene.template.create-many(complete, 2 created, no `name` key on any outcome)",
-          bulkTemplateCreate?.complete === true &&
-            bulkTemplateIds.length === 2 &&
-            bulkTemplateCreate.outcomes.every(
-              (outcome) => outcome.status === "created" && !("name" in outcome)
-            ),
-          { observed: bulkTemplateCreate?.outcomes }
-        );
-        for (const templateId of bulkTemplateIds) {
-          created.templates.push({ sceneId: targetSceneId, templateId });
-        }
-        if (bulkTemplateIds.length === 2) {
-          const bulkTemplateUpdate = expectOk(
-            summary,
-            "scene.template.update-many(one real change + one no-op)",
-            runFoundryctl([
-              "scene",
-              "template",
-              "update-many",
-              "--scene-id",
-              targetSceneId,
-              "--patches-json",
-              JSON.stringify([
-                { id: bulkTemplateIds[0], patch: { distance: 25 } },
-                { id: bulkTemplateIds[1], patch: { distance: 10 } }
-              ])
-            ])
-          );
-          markAndPush(
-            summary,
-            "scene.template.update-many(updated beside unchanged, complete)",
-            bulkTemplateUpdate?.complete === true &&
-              bulkTemplateUpdate?.outcomes?.[0]?.status === "updated" &&
-              bulkTemplateUpdate?.outcomes?.[1]?.status === "unchanged",
-            { observed: bulkTemplateUpdate?.outcomes }
-          );
-          const bulkTemplateDelete = expectOk(
-            summary,
-            "scene.template.delete-many(2 live ids + 1 already gone)",
-            runFoundryctl([
-              "scene",
-              "template",
-              "delete-many",
-              "--scene-id",
-              targetSceneId,
-              "--ids",
-              [bulkTemplateIds[0], "nosuchid00000001", bulkTemplateIds[1]].join(",")
-            ])
-          );
-          markAndPush(
-            summary,
-            "scene.template.delete-many(deleted / alreadyDeleted / deleted, complete)",
-            bulkTemplateDelete?.complete === true &&
-              bulkTemplateDelete?.outcomes?.map((outcome) => outcome.status).join(",") ===
-                "deleted,alreadyDeleted,deleted",
-            { observed: bulkTemplateDelete?.outcomes }
-          );
-          const removedTemplates = new Set(bulkTemplateIds);
-          for (let index = created.templates.length - 1; index >= 0; index -= 1) {
-            if (removedTemplates.has(created.templates[index].templateId)) {
-              created.templates.splice(index, 1);
-            }
-          }
         }
       }
 
@@ -10203,94 +9818,6 @@ function runExtendedCoverage(
         );
         if (lightClone?.light?.id) {
           created.lights.push({ sceneId: targetSceneId, lightId: lightClone.light.id });
-        }
-      }
-
-      const templateCreateRun = runFoundryctl([
-        "scene",
-        "template",
-        "create",
-        "--scene-id",
-        targetSceneId,
-        "--data-json",
-        JSON.stringify({ t: "circle", x: 600, y: 600, distance: 20 })
-      ]);
-      let templateCreate = null;
-      if (isV14) {
-        expectErr(
-          summary,
-          "scene.template.create(v14 gate)",
-          templateCreateRun,
-          ERROR_CODES.UNSUPPORTED_OPERATION
-        );
-        expectErr(
-          summary,
-          "scene.template.list(v14 gate)",
-          runFoundryctl(["scene", "template", "list", "--scene-id", targetSceneId]),
-          ERROR_CODES.UNSUPPORTED_OPERATION
-        );
-      } else {
-        templateCreate = expectOk(summary, "scene.template.create", templateCreateRun);
-      }
-      const templateId = templateCreate?.template?.id ?? null;
-      if (templateId) {
-        created.templates.push({ sceneId: targetSceneId, templateId });
-        const templateGet = expectOk(
-          summary,
-          "scene.template.get",
-          runFoundryctl([
-            "scene",
-            "template",
-            "get",
-            "--scene-id",
-            targetSceneId,
-            "--template-id",
-            templateId
-          ])
-        );
-        markAndPush(
-          summary,
-          "scene.template.get(t/distance round-trip)",
-          templateGet?.template?.t === "circle" && templateGet?.template?.distance === 20,
-          { observed: { t: templateGet?.template?.t, distance: templateGet?.template?.distance } }
-        );
-        expectOk(
-          summary,
-          "scene.template.list",
-          runFoundryctl(["scene", "template", "list", "--scene-id", targetSceneId])
-        );
-        expectOk(
-          summary,
-          "scene.template.update",
-          runFoundryctl([
-            "scene",
-            "template",
-            "update",
-            "--scene-id",
-            targetSceneId,
-            "--template-id",
-            templateId,
-            "--patch-json",
-            JSON.stringify({ distance: 30 })
-          ])
-        );
-        const templateClone = expectOk(
-          summary,
-          "scene.template.clone",
-          runFoundryctl([
-            "scene",
-            "template",
-            "clone",
-            "--scene-id",
-            targetSceneId,
-            "--template-id",
-            templateId,
-            "--patch-json",
-            JSON.stringify({ x: 620 })
-          ])
-        );
-        if (templateClone?.template?.id) {
-          created.templates.push({ sceneId: targetSceneId, templateId: templateClone.template.id });
         }
       }
 
@@ -10899,12 +10426,12 @@ function runExtendedCoverage(
         "notes",
         "drawings",
         "lights",
-        isV14 ? "levels" : "templates",
+        "levels",
         "regions"
       ];
       markAndPush(
         summary,
-        "scene.get(counts has exactly the version's nine keys)",
+        "scene.get(counts has exactly all nine keys)",
         counts !== null &&
           Object.keys(counts).length === countKeys.length &&
           countKeys.every((key) => typeof counts[key] === "number"),
@@ -10919,17 +10446,11 @@ function runExtendedCoverage(
 
       markAndPush(
         summary,
-        "scene.get(counts.drawings/lights/templates/regions reflect created)",
-        counts !== null &&
-          counts.drawings >= 1 &&
-          counts.lights >= 1 &&
-          (isV14 ? !("templates" in counts) : counts.templates >= 1) &&
-          counts.regions >= 1,
+        "scene.get(counts.drawings/lights/regions reflect created)",
+        counts !== null && counts.drawings >= 1 && counts.lights >= 1 && counts.regions >= 1,
         {
           drawings: counts?.drawings,
           lights: counts?.lights,
-          templates: counts?.templates,
-          templatesExpectation: isV14 ? "absent (v14 has no templates collection)" : ">= 1 (v13)",
           regions: counts?.regions
         }
       );
@@ -11625,20 +11146,6 @@ function runExtendedCoverage(
         ERROR_CODES.LIGHT_NOT_FOUND
       );
 
-      expectErr(
-        summary,
-        "scene.template.get(missing)",
-        runFoundryctl([
-          "scene",
-          "template",
-          "get",
-          "--scene-id",
-          targetSceneId,
-          "--template-id",
-          createMissingId("template", stamp)
-        ]),
-        isV14 ? ERROR_CODES.UNSUPPORTED_OPERATION : ERROR_CODES.TEMPLATE_NOT_FOUND
-      );
       expectErr(
         summary,
         "scene.region.get(missing)",
@@ -14081,7 +13588,7 @@ function runExtendedCoverage(
         { actionNotificationIds }
       );
       summary.notes.push(
-        `cards action verbs: the chat-on step posted ${actionNotificationIds.length} notification(s), located by this run's marker and queued for deletion. Foundry's notification carries NO id and NO flag the bridge can correlate on (#postChatNotification is private, takes no options and sets no flags), and its AUDIENCE follows the GM client's own chat-sidebar setting on both cores — the bridge can neither set nor report it, which is why there is no --roll-mode on cards.* and why every other action step in this run uses --no-chat.`
+        `cards action verbs: the chat-on step posted ${actionNotificationIds.length} notification(s), located by this run's marker and queued for deletion. Foundry's notification carries NO id and NO flag the bridge can correlate on (#postChatNotification is private, takes no options and sets no flags), and its AUDIENCE follows the GM client's own chat-sidebar setting — the bridge can neither set nor report it, which is why there is no --roll-mode on cards.* and why every other action step in this run uses --no-chat.`
       );
       summary.notes.push(
         `cards.shuffle reported mutation="${shuffled?.mutation ?? "?"}" on the --no-chat run. "unknown" is legitimate and not a failure: Foundry's embedded update runs with diff:true, so a shuffle whose random permutation reproduces the existing order writes nothing and is indistinguishable from a refused batch by ANY observation.`
@@ -14266,57 +13773,26 @@ function runExtendedCoverage(
         { previewSort: combatUpdateDry?.combat?.sort, storedSort: combatAfterDry?.combat?.sort }
       );
 
-      if (isV14) {
-        const namedCombat = expectOk(
-          summary,
-          "combat.update(v14: --name accepted)",
-          runFoundryctl([
-            "combat",
-            "update",
-            "--combat-id",
-            createdCombatId,
-            "--name",
-            `Smoke Encounter ${stamp}`
-          ])
-        );
-        markAndPush(
-          summary,
-          "combat.update(v14: name round-trip)",
-          namedCombat?.combat?.name === `Smoke Encounter ${stamp}`,
-          {
-            name: namedCombat?.combat?.name
-          }
-        );
-      } else {
-        expectErr(
-          summary,
-          "combat.update(v13: --name rejected, never silently dropped)",
-          runFoundryctl([
-            "combat",
-            "update",
-            "--combat-id",
-            createdCombatId,
-            "--name",
-            `Smoke Encounter ${stamp}`
-          ]),
-          ERROR_CODES.INVALID_PARAMS
-        );
-        expectErr(
-          summary,
-          "combat.create(v13: --name rejected)",
-          runFoundryctl(["combat", "create", "--name", `Smoke Encounter Bad ${stamp}`]),
-          ERROR_CODES.INVALID_PARAMS
-        );
-
-        const v13Read = expectOk(
-          summary,
-          "combat.get(v13 name is null)",
-          runFoundryctl(["combat", "get", "--combat-id", createdCombatId])
-        );
-        markAndPush(summary, "combat.get(v13: name null, not empty string)", v13Read?.combat?.name === null, {
-          name: v13Read?.combat?.name
-        });
-      }
+      const namedCombat = expectOk(
+        summary,
+        "combat.update(--name accepted)",
+        runFoundryctl([
+          "combat",
+          "update",
+          "--combat-id",
+          createdCombatId,
+          "--name",
+          `Smoke Encounter ${stamp}`
+        ])
+      );
+      markAndPush(
+        summary,
+        "combat.update(name round-trip)",
+        namedCombat?.combat?.name === `Smoke Encounter ${stamp}`,
+        {
+          name: namedCombat?.combat?.name
+        }
+      );
 
       for (const [label, argv] of [
         [
@@ -14431,16 +13907,13 @@ function runExtendedCoverage(
         );
         markAndPush(
           summary,
-          "combat.combatant.get(full projection: no ownership key, version-gated roundJoined)",
+          "combat.combatant.get(full projection: no ownership key, roundJoined)",
           combatantGet?.combatant?.id === createdCombatantId &&
             combatantGet?.combatant?.ownership === undefined &&
-            (isV14
-              ? combatantGet?.combatant?.roundJoined === 1
-              : combatantGet?.combatant?.roundJoined === null),
+            combatantGet?.combatant?.roundJoined === 1,
           {
             hasOwnership: combatantGet?.combatant?.ownership !== undefined,
-            roundJoined: combatantGet?.combatant?.roundJoined,
-            generation: isV14 ? 14 : 13
+            roundJoined: combatantGet?.combatant?.roundJoined
           }
         );
 
@@ -14590,8 +14063,7 @@ function runExtendedCoverage(
                 : groupAfterJoin?.group?.initiative === 15),
             {
               reported: joinInitiativeChanges,
-              initiativeAfterJoin: groupAfterJoin?.group?.initiative,
-              generation: isV14 ? 14 : 13
+              initiativeAfterJoin: groupAfterJoin?.group?.initiative
             }
           );
 
@@ -14899,46 +14371,29 @@ function runExtendedCoverage(
           ERROR_CODES.COMBATANT_NOT_FOUND
         );
 
-        if (isV14) {
-          const late = expectOk(
-            summary,
-            "combat.combatant.update(v14: --round-joined accepted)",
-            runFoundryctl([
-              "combat",
-              "combatant",
-              "update",
-              "--combat-id",
-              createdCombatId,
-              "--combatant-id",
-              createdCombatantId,
-              "--round-joined",
-              "2"
-            ])
-          );
-          markAndPush(
-            summary,
-            "combat.combatant.update(v14: roundJoined round-trip)",
-            late?.combatant?.roundJoined === 2,
-            {
-              roundJoined: late?.combatant?.roundJoined
-            }
-          );
-        } else {
-          expectErr(
-            summary,
-            "combat.combatant.create(v13: --round-joined rejected, never silently dropped)",
-            runFoundryctl([
-              "combat",
-              "combatant",
-              "create",
-              "--combat-id",
-              createdCombatId,
-              "--round-joined",
-              "2"
-            ]),
-            ERROR_CODES.INVALID_PARAMS
-          );
-        }
+        const late = expectOk(
+          summary,
+          "combat.combatant.update(--round-joined accepted)",
+          runFoundryctl([
+            "combat",
+            "combatant",
+            "update",
+            "--combat-id",
+            createdCombatId,
+            "--combatant-id",
+            createdCombatantId,
+            "--round-joined",
+            "2"
+          ])
+        );
+        markAndPush(
+          summary,
+          "combat.combatant.update(roundJoined round-trip)",
+          late?.combatant?.roundJoined === 2,
+          {
+            roundJoined: late?.combatant?.roundJoined
+          }
+        );
 
         const combatantCreateDry = expectOk(
           summary,
@@ -15390,21 +14845,19 @@ function runExtendedCoverage(
             createdCombatId,
             "--name",
             "Round-joined preview",
-            ...(isV14 ? ["--round-joined", "9"] : [])
+            "--round-joined",
+            "9"
           ])
         );
         markAndPush(
           summary,
-          "combat.combatant.create(dry-run previews v14's roundJoined overwrite; null on v13)",
+          "combat.combatant.create(dry-run previews the current round)",
           roundJoinedPreview?.dryRun === true &&
             roundJoinedPreview?.combatant?.id === null &&
-            (isV14
-              ? roundJoinedPreview?.combatant?.roundJoined === restarted?.combat?.round
-              : roundJoinedPreview?.combatant?.roundJoined === null),
+            roundJoinedPreview?.combatant?.roundJoined === restarted?.combat?.round,
           {
             roundJoined: roundJoinedPreview?.combatant?.roundJoined,
-            round: restarted?.combat?.round,
-            isV14
+            round: restarted?.combat?.round
           }
         );
 
@@ -15698,7 +15151,7 @@ function runExtendedCoverage(
               "combat.roll-initiative --formula was verified to be IGNORED by dnd5e for an ACTOR-backed combatant (the system's Combatant#getInitiativeRoll override drops the argument and rolls the actor's own initiative). Foundry core honours it; this is a per-system behaviour, so the bridge discloses it rather than gating the option"
             );
             summary.notes.push(
-              `the actor-backed combatant above was created on a STARTED encounter, which on v14 makes Foundry refresh ActiveEffect durations for actor ${createdActorId} and possibly WRITE to its effects (expire or delete them). That actor is a smoke fixture deleted at cleanup, so nothing of the owner's is touched — but the write is not undoable and is reported rather than assumed away`
+              `the actor-backed combatant above was created on a STARTED encounter, which makes Foundry refresh ActiveEffect durations for actor ${createdActorId} and possibly WRITE to its effects (expire or delete them). That actor is a smoke fixture deleted at cleanup, so nothing of the owner's is touched — but the write is not undoable and is reported rather than assumed away`
             );
           }
         } else {
@@ -16381,12 +15834,9 @@ function runExtendedCoverage(
             { compendiumSource: rereadDoc?.compendiumSource, expected: expectedSource }
           );
           const storedOwnership = rereadDoc?.ownership ?? null;
-          const packEntries = Object.entries(packOwnership ?? {});
           const ownershipKept =
             storedOwnership?.[gmUserId] === 3 &&
-            (isV14
-              ? (packOwnership?.default ?? 0) === (storedOwnership?.default ?? 0)
-              : packEntries.every(([key, level]) => key === gmUserId || storedOwnership?.[key] === level));
+            (packOwnership?.default ?? 0) === (storedOwnership?.default ?? 0);
           markAndPush(
             summary,
             `${spec.family}.import-from-compendium(keeps the entry's ownership)`,
@@ -16588,13 +16038,6 @@ function runExtendedCoverage(
         summary,
         "scene.light.delete(cleanup)",
         runFoundryctl(["scene", "light", "delete", "--scene-id", sceneId, "--light-id", lightId])
-      );
-    }
-    for (const { sceneId, templateId } of created.templates) {
-      expectOk(
-        summary,
-        "scene.template.delete(cleanup)",
-        runFoundryctl(["scene", "template", "delete", "--scene-id", sceneId, "--template-id", templateId])
       );
     }
     for (const { sceneId, regionId } of created.regions) {
@@ -17019,7 +16462,6 @@ async function main() {
     summary.environment.worldId = worldId;
 
     const foundryGeneration = systemInfoRun.response?.result?.foundry?.generation ?? null;
-    const isV14 = typeof foundryGeneration === "number" && foundryGeneration >= 14;
     summary.environment.foundryGeneration = foundryGeneration;
 
     const authStatusRun = runFoundryctl(["auth", "status"]);
@@ -17139,8 +16581,6 @@ async function main() {
       const originalPadding = originalScene?.padding;
       const originalEnvironment = originalScene?.environment ?? null;
 
-      const originalForeground = originalScene?.foreground ?? null;
-      const originalForegroundElevation = originalScene?.foregroundElevation ?? null;
       const sceneGetOk = Boolean(sceneGetRun.response?.ok && originalScene?.id === targetScene.id);
       markAndPush(summary, "scene.get", sceneGetOk, {
         ...summarizeCommand(sceneGetRun),
@@ -17152,8 +16592,6 @@ async function main() {
 
       const updatedTokenVision = !(originalTokenVision ?? false);
       const updatedPadding = 0.3;
-      const updatedForeground = "worlds/w/foreground-smoke.webp";
-      const updatedForegroundElevation = 20;
 
       const sceneUpdateArgs = [
         "scene",
@@ -17169,23 +16607,12 @@ async function main() {
         "--environment-json",
         JSON.stringify({ darknessLevel: 0.75 })
       ];
-      if (!isV14) {
-        sceneUpdateArgs.push(
-          "--foreground",
-          updatedForeground,
-          "--foreground-elevation",
-          String(updatedForegroundElevation)
-        );
-      }
       const sceneUpdateRun = runFoundryctl(sceneUpdateArgs);
       const updatedSceneResult = sceneUpdateRun.response?.result?.scene || null;
       const sceneUpdateOk = Boolean(
         sceneUpdateRun.response?.ok &&
         updatedSceneResult?.name === updatedSceneName &&
         updatedSceneResult?.tokenVision === updatedTokenVision &&
-        (isV14 ||
-          (updatedSceneResult?.foreground === updatedForeground &&
-            updatedSceneResult?.foregroundElevation === updatedForegroundElevation)) &&
         updatedSceneResult?.environment?.darknessLevel === 0.75
       );
       markAndPush(summary, "scene.update", sceneUpdateOk, {
@@ -17195,63 +16622,7 @@ async function main() {
         sceneName: updatedSceneResult?.name || null,
         tokenVision: updatedSceneResult?.tokenVision ?? null,
         padding: updatedSceneResult?.padding ?? null,
-        foreground: updatedSceneResult?.foreground ?? null,
-        foregroundElevation: updatedSceneResult?.foregroundElevation ?? null,
-        foregroundAsserted: isV14 ? "skipped (v14: gated, asserted separately)" : "round-trip",
         environmentDarknessLevel: updatedSceneResult?.environment?.darknessLevel ?? null
-      });
-
-      if (isV14) {
-        expectErr(
-          summary,
-          "scene.update(foreground v14 gate)",
-          runFoundryctl(["scene", "update", "--scene-id", targetScene.id, "--foreground", updatedForeground]),
-          ERROR_CODES.UNSUPPORTED_OPERATION
-        );
-        expectErr(
-          summary,
-          "scene.update(background v14 gate)",
-          runFoundryctl([
-            "scene",
-            "update",
-            "--scene-id",
-            targetScene.id,
-            "--patch-json",
-            JSON.stringify({ background: { src: "worlds/w/bg-smoke.webp" } })
-          ]),
-          ERROR_CODES.UNSUPPORTED_OPERATION
-        );
-        expectErr(
-          summary,
-          "scene.update(backgroundColor v14 gate)",
-          runFoundryctl([
-            "scene",
-            "update",
-            "--scene-id",
-            targetScene.id,
-            "--patch-json",
-            JSON.stringify({ backgroundColor: "#112233" })
-          ]),
-          ERROR_CODES.UNSUPPORTED_OPERATION
-        );
-        expectErr(
-          summary,
-          "scene.update(fog.overlay v14 gate)",
-          runFoundryctl([
-            "scene",
-            "update",
-            "--scene-id",
-            targetScene.id,
-            "--patch-json",
-            JSON.stringify({ fog: { overlay: "worlds/w/fog-smoke.webp" } })
-          ]),
-          ERROR_CODES.UNSUPPORTED_OPERATION
-        );
-      }
-
-      markAndPush(summary, "scene.update(playlist-link)", true, {
-        skipped: true,
-        reason: "Playlist command family lands in C2; no known playlist id to link in C1"
       });
 
       const sceneGetUpdatedRun = runFoundryctl(["scene", "get", "--scene-id", targetScene.id]);
@@ -17278,22 +16649,6 @@ async function main() {
           restoreArgs.push("--environment-json", JSON.stringify(originalEnvironment));
         }
 
-        if (!isV14) {
-          const foregroundRestorePatch = {};
-          if (typeof originalForeground === "string" && originalForeground) {
-            restoreArgs.push("--foreground", originalForeground);
-          } else {
-            foregroundRestorePatch.foreground = null;
-          }
-          if (typeof originalForegroundElevation === "number") {
-            restoreArgs.push("--foreground-elevation", String(originalForegroundElevation));
-          } else {
-            foregroundRestorePatch.foregroundElevation = null;
-          }
-          if (Object.keys(foregroundRestorePatch).length) {
-            restoreArgs.push("--patch-json", JSON.stringify(foregroundRestorePatch));
-          }
-        }
         const sceneRestoreRun = runFoundryctl(restoreArgs);
         const sceneRestoreOk = Boolean(
           sceneRestoreRun.response?.ok && sceneRestoreRun.response?.result?.scene?.name === originalSceneName
@@ -18194,29 +17549,25 @@ async function main() {
       targetSceneActive: Boolean(targetScene?.active),
       gmUserId: systemInfoRun.response?.result?.user?.id ?? null,
       stamp,
-      worldId,
-      isV14
+      worldId
     });
 
     await runTokenPlacementCoverage(summary, {
       actorId: options.actorId,
       targetSceneId: targetScene?.id ?? null,
       stamp,
-      isV14,
       gmControlUrl: options.gmControlUrl
     });
 
     await runSceneImageCoverage(summary, {
       actorId: options.actorId,
       stamp,
-      isV14,
       gmControlUrl: options.gmControlUrl
     });
 
     await runUiParityCoverage(summary, {
       actorId: options.actorId,
       stamp,
-      isV14,
       gmControlUrl: options.gmControlUrl
     });
 

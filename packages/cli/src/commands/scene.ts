@@ -114,8 +114,7 @@ interface GetSceneTokenOptions extends SceneTokenScopeOptions {
 
 interface SetSceneTokenStatusOptions extends SceneTokenScopeOptions, StatusSetOptions {}
 
-type PlaceableNoun =
-  "tile" | "sound" | "wall" | "level" | "note" | "drawing" | "light" | "template" | "region";
+type PlaceableNoun = "tile" | "sound" | "wall" | "level" | "note" | "drawing" | "light" | "region";
 
 interface PlaceableOptions
   extends
@@ -262,15 +261,13 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
   addImageOutputOptions(
     bindProtocolCommand(scene.command("snapshot"), "scene.snapshot")
       .requiredOption("--scene-id <sceneId>", "Scene id")
-      .option("--level-id <levelId>", "Level to render (Foundry v14; default: the scene's initial level)"),
+      .option("--level-id <levelId>", "Level to render (default: the scene's initial level)"),
     String(SCENE_SNAPSHOT_DEFAULT_SIZE)
   )
     .addOption(
       new Option(
         "--layers <list>",
-        `Comma-separated overlays to draw: ${SCENE_SNAPSHOT_LAYERS.map((layer) =>
-          layer === "templates" ? `${layer} (v13)` : layer
-        ).join(", ")} (default: all)`
+        `Comma-separated overlays to draw: ${SCENE_SNAPSHOT_LAYERS.join(", ")} (default: all)`
       ).argParser((value: string) => parseCsvList(value, "--layers"))
     )
     .option("--no-layers", "Draw no overlays: only the background and tiles Foundry renders")
@@ -281,9 +278,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         "",
         "The background and visible tiles are rendered by Foundry; the overlays are drawn from document",
         "data, not from Foundry's lighting or vision (canvas capture shows those). Nothing is written to",
-        "the world or to Foundry's data. On v13, for a scene without a background image, Foundry fits its",
-        "render to the tiles it drew, so tiles can come out cropped or missing; the result then reports",
-        "partialRender: true, and the grid and overlays still cover the whole scene.",
+        "the world or to Foundry's data.",
         "",
         "Walls: white blocks movement and sight, grey dashed does not block movement, cyan blocks movement",
         "but not sight, yellow-green limits sight, orange blocks sight by proximity or distance. A thin",
@@ -299,15 +294,12 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
         "Sounds: teal dotted ring at the radius.",
         "Tokens: box sized as Foundry sizes the token and colored by disposition (green friendly, yellow",
         "neutral, red hostile, purple secret), dashed and marked (hidden) when hidden. Token images that",
-        "do not load within a few seconds leave the plain box. Templates (v13): the shape in the template's",
-        "fill and border colors, with flat or round cones as the core cone template setting selects. With",
-        "the core grid-based templates setting on, Foundry fits templates to grid cells; the snapshot still",
-        "draws the plain shape.",
+        "do not load within a few seconds leave the plain box.",
         "",
         "Result key (--json): .result.image {path, mimeType, width, height, sizeBytes},",
         ".result.transform {scale, offsetX, offsetY} (image pixel = coordinate * scale + offset),",
         ".result.view {x, y, width, height} (the canvas rectangle the image covers), .result.layers,",
-        ".result.levelId (v14), .result.partialRender (true when Foundry v13 drew only part of the tiles)."
+        ".result.levelId."
       ].join("\n")
     )
     .action(
@@ -546,7 +538,7 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     patch: "Wall patch as a JSON object (e.g. doorSound/ds)"
   });
   registerPlaceable("level", {
-    description: "Scene level commands (Foundry v14)",
+    description: "Scene level commands",
     data: "Level data as a JSON object (name is required; e.g. elevation/background)",
     patch: "Level patch as a JSON object (e.g. background/foreground/elevation)"
   });
@@ -566,11 +558,6 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     description: "Scene-embedded ambient light commands",
     data: "Light data as a JSON object (e.g. x/y/config.dim/config.bright)",
     patch: "Light patch as a JSON object (e.g. config.dim/hidden)"
-  });
-  registerPlaceable("template", {
-    description: "Scene-embedded measured template commands",
-    data: "Template data as a JSON object (e.g. t/x/y/distance)",
-    patch: "Template patch as a JSON object (e.g. distance/hidden)"
   });
   const sceneRegion = registerPlaceable("region", {
     description: "Scene-embedded region commands",
@@ -629,9 +616,6 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     )
       .requiredOption("--scene-id <sceneId>", "Scene id")
       .requiredOption("--region-id <regionId>", "Region id")
-      // REQUIRED: Foundry throws on an omitted/blank/unregistered behavior type (measured on both
-      // installs). Not an enum here — the core type list differs by version and a system/module may
-      // register more, so the installed core decides what validates.
       .requiredOption(
         "--type <type>",
         "Behavior type, e.g. pauseGame / adjustDarknessLevel / teleportToken (executeScript and executeMacro are refused)"

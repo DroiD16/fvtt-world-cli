@@ -50,14 +50,18 @@ function installWorld() {
   const scene = makeDoc({
     _id: "scene-1",
     name: "Dungeon",
-    background: { src: "worlds/w/scenes/bg-missing.webp" }, // broken
-    foreground: "worlds/w/scenes/fg-ok.webp", // present
+    levels: [
+      {
+        _id: "lvl-a",
+        background: { src: "worlds/w/scenes/bg-missing.webp" },
+        foreground: { src: "worlds/w/scenes/fg-ok.webp" }
+      }
+    ],
     tiles: [{ _id: "tile-1", texture: { src: "https://cdn.example/tile.png" } }], // external
     tokens: [{ _id: "tok-1", name: "Goblin", texture: { src: "icons/svg/mystery-man.svg" } }], // core public
     sounds: [{ _id: "snd-1", name: "Ambience", path: "worlds/w/audio/amb-missing.ogg" }], // broken
     notes: [],
-    drawings: [],
-    templates: []
+    drawings: []
   });
 
   const actor = makeDoc({
@@ -185,7 +189,12 @@ describe("world.audit-files", () => {
 
     expect(brokenKeys).toEqual(
       [
-        { docType: "Scene", parent: "", field: "background.src", path: "worlds/w/scenes/bg-missing.webp" },
+        {
+          docType: "Level",
+          parent: "scene-1",
+          field: "background.src",
+          path: "worlds/w/scenes/bg-missing.webp"
+        },
         { docType: "AmbientSound", parent: "scene-1", field: "path", path: "worlds/w/audio/amb-missing.ogg" },
         {
           docType: "Actor",
@@ -294,7 +303,7 @@ describe("world.audit-files", () => {
     ]);
   });
 
-  it("reports a missing level map once on v14, where the scene's own map fields mirror the first level", async () => {
+  it("reports a missing level map once when the scene's own map fields mirror the first level", async () => {
     const ground = {
       _id: "lvl-a",
       name: "Ground",
@@ -309,7 +318,7 @@ describe("world.audit-files", () => {
       enumerable: false
     });
     Object.defineProperty(source, "foreground", { get: () => ground.foreground.src, enumerable: false });
-    globalThis.game = { ready: true, release: { generation: 14 }, scenes: [makeDoc(source)] };
+    globalThis.game = { ready: true, scenes: [makeDoc(source)] };
     installFilePicker({ "worlds/w/scenes": [] });
 
     const result = await runFileAudit({ scope: ["scene"] });
@@ -318,17 +327,6 @@ describe("world.audit-files", () => {
       ["Level", "lvl-a", "background.src", "worlds/w/scenes/a-bg-missing.webp"],
       ["Level", "lvl-a", "foreground.src", "worlds/w/scenes/a-fg-missing.webp"],
       ["Level", "lvl-b", "background.src", "worlds/w/scenes/b-bg-missing.webp"]
-    ]);
-  });
-
-  it("reports the scene's own map fields on v13", async () => {
-    globalThis.game = { ...globalThis.game, release: { generation: 13 } };
-
-    const result = await runFileAudit({ scope: ["scene"] });
-
-    expect(result.broken.map((ref) => [ref.docType, ref.id, ref.field, ref.path])).toEqual([
-      ["AmbientSound", "snd-1", "path", "worlds/w/audio/amb-missing.ogg"],
-      ["Scene", "scene-1", "background.src", "worlds/w/scenes/bg-missing.webp"]
     ]);
   });
 
@@ -393,7 +391,7 @@ describe("world.audit-files", () => {
   it("treats nue/canvas/toolclips public-source roots as public-or-external, never browsed", async () => {
     const refs = [
       {
-        docType: "Scene",
+        docType: "Level",
         id: "s",
         name: null,
         field: "background.src",
@@ -757,13 +755,12 @@ describe("world.audit-files", () => {
         makeDoc({
           _id: "scene-upper-q",
           name: "Map",
-          background: { src: "worlds/w.v2/maps/MAP.WEBP?v=2" },
+          levels: [{ _id: "lvl-map", name: "Map", background: { src: "worlds/w.v2/maps/MAP.WEBP?v=2" } }],
           tiles: [],
           tokens: [],
           sounds: [],
           notes: [],
-          drawings: [],
-          templates: []
+          drawings: []
         })
       ],
       actors: [],
@@ -788,13 +785,12 @@ describe("world.audit-files", () => {
         makeDoc({
           _id: "scene-q",
           name: "Map",
-          background: { src: "worlds/w/maps/map.webp?v=2" },
+          levels: [{ _id: "lvl-map", name: "Map", background: { src: "worlds/w/maps/map.webp?v=2" } }],
           tiles: [],
           tokens: [],
           sounds: [],
           notes: [],
-          drawings: [],
-          templates: []
+          drawings: []
         })
       ],
       actors: [],
@@ -823,13 +819,12 @@ describe("world.audit-files", () => {
         makeDoc({
           _id: "scene-qm",
           name: "Map",
-          background: { src },
+          levels: [{ _id: "lvl-map", name: "Map", background: { src } }],
           tiles: [],
           tokens: [],
           sounds: [],
           notes: [],
-          drawings: [],
-          templates: []
+          drawings: []
         })
       ],
       actors: [],
@@ -843,8 +838,9 @@ describe("world.audit-files", () => {
     const result = await runFileAudit({ scope: ["scene"] });
     expect(result.broken).toEqual([
       {
-        docType: "Scene",
-        id: "scene-qm",
+        docType: "Level",
+        id: "lvl-map",
+        parent: "scene-qm",
         name: "Map",
         field: "background.src",
         path: src

@@ -1775,60 +1775,46 @@ describe("command router", () => {
       }
     });
 
-    it("an invalid faces[] entry is refused on update AND clone — on the v13 arm AND the v14 one", async () => {
-      const v13 = createCardsDocument("cards-faces-v13", {
-        name: "Faces v13",
+    it("rejects invalid faces before Foundry can silently drop them on update or clone", async () => {
+      const stack = createCardsDocument("cards-faces", {
+        name: "Faces",
         type: "pile",
         cards: [
           { id: "card-faces", name: "Facey", faces: [{ name: "Front", img: "worlds/test/front.webp" }] }
         ]
       });
-      const v14 = createCardsDocument(
-        "cards-faces-v14",
-        {
-          name: "Faces v14",
-          type: "pile",
-          cards: [
-            { id: "card-faces", name: "Facey", faces: [{ name: "Front", img: "worlds/test/front.webp" }] }
-          ]
-        },
-        { arrayFieldSwallowsInvalidFaces: true }
-      );
-      globalThis.game.cards.set(v13);
-      globalThis.game.cards.set(v14);
+      globalThis.game.cards.set(stack);
 
       const badFaces = [{ name: "Ace", img: "worlds/test/ace.txt" }];
-      for (const stack of [v13, v14]) {
-        for (const command of ["cards.card.update", "cards.card.clone"]) {
-          for (const extra of [{ dryRun: true }, {}]) {
-            const label = `${stack.id} ${command} ${JSON.stringify(extra)}`;
-            const response = await router().route(
-              createRequest(command, {
-                cardsId: stack.id,
-                cardId: "card-faces",
-                patch: { faces: badFaces },
-                ...extra
-              })
-            );
-            expect(response.ok, label).toBe(false);
-            expect(response.error.code, label).toBe(ERROR_CODES.INVALID_PARAMS);
+      for (const command of ["cards.card.update", "cards.card.clone"]) {
+        for (const extra of [{ dryRun: true }, {}]) {
+          const label = `${stack.id} ${command} ${JSON.stringify(extra)}`;
+          const response = await router().route(
+            createRequest(command, {
+              cardsId: stack.id,
+              cardId: "card-faces",
+              patch: { faces: badFaces },
+              ...extra
+            })
+          );
+          expect(response.ok, label).toBe(false);
+          expect(response.error.code, label).toBe(ERROR_CODES.INVALID_PARAMS);
 
-            expect(response.error.details.message, label).toContain("file extension");
-          }
+          expect(response.error.details.message, label).toContain("file extension");
         }
-
-        expect(stack.cards.get("card-faces").toObject().faces, stack.id).toEqual([
-          { name: "Front", img: "worlds/test/front.webp" }
-        ]);
-        expect(stack.cards.size, stack.id).toBe(1);
       }
+
+      expect(stack.cards.get("card-faces").toObject().faces, stack.id).toEqual([
+        { name: "Front", img: "worlds/test/front.webp" }
+      ]);
+      expect(stack.cards.size, stack.id).toBe(1);
 
       expect(badFaces).toEqual([{ name: "Ace", img: "worlds/test/ace.txt" }]);
 
       const goodFaces = [{ name: "Two", img: "worlds/test/two.webp" }];
       const ok = await router().route(
         createRequest("cards.card.update", {
-          cardsId: "cards-faces-v14",
+          cardsId: "cards-faces",
           cardId: "card-faces",
           patch: { faces: goodFaces }
         })
@@ -1839,7 +1825,7 @@ describe("command router", () => {
       expect(goodFaces).toEqual([{ name: "Two", img: "worlds/test/two.webp" }]);
       const cleared = await router().route(
         createRequest("cards.card.update", {
-          cardsId: "cards-faces-v14",
+          cardsId: "cards-faces",
           cardId: "card-faces",
           patch: { faces: [] }
         })

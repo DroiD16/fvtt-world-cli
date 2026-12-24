@@ -119,7 +119,6 @@ export const APPROVAL_TARGET_NODES = Object.freeze({
   "scene.note": scenePlaceableNode("noteId", "Note"),
   "scene.drawing": scenePlaceableNode("drawingId", "Drawing"),
   "scene.light": scenePlaceableNode("lightId", "AmbientLight"),
-  "scene.template": scenePlaceableNode("templateId", "MeasuredTemplate"),
   "scene.region": scenePlaceableNode("regionId", "Region"),
   "scene.level": scenePlaceableNode("levelId", "Level"),
   "scene.region.behavior": {

@@ -808,39 +808,32 @@ describe("command router", () => {
     expect(Object.keys(previewCards[0]).sort()).toEqual(Object.keys(realCards[0]).sort());
   });
 
-  it("scene.import-from-compendium gates the v14 levels-relocated fields on the PATCH ONLY (supply-only)", async () => {
+  it("scene.import-from-compendium rejects a scene map patch and preserves the imported level map", async () => {
     const router = createCommandRouter({ bridgeClient: { getStatus: () => ({ status: "connected" }) } });
-    const release = globalThis.game.release;
-    globalThis.game.release = { generation: 14, version: "14.365" };
-    try {
-      for (const extra of [{}, { dryRun: true }]) {
-        const mode = extra.dryRun ? "dry run" : "real call";
-        const supplied = await router.route(
-          createRequest("scene.import-from-compendium", {
-            pack: "world.test-scene-pack",
-            entryId: "scn-src",
-            patch: { backgroundColor: "#ffffff" },
-            ...extra
-          })
-        );
-        expect(supplied.ok, mode).toBe(false);
-        expect(supplied.error.code, mode).toBe("UNSUPPORTED_OPERATION");
-        expect(supplied.error.details, mode).toMatchObject({ family: "scene", fields: ["backgroundColor"] });
-        expect(globalThis.Scene.create, mode).not.toHaveBeenCalled();
-      }
-
-      const notSupplied = await router.route(
+    for (const extra of [{}, { dryRun: true }]) {
+      const mode = extra.dryRun ? "dry run" : "real call";
+      const supplied = await router.route(
         createRequest("scene.import-from-compendium", {
           pack: "world.test-scene-pack",
           entryId: "scn-src",
-          patch: { name: "Temple (v14)" }
+          patch: { backgroundColor: "#ffffff" },
+          ...extra
         })
       );
-      expect(notSupplied.ok, JSON.stringify(notSupplied.error ?? null)).toBe(true);
-      expect(globalThis.Scene.create.mock.calls.at(-1)[0].backgroundColor).toBe("#101010");
-    } finally {
-      globalThis.game.release = release;
+      expect(supplied.ok, mode).toBe(false);
+      expect(supplied.error.code, mode).toBe("INVALID_PARAMS");
+      expect(globalThis.Scene.create, mode).not.toHaveBeenCalled();
     }
+
+    const notSupplied = await router.route(
+      createRequest("scene.import-from-compendium", {
+        pack: "world.test-scene-pack",
+        entryId: "scn-src",
+        patch: { name: "Temple" }
+      })
+    );
+    expect(notSupplied.ok, JSON.stringify(notSupplied.error ?? null)).toBe(true);
+    expect(globalThis.Scene.create.mock.calls.at(-1)[0].levels[0].background.color).toBe("#101010");
   });
 
   it("no world import verb enters a family mutation queue (DERIVED from the sources, not probed)", () => {

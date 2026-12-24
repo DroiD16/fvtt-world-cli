@@ -128,7 +128,7 @@ function parseArgs(argv) {
           "The run deletes its journals and its own smoke/mcp-<stamp> directory, including those whose",
           "creation it never saw answered. It creates the parent worlds/<world>/fvtt-world-cli/smoke",
           "directories when they are missing and leaves them in place, as the CLI smoke shares them.",
-          "The supported Foundry versions cannot delete files, so --foundry-data-dir (or",
+          "Foundry has no public file deletion API, so --foundry-data-dir (or",
           "FVTT_WORLD_CLI_TEST_FOUNDRY_DATA_DIR) is required: it names the instance's Data directory,",
           "and the run stops before its first write when that directory holds no directory for the",
           "connected world.",

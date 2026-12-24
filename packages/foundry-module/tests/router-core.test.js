@@ -193,8 +193,8 @@ describe("command router", () => {
   });
 
   it("system.info reports the Foundry core version/generation and the game system", async () => {
-    globalThis.game.version = "13.346";
-    globalThis.game.release = { version: "13.346", generation: 13 };
+    globalThis.game.version = "14.371";
+    globalThis.game.release = { version: "14.371", generation: 14 };
     globalThis.game.system = { id: "dnd5e", version: "4.1.2" };
 
     const router = createCommandRouter({
@@ -204,7 +204,7 @@ describe("command router", () => {
     const response = await router.route(createRequest("system.info"));
 
     expect(response.ok).toBe(true);
-    expect(response.result.foundry).toEqual({ version: "13.346", generation: 13 });
+    expect(response.result.foundry).toEqual({ version: "14.371", generation: 14 });
     expect(response.result.system).toEqual({ id: "dnd5e", version: "4.1.2" });
   });
 

@@ -68,11 +68,7 @@ function radians(degrees) {
  * @returns {any[]}
  */
 function documentsOnLevel(collection, level) {
-  const documents = Array.from(collection ?? []);
-  if (!level) return documents;
-  return documents.filter(
-    (document) => typeof document.includedInLevel !== "function" || document.includedInLevel(level.id)
-  );
+  return Array.from(collection).filter((document) => document.includedInLevel(level.id));
 }
 
 /**
@@ -238,64 +234,6 @@ function drawDrawings(frame) {
     context.stroke();
     context.restore();
     if (typeof drawing.text === "string") drawLabel(frame, drawing.text, centerX, centerY);
-  }
-}
-
-/** @param {OverlayFrame} frame */
-function drawTemplates(frame) {
-  const { context, scene, x, y, scale, unit, distancePixels } = frame;
-  const flatCones = globalThis.game.settings.get("core", "coneTemplateType") === "flat";
-  for (const template of Array.from(scene.templates ?? [])) {
-    const originX = x(template.x);
-    const originY = y(template.y);
-    const length = (Number(template.distance) || 0) * distancePixels * scale;
-    const direction = radians(template.direction ?? 0);
-    const endX = originX + Math.cos(direction) * length;
-    const endY = originY + Math.sin(direction) * length;
-
-    context.save();
-    context.setLineDash([]);
-    context.beginPath();
-    if (template.t === "circle") {
-      context.arc(originX, originY, length, 0, Math.PI * 2);
-    } else if (template.t === "cone" && flatCones) {
-      const half = radians(Math.min(Number(template.angle) || 0, 179)) / 2;
-      const reach = length / Math.cos(half);
-      context.moveTo(originX, originY);
-      context.lineTo(
-        originX + Math.cos(direction - half) * reach,
-        originY + Math.sin(direction - half) * reach
-      );
-      context.lineTo(
-        originX + Math.cos(direction + half) * reach,
-        originY + Math.sin(direction + half) * reach
-      );
-      context.closePath();
-    } else if (template.t === "cone") {
-      const half = radians(template.angle ?? 0) / 2;
-      context.moveTo(originX, originY);
-      context.arc(originX, originY, length, direction - half, direction + half);
-      context.closePath();
-    } else if (template.t === "rect") {
-      context.rect(originX, originY, endX - originX, endY - originY);
-    } else {
-      const half = ((Number(template.width) || 0) * distancePixels * scale) / 2;
-      const normalX = -Math.sin(direction) * half;
-      const normalY = Math.cos(direction) * half;
-      context.moveTo(originX + normalX, originY + normalY);
-      context.lineTo(endX + normalX, endY + normalY);
-      context.lineTo(endX - normalX, endY - normalY);
-      context.lineTo(originX - normalX, originY - normalY);
-      context.closePath();
-    }
-    context.globalAlpha = 0.2;
-    context.fillStyle = cssColor(template.fillColor, "#ff6400");
-    context.fill();
-    context.globalAlpha = 1;
-    context.lineWidth = 2 * unit;
-    context.strokeStyle = cssColor(template.borderColor, "#000000");
-    context.stroke();
-    context.restore();
   }
 }
 
@@ -571,7 +509,6 @@ export async function drawSnapshotOverlays(context, scene, { layers, level, tran
     grid: () => drawGrid(frame),
     regions: () => drawRegions(frame),
     drawings: () => drawDrawings(frame),
-    templates: () => drawTemplates(frame),
     walls: () => drawWalls(frame),
     lights: () => drawLights(frame),
     sounds: () => drawSounds(frame),

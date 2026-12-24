@@ -172,7 +172,6 @@ const BATCH_SCOPE_KEYS = Object.freeze({
   "scene.note": ["sceneId"],
   "scene.region": ["sceneId"],
   "scene.sound": ["sceneId"],
-  "scene.template": ["sceneId"],
   "scene.tile": ["sceneId"],
   "scene.token": ["sceneId"],
   "scene.wall": ["sceneId"],
@@ -238,7 +237,6 @@ const OPEN_PAYLOAD_FAMILIES = Object.freeze([
   "scene.region.behavior",
   "scene.region.behavior.executable",
   "scene.sound",
-  "scene.template",
   "scene.tile",
   "scene.token",
   "scene.token.effect",
@@ -513,13 +511,9 @@ const EXPECTED_FAMILY_FIELDS = Object.freeze({
     "active",
     "folder",
     "levels",
-    "background",
-    "backgroundColor",
     "environment",
     "flags",
     "fog",
-    "foreground",
-    "foregroundElevation",
     "grid",
     "height",
     "initial",
@@ -568,13 +562,9 @@ const EXPECTED_FAMILY_FIELDS = Object.freeze({
   "scene.update.patch": [
     "active",
     "folder",
-    "background",
-    "backgroundColor",
     "environment",
     "flags",
     "fog",
-    "foreground",
-    "foregroundElevation",
     "grid",
     "height",
     "initial",
@@ -807,12 +797,6 @@ const MUTATION_BASES = Object.freeze({
   "scene.light.create-many": { sceneId: "scene-1", data: [{ x: 1, y: 2 }] },
   "scene.light.update-many": { sceneId: "scene-1", patches: [{ id: "lgt-1", patch: { x: 1 } }] },
   "scene.light.delete-many": { sceneId: "scene-1", ids: ["lgt-1"] },
-  "scene.template.create-many": { sceneId: "scene-1", data: [{ t: "circle", x: 1, y: 2, distance: 5 }] },
-  "scene.template.update-many": {
-    sceneId: "scene-1",
-    patches: [{ id: "tpl-1", patch: { distance: 9 } }]
-  },
-  "scene.template.delete-many": { sceneId: "scene-1", ids: ["tpl-1"] },
   "scene.region.create-many": { sceneId: "scene-1", data: [{ name: "Zone" }] },
   "scene.region.update-many": { sceneId: "scene-1", patches: [{ id: "rgn-1", patch: { name: "Zone" } }] },
   "scene.region.delete-many": { sceneId: "scene-1", ids: ["rgn-1"] },
@@ -879,10 +863,6 @@ const MUTATION_BASES = Object.freeze({
   "scene.light.update": { sceneId: "scene-1", lightId: "light-1", patch: { config: { dim: 30 } } },
   "scene.light.delete": { sceneId: "scene-1", lightId: "light-1" },
   "scene.light.clone": { sceneId: "scene-1", lightId: "light-1" },
-  "scene.template.create": { sceneId: "scene-1", data: { t: "circle", x: 10, y: 20 } },
-  "scene.template.update": { sceneId: "scene-1", templateId: "tmpl-1", patch: { distance: 30 } },
-  "scene.template.delete": { sceneId: "scene-1", templateId: "tmpl-1" },
-  "scene.template.clone": { sceneId: "scene-1", templateId: "tmpl-1" },
   "scene.region.create": { sceneId: "scene-1", data: { name: "Zone" } },
   "scene.region.update": { sceneId: "scene-1", regionId: "region-1", patch: { name: "X" } },
   "scene.region.delete": { sceneId: "scene-1", regionId: "region-1" },
@@ -2258,49 +2238,47 @@ describe("protocol contract", () => {
     expect(result.errors).toContain("$.params.encoding must be one of text, base64");
   });
 
-  it("accepts scene.update requests with background patches", () => {
-    const result = validate("scene.update", {
-      sceneId: "scene-1",
-      patch: {
-        background: {
-          src: "worlds/world-1/maps/level-2.webp"
-        }
-      }
-    });
-
-    expect(result).toEqual({ ok: true, errors: [] });
-  });
-
-  it("accepts the full v13 scene background texture and a scene folder", () => {
+  it("accepts a scene folder and allows clearing it", () => {
     expectValid("scene.create", {
       data: {
         name: "Crypt",
-        folder: "folder-1",
-        background: {
-          src: "worlds/w/crypt.webp",
-          anchorX: 0.5,
-          anchorY: 0.5,
-          fit: "contain",
-          alphaThreshold: 0.2
-        }
+        folder: "folder-1"
       }
     });
     expectValid("scene.update", { sceneId: "scene-1", patch: { folder: null } });
   });
 
-  it("rejects the grid fields no supported Foundry version has", () => {
-    for (const field of ["sizeX", "sizeY", "diagonals"]) {
-      expectRejected("scene.update", { sceneId: "scene-1", patch: { grid: { [field]: 1 } } }, field);
+  it("accepts map fields only on levels and rejects unknown snapshot layers", () => {
+    for (const field of ["background", "backgroundColor", "foreground", "foregroundElevation"]) {
+      expectRejected("scene.create", { data: { name: "Crypt", [field]: null } }, field);
+      expectRejected("scene.update", { sceneId: "s", patch: { [field]: null } }, field);
+      expectRejected("scene.clone", { sceneId: "s", patch: { [field]: null } }, field);
+    }
+    expectRejected("scene.snapshot", { sceneId: "s", layers: ["templates"] }, "layers");
+    expectValid("scene.update", {
+      sceneId: "s",
+      patch: { fog: { mode: 0, colors: { explored: "#001122", unexplored: null } } }
+    });
+    for (const key of ["overlay", "-=overlay", "==overlay"]) {
+      expectRejected("scene.update", { sceneId: "s", patch: { fog: { [key]: "map.webp" } } }, key);
     }
   });
 
-  it("rejects a scene background `-=key` deletion form (closed sub-schema, additionalProperties:false)", () => {
-    const result = validate("scene.update", {
-      sceneId: "scene-1",
-      patch: { background: { "-=src": null } }
-    });
+  it("validates a single token level and arrays of level ids for other placeables", () => {
+    expectValid("scene.token.create", { sceneId: "s", data: { level: "upper" } });
+    expectRejected("scene.token.create", { sceneId: "s", data: { level: ["upper"] } }, "level");
+    for (const family of ["tile", "wall", "sound", "light", "drawing", "note", "region"]) {
+      const params = (levels) => ({ sceneId: "s", [`${family}Id`]: "p", patch: { levels } });
+      expectValid(`scene.${family}.update`, params([]));
+      expectValid(`scene.${family}.update`, params(["ground", "upper"]));
+      expectRejected(`scene.${family}.update`, params("upper"), "levels");
+    }
+  });
 
-    expect(result.ok).toBe(false);
+  it("rejects unknown scene grid fields", () => {
+    for (const field of ["sizeX", "sizeY", "diagonals"]) {
+      expectRejected("scene.update", { sceneId: "scene-1", patch: { grid: { [field]: 1 } } }, field);
+    }
   });
 
   it("rejects malformed journal.update params", () => {
@@ -2439,7 +2417,6 @@ describe("protocol contract", () => {
         "SETTING_NOT_FOUND",
         "SETTING_READ_FAILED",
         "TABLE_NOT_FOUND",
-        "TEMPLATE_NOT_FOUND",
         "THUMBNAIL_RENDER_FAILED",
         "THUMBNAIL_UPLOAD_DENIED",
         "USER_NOT_FOUND",
@@ -2711,7 +2688,7 @@ describe("protocol contract", () => {
       expect(DEFAULT_COMMAND_PROFILE["actor.get"]).toBe("allow");
     });
 
-    it("counts 67 approve-listed, 8 denied and 290 self-running commands in a registry of 365", () => {
+    it("counts commands under each default policy", () => {
       const bucket = (behavior) =>
         COMMAND_NAMES.filter((command) => DEFAULT_COMMAND_PROFILE[command] === behavior).length;
 
@@ -2723,10 +2700,10 @@ describe("protocol contract", () => {
           allow: bucket("allow")
         },
         "the totals moved: re-check the default-policy prose in docs/commands.md and docs/security.md (they name the buckets, not the counts) in the same change"
-      ).toEqual({ commands: 365, approve: 67, deny: 8, allow: 290 });
+      ).toEqual({ commands: 356, approve: 65, deny: 8, allow: 283 });
     });
 
-    it("leaves 360 governed commands in 21 top-level groups once the exempt ones are removed", () => {
+    it("groups governed commands after excluding policy exemptions", () => {
       const exempt = new Set(POLICY_EXEMPT_COMMANDS);
       const governed = COMMAND_NAMES.filter((command) => !exempt.has(command));
 
@@ -2736,7 +2713,7 @@ describe("protocol contract", () => {
           groups: new Set(governed.map((command) => command.split(".")[0])).size
         },
         "the window totals moved: the permissions window renders one section per top-level group, so re-check its rendering assumptions in the same change"
-      ).toEqual({ governed: 360, groups: 21 });
+      ).toEqual({ governed: 351, groups: 21 });
     });
 
     it("cannot be mutated in place", () => {
@@ -2951,14 +2928,6 @@ describe("protocol contract", () => {
         data: { name: "Cavern", tokenVision: false, initial: { x: 100, y: 100, scale: 1 } }
       });
 
-      expectValid("scene.update", {
-        sceneId: "scene-1",
-        patch: { foreground: "worlds/w/fg.webp", foregroundElevation: 20 }
-      });
-      expectValid("scene.update", {
-        sceneId: "scene-1",
-        patch: { foreground: null, foregroundElevation: null }
-      });
       const bad = validate("scene.update", {
         sceneId: "scene-1",
         patch: { tokenVision: true, bogusField: 1 }
@@ -3656,7 +3625,7 @@ describe("protocol contract", () => {
       ).toBe(true);
     });
 
-    it("tightened mode/channel/sorting enums reject out-of-enum values and accept valid ones (verified v13)", () => {
+    it("tightened mode/channel/sorting enums reject out-of-enum values and accept valid ones", () => {
       expect(validate("playlist.create", { data: { name: "P", mode: 99 } }).ok).toBe(false);
       expect(validate("playlist.create", { data: { name: "P", mode: -1 } }).ok).toBe(true);
 
@@ -3726,7 +3695,7 @@ describe("protocol contract", () => {
       ).toBe(false);
     });
 
-    it("channel enum accepts the three keys AND null (nullable = inherit) and rejects out-of-enum (verified v13)", () => {
+    it("channel enum accepts the three keys AND null (nullable = inherit) and rejects out-of-enum", () => {
       expect(
         validate("playlist.sound.create", {
           playlistId: "pl-1",
@@ -4260,7 +4229,7 @@ describe("protocol contract", () => {
         back: faceLike, // nullable-but-not-blankable img ("" → null)
         faces: { type: "array", items: faceLike }, // "" → the joker DEFAULT ICON
         face: { type: ["integer", "null"], minimum: 0 }, // -1 silently clamps to face 0
-        width: { type: ["integer", "null"], minimum: 1 }, // v14 clamps 0 to 1; v13 throws
+        width: { type: ["integer", "null"], minimum: 1 },
         height: { type: ["integer", "null"], minimum: 1 },
 
         rotation: { type: "number", minimum: 0, exclusiveMaximum: 360 },
@@ -4721,7 +4690,7 @@ describe("protocol contract", () => {
       expect(validate("combat.create", { data: { type: "dnd5e-subtype" } }).ok).toBe(true);
     });
 
-    it("accepts the v14-only `name` at the PROTOCOL layer (the version gate is the module's)", () => {
+    it("accepts a combat name", () => {
       expect(validate("combat.create", { data: { name: "Boss fight" } }).ok).toBe(true);
       expect(validate("combat.create", { data: { name: "" } }).ok).toBe(true);
       expect(COMMAND_DEFINITIONS["combat.create"].paramsSchema.properties.data.properties.name).toEqual({
@@ -4738,7 +4707,7 @@ describe("protocol contract", () => {
       );
     });
 
-    it("keeps combat.list pagination-only (no `name` filter — v13 Combat has no name field)", () => {
+    it("keeps combat.list pagination-only", () => {
       expect(validate("combat.list", {}).ok).toBe(true);
       expect(validate("combat.list", { limit: 5, offset: 2 }).ok).toBe(true);
       expect(validate("combat.list", { name: "boss" }).ok).toBe(false);
@@ -4887,7 +4856,7 @@ describe("protocol contract", () => {
       }
     });
 
-    it("pins `roundJoined` as an integer >= 1 on the combatant only (v14-only, module-gated)", () => {
+    it("pins `roundJoined` as an integer >= 1 on the combatant only", () => {
       const create = /** @type {any} */ (
         COMMAND_DEFINITIONS["combat.combatant.create"].paramsSchema.properties.data
       );
@@ -5170,7 +5139,7 @@ describe("protocol contract", () => {
       ).toBe(true);
     });
 
-    it("tightened style enum rejects out-of-enum values and accepts valid ones (CHAT_MESSAGE_STYLES, verified v13)", () => {
+    it("tightened style enum rejects out-of-enum values and accepts valid ones (CHAT_MESSAGE_STYLES)", () => {
       expect(validate("chat.create", { data: { content: "x", style: 9 } }).ok).toBe(false);
       expect(validate("chat.create", { data: { content: "x", style: 2 } }).ok).toBe(true);
     });
@@ -5397,7 +5366,6 @@ describe("protocol contract", () => {
         "scene.note",
         "scene.region",
         "scene.sound",
-        "scene.template",
         "scene.tile",
         "scene.token",
         "scene.token.effect",
@@ -5729,7 +5697,6 @@ describe("protocol contract", () => {
       { family: "note", idKey: "noteId" },
       { family: "drawing", idKey: "drawingId" },
       { family: "light", idKey: "lightId" },
-      { family: "template", idKey: "templateId" },
       { family: "region", idKey: "regionId" }
     ];
     const ACTIONS = ["list", "get", "create", "update", "delete", "clone"];
@@ -5825,7 +5792,7 @@ describe("protocol contract", () => {
         COMMAND_DEFINITIONS["scene.region.list"].paramsSchema.properties
       );
       expect(regionProps.name).toEqual({ type: "string", minLength: 1 });
-      for (const family of ["wall", "note", "drawing", "light", "template"]) {
+      for (const family of ["wall", "note", "drawing", "light"]) {
         const props = /** @type {Record<string, unknown>} */ (
           COMMAND_DEFINITIONS[`scene.${family}.list`].paramsSchema.properties
         );
@@ -5859,7 +5826,6 @@ describe("protocol contract", () => {
       { command: "scene.note.list", base: { sceneId: "scene-1" } },
       { command: "scene.drawing.list", base: { sceneId: "scene-1" } },
       { command: "scene.light.list", base: { sceneId: "scene-1" } },
-      { command: "scene.template.list", base: { sceneId: "scene-1" } },
       { command: "scene.region.list", base: { sceneId: "scene-1" } },
       { command: "scene.token.item.list", base: { sceneId: "scene-1", tokenId: "token-a" } },
       { command: "actor.item.list", base: { actorId: "actor-1" } },
@@ -5925,7 +5891,6 @@ describe("protocol contract", () => {
       "scene.note.list",
       "scene.drawing.list",
       "scene.light.list",
-      "scene.template.list",
       "scene.region.list",
       "scene.region.behavior.list",
       "scene.token.item.list",
@@ -6030,7 +5995,6 @@ describe("protocol contract", () => {
       { command: "scene.note.list", base: { sceneId: "scene-1" } },
       { command: "scene.drawing.list", base: { sceneId: "scene-1" } },
       { command: "scene.light.list", base: { sceneId: "scene-1" } },
-      { command: "scene.template.list", base: { sceneId: "scene-1" } },
       { command: "compendium.list", base: {} },
       { command: "file.list", base: { path: "" } },
       { command: "scene.get", base: { sceneId: "scene-1" } },
@@ -6324,9 +6288,6 @@ describe("protocol contract", () => {
         "scene.sound.create-many",
         "scene.sound.delete-many",
         "scene.sound.update-many",
-        "scene.template.create-many",
-        "scene.template.delete-many",
-        "scene.template.update-many",
         "scene.tile.create-many",
         "scene.tile.delete-many",
         "scene.tile.update-many",
@@ -6414,7 +6375,6 @@ describe("protocol contract", () => {
     /** @type {Array<[string, Record<string, unknown>]>} */
     const cases = [
       ["scene.drawing.create-many", { sceneId: "s", data: [{ x: 0, texture: null }] }],
-      ["scene.template.update", { sceneId: "s", templateId: "t", patch: { texture: null } }],
       ["scene.sound.create", { sceneId: "s", data: { path: null, x: 0 } }],
       ["scene.token.update", { sceneId: "s", tokenId: "t", patch: { actorId: null } }],
       ["actor.update", { actorId: "a", patch: { img: null } }],
@@ -6429,7 +6389,7 @@ describe("protocol contract", () => {
         { playlistId: "p", soundId: "s", patch: { path: null, fade: null, pausedTime: null } }
       ],
       ["scene.update", { sceneId: "s", patch: { width: null, height: null, shiftX: null, shiftY: null } }],
-      ["scene.update", { sceneId: "s", patch: { background: { src: null } } }]
+      ["scene.level.update", { sceneId: "s", levelId: "ground", patch: { background: { src: null } } }]
     ];
     for (const [command, params] of cases) expectValid(command, params);
   });
@@ -6840,9 +6800,6 @@ describe("protocol contract", () => {
       "scene.light.create-many",
       "scene.light.update-many",
       "scene.light.delete-many",
-      "scene.template.create-many",
-      "scene.template.update-many",
-      "scene.template.delete-many",
       "scene.region.create-many",
       "scene.region.update-many",
       "scene.region.delete-many",
@@ -6883,10 +6840,6 @@ describe("protocol contract", () => {
       "scene.light.update",
       "scene.light.delete",
       "scene.light.clone",
-      "scene.template.create",
-      "scene.template.update",
-      "scene.template.delete",
-      "scene.template.clone",
       "scene.region.create",
       "scene.region.update",
       "scene.region.delete",
@@ -7953,7 +7906,6 @@ describe("protocol contract", () => {
         "AmbientSound",
         "Drawing",
         "Note",
-        "MeasuredTemplate",
         "Level",
         "ActorDelta",
         "Adventure"

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { COMMAND_NAMES } from "../scripts/generated/protocol.js";
 import { installFakeFoundry } from "./helpers/fake-foundry.js";
 import { STANDARD_SCENE_PLACEABLE_FACTORIES } from "../scripts/handlers/scene-placeables.js";
@@ -46,25 +46,5 @@ describe("scene placeable handler factory", () => {
     });
     globalThis.game.scenes.get("scene-1").tiles.delete("tile-a");
     await expect(preview).resolves.toMatchObject({ dryRun: true, tile: { x: 500 } });
-  });
-});
-
-describe("scene placeable capability gate", () => {
-  beforeEach(() => {
-    installFakeFoundry();
-    const scene = /** @type {any} */ (globalThis.game.scenes.get("scene-1"));
-    delete scene.templates;
-  });
-
-  it.each([
-    [
-      "scene.template.update",
-      { sceneId: "scene-1", templateId: "template-fireball", patch: { distance: 9 } }
-    ],
-    ["scene.template.clone", { sceneId: "scene-1", templateId: "template-fireball", patch: {} }],
-    ["scene.template.delete", { sceneId: "scene-1", templateId: "template-fireball" }]
-  ])("refuses %s when the Scene schema has no templates collection", async (command, params) => {
-    const handlers = FAMILY_FACTORIES["scene.template"]();
-    await expect(handlers[command](params)).rejects.toMatchObject({ code: "UNSUPPORTED_OPERATION" });
   });
 });
