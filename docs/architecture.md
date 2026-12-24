@@ -96,6 +96,12 @@ client handshake, and either reuses a compatible daemon, replaces an idle manage
 release, or spawns a detached one that logs to `logs/daemon.log`. Two programs starting at once
 therefore end up with one credential and one daemon.
 
+An MCP connection uses the daemon address selected at startup for both WebSocket commands and
+HTTP control requests. Changing the configured address takes effect on the next MCP launch.
+On recovery, the client compares the shutdown record with the one it saw when connecting.
+An unchanged record for an older instance is harmless. A new record for an unknown instance or
+an unreadable record prevents automatic startup.
+
 A managed daemon keeps running while an authenticated client socket, a pending request, an open GM
 decision, or a protected result holds it, and leaves after an idle grace once none does. The
 program that started it has no special claim on its lifetime, and a client that exits does not

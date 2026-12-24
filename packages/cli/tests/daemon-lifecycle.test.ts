@@ -206,6 +206,21 @@ describe("daemon control client", () => {
     expect(daemon.state).toBe("running");
   });
 
+  it("refuses to stop a different daemon now listening at the same address", async () => {
+    const daemon = await startDaemon({ managed: true });
+    await expect(
+      stopDaemon({
+        daemonUrl: daemon.daemonUrl,
+        deviceCredential: daemon.config.deviceCredential,
+        expectedInstanceId: "old"
+      })
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.DAEMON_INSTANCE_CHANGED,
+      details: { currentInstanceId: daemon.instanceId }
+    });
+    expect(daemon.state).toBe("running");
+  });
+
   it("stops a managed daemon and reports the released address", async () => {
     const daemon = await startDaemon({ managed: true });
     const result = await stopDaemon({
@@ -569,6 +584,18 @@ describe("requestControl", () => {
 describe("recovery after a lost close frame", () => {
   const KNOWN = "0f3c1c9e-1b2a-4c3d-8e4f-5a6b7c8d9e0f";
   const OTHER = "1a2b3c4d-1b2a-4c3d-8e4f-5a6b7c8d9e0f";
+
+  it("ignores only the unchanged stop record of a previous instance", () => {
+    const fact = { instanceId: OTHER, reason: "idle", pid: 1, at: "earlier" };
+    const recovery = { lastKnownInstanceId: KNOWN, shutdownAtConnect: { status: "present" as const, fact } };
+    expect(assessRecovery({ status: "present", fact: { ...fact } }, recovery).verdict).toBe("recover");
+    expect(assessRecovery({ status: "present", fact: { ...fact, at: "later" } }, recovery).verdict).toBe(
+      "diagnose"
+    );
+    expect(
+      assessRecovery({ status: "present", fact: { ...fact, instanceId: KNOWN } }, recovery).verdict
+    ).toBe("stopped");
+  });
 
   it("classifies the shutdown record against the instance the client knew", () => {
     expect(assessRecovery({ status: "absent" }, { lastKnownInstanceId: KNOWN })).toEqual({

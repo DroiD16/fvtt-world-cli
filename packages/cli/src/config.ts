@@ -369,22 +369,25 @@ export function writeCliConfigUpdate(
   });
 }
 
-export function resolveRemoteCommandConfig({
-  flagDaemonUrl,
-  env,
-  persistedConfig
-}: {
+interface RemoteCommandOptions {
   flagDaemonUrl?: string;
   env: NodeJS.ProcessEnv;
   persistedConfig: PersistedCliConfig | null;
-}) {
+}
+
+export function selectClientDaemonUrl({ flagDaemonUrl, env, persistedConfig }: RemoteCommandOptions) {
+  return (
+    flagDaemonUrl ??
+    env.FVTT_WORLD_CLI_DAEMON_URL ??
+    persistedConfig?.daemonUrl ??
+    new URL(DEFAULT_DAEMON_URL).toString()
+  );
+}
+
+export function resolveRemoteCommandConfig(options: RemoteCommandOptions) {
   return ResolvedRemoteCommandConfigSchema.parse({
-    daemonUrl:
-      flagDaemonUrl ??
-      env.FVTT_WORLD_CLI_DAEMON_URL ??
-      persistedConfig?.daemonUrl ??
-      new URL(DEFAULT_DAEMON_URL).toString(),
-    deviceCredential: persistedConfig?.deviceCredential
+    daemonUrl: selectClientDaemonUrl(options),
+    deviceCredential: options.persistedConfig?.deviceCredential
   });
 }
 

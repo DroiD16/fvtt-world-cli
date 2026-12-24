@@ -10,6 +10,7 @@ import {
   readDaemonInfo,
   readDaemonShutdownFact,
   resolveRemoteCommandConfig,
+  selectClientDaemonUrl,
   stopDaemon,
   type CliConfigStore,
   type DaemonInfo,
@@ -57,8 +58,27 @@ export function createMcpConnection({
   let closed = false;
   const shutdown = new AbortController();
   const stateDir = dirname(configStore.getConfigPath());
+  const address = selectClientDaemonUrl({
+    persistedConfig: configStore.readConfig(),
+    env,
+    flagDaemonUrl: daemonUrl
+  });
+  let target: ReturnType<typeof resolveRemoteCommandConfig> | undefined;
+  let shutdownAtConnect: ReturnType<typeof readDaemonShutdownFact> | undefined;
   const control = () =>
-    resolveRemoteCommandConfig({ persistedConfig: configStore.readConfig(), env, flagDaemonUrl: daemonUrl });
+    target ??
+    resolveRemoteCommandConfig({ persistedConfig: configStore.readConfig(), env, flagDaemonUrl: address });
+
+  async function ensure(lastKnownInstanceId?: string) {
+    const ready = await ensureDaemon({
+      configStore,
+      spawn,
+      env: { ...env, FVTT_WORLD_CLI_DAEMON_URL: address },
+      ...(lastKnownInstanceId ? { recovery: { lastKnownInstanceId, shutdownAtConnect } } : {}),
+      signal: shutdown.signal
+    });
+    target = { daemonUrl: ready.daemonUrl, deviceCredential: ready.deviceCredential };
+  }
 
   async function connect(recovery?: DaemonCloseInfo) {
     if (closed || stopped) return;
@@ -88,24 +108,14 @@ export function createMcpConnection({
             );
           }
         } else {
-          await ensureDaemon({
-            configStore,
-            spawn,
-            env: { ...env, ...(daemonUrl ? { FVTT_WORLD_CLI_DAEMON_URL: daemonUrl } : {}) },
-            recovery: { lastKnownInstanceId: instanceId },
-            signal: shutdown.signal
-          });
+          await ensure(instanceId);
         }
       } else {
-        await ensureDaemon({
-          configStore,
-          spawn,
-          env: { ...env, ...(daemonUrl ? { FVTT_WORLD_CLI_DAEMON_URL: daemonUrl } : {}) },
-          signal: shutdown.signal
-        });
+        await ensure();
       }
       if (closed) return;
       const options = control();
+      const previousStop = readDaemonShutdownFact(stateDir);
       const next = await clientFactory({
         ...options,
         ...clientMaxPayloadForConfig(configStore.readConfig()),
@@ -122,6 +132,7 @@ export function createMcpConnection({
         await next.close();
         return;
       }
+      shutdownAtConnect = previousStop;
       instanceId = info.instanceId;
       client = next;
       failure = null;
@@ -178,12 +189,23 @@ export function createMcpConnection({
     async info(scope) {
       await started(scope);
       const timeoutMs = Math.max(1, Math.min(DAEMON_HTTP_TIMEOUT_MS, scope.deadlineAt - Date.now()));
+      const expectedInstanceId = instanceId;
       try {
-        return await readDaemonInfo({
+        const info = await readDaemonInfo({
           ...control(),
           timeoutMs,
           ...(scope.signal ? { signal: scope.signal } : {})
         });
+        if (expectedInstanceId && info.instanceId !== expectedInstanceId)
+          throw new DaemonTransportError(
+            "DAEMON_INSTANCE_CHANGED",
+            "A different daemon answered the status request.",
+            {
+              instanceId: expectedInstanceId,
+              currentInstanceId: info.instanceId
+            }
+          );
+        return info;
       } catch (error) {
         if (scope.signal?.aborted) throw cancelled();
         throw error;
@@ -191,7 +213,7 @@ export function createMcpConnection({
     },
     async stop(scope) {
       await started(scope);
-      return stopDaemon({ ...control(), mode: "explicit" });
+      return stopDaemon({ ...control(), mode: "explicit", expectedInstanceId: instanceId ?? undefined });
     },
     async close() {
       closed = true;

@@ -49,7 +49,6 @@ export function registerMcp({ program, dependencies }: RegistrationContext) {
       const config = dependencies.configStore.readConfig();
       const daemonUrl = this.optsWithGlobals().daemonUrl as string | undefined;
       const args = [resolveCliEntry(), "bridge", "serve", "--managed"];
-      if (daemonUrl) args.push("--daemon-url", daemonUrl);
       if (options.idleMinutes !== undefined) args.push("--idle-minutes", String(options.idleMinutes));
       await startStdio({
         configStore: dependencies.configStore,

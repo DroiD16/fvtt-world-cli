@@ -18,9 +18,18 @@ import { createMcpConnection } from "../src/connection.js";
 import { guidanceForFailure, USER_GUIDANCE } from "../src/guidance.js";
 import { createMcpServer } from "../src/server.js";
 
+function readyDaemon() {
+  return {
+    daemonUrl: "ws://127.0.0.1:47833/",
+    deviceCredential: "c".repeat(43),
+    spawned: false,
+    replaced: null
+  };
+}
+
 vi.mock("fvtt-world-cli/lib", async (original) => ({
   ...(await original<typeof import("fvtt-world-cli/lib")>()),
-  ensureDaemon: vi.fn(async () => {}),
+  ensureDaemon: vi.fn(async () => readyDaemon()),
   stopDaemon: vi.fn(async () => ({ stopped: true })),
   readDaemonInfo: vi.fn(async () => {
     throw new DaemonTransportError("DAEMON_UNAVAILABLE", "HTTP control connection reset", {
@@ -90,6 +99,30 @@ describe("MCP connection daemon info read", () => {
 });
 
 describe("MCP connection ownership", () => {
+  it("keeps the original control address when the first handshake fails and config changes", async () => {
+    const config = createEmptyConfig();
+    const daemonUrl = "ws://127.0.0.1:47834/";
+    config.daemonUrl = daemonUrl;
+    vi.mocked(ensureDaemon).mockRejectedValueOnce(
+      new DaemonTransportError("DAEMON_VERSION_MISMATCH", "Version mismatch")
+    );
+    const connection = createMcpConnection({
+      spawn: vi.fn(),
+      env: {},
+      configStore: {
+        getConfigPath: () => "config.json",
+        readConfig: () => config,
+        update: () => config
+      }
+    });
+    connection.start();
+    await expect(connection.client()).rejects.toMatchObject({ code: "DAEMON_VERSION_MISMATCH" });
+    config.daemonUrl = "ws://127.0.0.1:47835/";
+    await connection.stop({ deadlineAt: Date.now() + 1000 });
+    expect(stopDaemon).toHaveBeenLastCalledWith(expect.objectContaining({ daemonUrl }));
+    await connection.close();
+  });
+
   it("closes an authenticated client when the following HTTP probe fails", async () => {
     const close = vi.fn(async () => {});
     const clientFactory = vi.fn(async () => ({ close }) as unknown as PersistentDaemonClient);
@@ -138,7 +171,7 @@ describe("MCP connection ownership", () => {
   it("rejects a call cancelled while the daemon connection is still being established", async () => {
     let finish!: () => void;
     vi.mocked(ensureDaemon).mockImplementationOnce(
-      () => new Promise((resolve) => (finish = () => resolve(undefined as never)))
+      () => new Promise((resolve) => (finish = () => resolve(readyDaemon())))
     );
     const clientFactory = vi.fn();
     const connection = createMcpConnection({
@@ -167,7 +200,7 @@ describe("MCP connection ownership", () => {
   it("answers info and stop only after the daemon start in flight finishes, and as starting at the deadline", async () => {
     let finish!: () => void;
     vi.mocked(ensureDaemon).mockImplementationOnce(
-      () => new Promise((resolve) => (finish = () => resolve(undefined as never)))
+      () => new Promise((resolve) => (finish = () => resolve(readyDaemon())))
     );
     vi.mocked(readDaemonInfo).mockClear();
     vi.mocked(stopDaemon).mockClear();
@@ -204,7 +237,7 @@ describe("MCP connection ownership", () => {
   it("answers every daemon-backed tool with the same starting error while the start outlasts the call", async () => {
     let finish!: () => void;
     vi.mocked(ensureDaemon).mockImplementationOnce(
-      () => new Promise((resolve) => (finish = () => resolve(undefined as never)))
+      () => new Promise((resolve) => (finish = () => resolve(readyDaemon())))
     );
     vi.mocked(readDaemonInfo).mockClear();
     vi.mocked(stopDaemon).mockClear();

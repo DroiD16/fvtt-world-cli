@@ -1,4 +1,5 @@
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { ERROR_CODES, PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
 
@@ -18,6 +19,7 @@ const START_POLL_MS = 100;
 
 export interface DaemonRecoveryContext {
   lastKnownInstanceId: string;
+  shutdownAtConnect?: DaemonShutdownFactReading;
 }
 
 export interface EnsureDaemonOptions {
@@ -86,6 +88,7 @@ export function assessRecovery(
       )
     };
   }
+  if (isDeepStrictEqual(reading, recovery.shutdownAtConnect)) return { verdict: "recover" };
   return {
     verdict: "diagnose",
     error: new DaemonTransportError(

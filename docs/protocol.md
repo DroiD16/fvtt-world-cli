@@ -580,9 +580,14 @@ identity, bounded waits, local save outcomes, and cached-result metadata without
 underlying mutation outcome.
 
 When the MCP server launches, it connects to the daemon and starts a managed one if none is
-running, and it reconnects the same way after an unexpected disconnect. While that connection is
-being established, `bridge_status` reports `daemon: {available: false, starting: true}`, or a
-`connectionError` with `details.starting` when the daemon answered but the connection is being
+running. It keeps the same address for command dispatch, status, stop and recovery. A status or
+stop request that finds a different daemon instance reports `DAEMON_INSTANCE_CHANGED`.
+After an unexpected disconnect, an unchanged stop record from before the connection does not
+block recovery. A deliberate stop of the connected instance still prevents restart.
+
+While the connection is being established, `bridge_status` reports
+`daemon: {available: false, starting: true}`, or a `connectionError` with `details.starting`
+when the daemon answered but the connection is being
 remade. `command_list` and `command_describe` report the policy reason `starting`, and
 `approval_await` keeps reporting `approval_pending`. `command_read`, `command_write`, `file_upload`,
 `file_download`, `pairing_open`, `bridge_stop`, and `approval_cancel` return `DAEMON_UNAVAILABLE`

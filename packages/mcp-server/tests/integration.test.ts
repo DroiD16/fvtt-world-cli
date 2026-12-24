@@ -61,11 +61,13 @@ function pending(id: string) {
 }
 
 async function fixture({
+  previousStop = false,
   bridge = true,
   managed = false,
   options = {},
   handler
 }: {
+  previousStop?: boolean;
   bridge?: boolean;
   managed?: boolean;
   options?: Omit<McpServerOptions, "connection" | "connectionOptions" | "allowedDirectories">;
@@ -75,6 +77,13 @@ async function fixture({
   cleanup.push(() => rm(scratch, { recursive: true, force: true }));
   const allowed = join(scratch, "allowed");
   await mkdir(allowed);
+  if (previousStop)
+    writeDaemonShutdownFact(scratch, {
+      instanceId: "00000000-0000-4000-8000-000000000000",
+      reason: "idle",
+      pid: 1,
+      at: new Date().toISOString()
+    });
   const config = createEmptyConfig();
   config.daemonUrl = `ws://127.0.0.1:${await freePort()}`;
   const credential = "b".repeat(43);
@@ -169,62 +178,90 @@ async function fullData(client: Client, initial: ResultEnvelope): Promise<any> {
 }
 
 describe("MCP through the authenticated daemon", () => {
-  it("reconnects after unexpected daemon loss without replaying an interrupted mutation", async () => {
-    const { client, daemon, connection, spawn, config, scratch, sockets, requests } = await fixture({
+  it("keeps status, command identity and stop on the connected daemon after a config edit", async () => {
+    const { client, daemon, config } = await fixture({ managed: true });
+    const second = createBridgeDaemon({
+      daemonUrl: `ws://127.0.0.1:${await freePort()}`,
+      config: { ...config },
       managed: true,
-      handler: () => undefined
+      stateDir: await mkdtemp(join(tmpdir(), "mcp-second-")),
+      logger: pino({ level: "silent" })
     });
-    let replacement: ReturnType<typeof createBridgeDaemon> | undefined;
-    let disappeared: Promise<void> | undefined;
-    const recoveredRequests: BridgeRequest[] = [];
-    cleanup.push(async () => {
-      await connection.close();
-      await replacement?.stop();
-    });
-    spawn.mockImplementation(async () => {
-      await disappeared;
-      replacement = createBridgeDaemon({
-        daemonUrl: config.daemonUrl,
-        config,
-        managed: true,
-        stateDir: scratch,
-        logger: pino({ level: "silent" })
-      });
-      await replacement.start();
-      const connected = await connectBridge(
-        replacement,
-        { pairingId: "pair-1", credential: "b".repeat(43), commands: [...COMMAND_NAMES] },
-        sockets
-      );
-      expect(connected.ack.ok).toBe(true);
-      connected.socket.on("message", (data) => {
-        const request = JSON.parse(data.toString()) as BridgeRequest;
-        if (request.type !== MESSAGE_TYPES.COMMAND_REQUEST) return;
-        recoveredRequests.push(request);
-        connected.socket.send(
-          JSON.stringify(response(request.id, { actor: { id: "actor-1", name: "Recovered" } }))
-        );
-      });
-    });
-    const mutation = call(client, "command_write", {
-      name: "item.create",
-      params: { data: { name: "Sword", type: "weapon" } }
-    });
-    await vi.waitFor(() =>
-      expect(requests.filter((request) => request.command === "item.create")).toHaveLength(1)
-    );
-    daemon.httpServer!.close();
-    disappeared = daemon.stop();
-    await disappeared;
-    expect((await mutation).result.isError).toBe(true);
-    await vi.waitFor(() => expect(spawn, JSON.stringify(connection.error)).toHaveBeenCalledTimes(1));
-    await connection.client();
+    cleanup.push(() => rm(second.stateDir!, { recursive: true, force: true }));
+    await second.start();
+    cleanup.push(() => second.stop());
+    config.daemonUrl = second.daemonUrl;
+    const status = await call(client, "bridge_status");
+    expect(status.envelope.data).toMatchObject({ daemon: { instanceId: daemon.instanceId } });
     const read = await call(client, "command_read", { name: "actor.get", params: { actorId: "actor-1" } });
-    expect(read.envelope.data).toEqual({ actor: { id: "actor-1", name: "Recovered" } });
-    expect(read.envelope.operation.daemonInstanceId).toBe(replacement!.instanceId);
-    expect(recoveredRequests.map((request) => request.command)).toEqual(["actor.get"]);
-    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(read.envelope.operation.daemonInstanceId).toBe(daemon.instanceId);
+    expect((await call(client, "bridge_stop")).envelope.data).toMatchObject({
+      stopped: true,
+      instanceId: daemon.instanceId
+    });
+    expect(second.state).toBe("running");
   });
+
+  it.each([false, true])(
+    "reconnects after unexpected daemon loss without replaying a mutation (older stop record: %s)",
+    async (previousStop) => {
+      const { client, daemon, connection, spawn, config, scratch, sockets, requests } = await fixture({
+        managed: true,
+        previousStop,
+        handler: () => undefined
+      });
+      let replacement: ReturnType<typeof createBridgeDaemon> | undefined;
+      let disappeared: Promise<void> | undefined;
+      const recoveredRequests: BridgeRequest[] = [];
+      cleanup.push(async () => {
+        await connection.close();
+        await replacement?.stop();
+      });
+      spawn.mockImplementation(async () => {
+        await disappeared;
+        replacement = createBridgeDaemon({
+          daemonUrl: config.daemonUrl,
+          config,
+          managed: true,
+          stateDir: scratch,
+          logger: pino({ level: "silent" })
+        });
+        await replacement.start();
+        const connected = await connectBridge(
+          replacement,
+          { pairingId: "pair-1", credential: "b".repeat(43), commands: [...COMMAND_NAMES] },
+          sockets
+        );
+        expect(connected.ack.ok).toBe(true);
+        connected.socket.on("message", (data) => {
+          const request = JSON.parse(data.toString()) as BridgeRequest;
+          if (request.type !== MESSAGE_TYPES.COMMAND_REQUEST) return;
+          recoveredRequests.push(request);
+          connected.socket.send(
+            JSON.stringify(response(request.id, { actor: { id: "actor-1", name: "Recovered" } }))
+          );
+        });
+      });
+      const mutation = call(client, "command_write", {
+        name: "item.create",
+        params: { data: { name: "Sword", type: "weapon" } }
+      });
+      await vi.waitFor(() =>
+        expect(requests.filter((request) => request.command === "item.create")).toHaveLength(1)
+      );
+      daemon.httpServer!.close();
+      disappeared = daemon.stop();
+      await disappeared;
+      expect((await mutation).result.isError).toBe(true);
+      await vi.waitFor(() => expect(spawn, JSON.stringify(connection.error)).toHaveBeenCalledTimes(1));
+      await connection.client();
+      const read = await call(client, "command_read", { name: "actor.get", params: { actorId: "actor-1" } });
+      expect(read.envelope.data).toEqual({ actor: { id: "actor-1", name: "Recovered" } });
+      expect(read.envelope.operation.daemonInstanceId).toBe(replacement!.instanceId);
+      expect(recoveredRequests.map((request) => request.command)).toEqual(["actor.get"]);
+      expect(spawn).toHaveBeenCalledTimes(1);
+    }
+  );
 
   it("reconnects to the still-running daemon when an older instance's stop record is on disk", async () => {
     const { client, daemon, connection, spawn, scratch } = await fixture({ managed: true });

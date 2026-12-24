@@ -16,6 +16,7 @@ const STOP_POLL_MS = 100;
 
 export interface StopDaemonOptions extends DaemonControlOptions {
   mode?: "ifIdle" | "explicit";
+  expectedInstanceId?: string;
   stopTimeoutMs?: number;
   pollMs?: number;
   signal?: AbortSignal;
@@ -115,6 +116,7 @@ export async function stopDaemon({
   daemonUrl,
   deviceCredential,
   mode = "explicit",
+  expectedInstanceId,
   timeoutMs,
   stopTimeoutMs = DAEMON_STOP_TIMEOUT_MS,
   pollMs = STOP_POLL_MS,
@@ -124,6 +126,13 @@ export async function stopDaemon({
   const startedAt = Date.now();
   const deadline = createDeadline(stopTimeoutMs);
   const info = await readDaemonInfo(boundedControl(control, deadline));
+
+  if (expectedInstanceId !== undefined && info.instanceId !== expectedInstanceId)
+    throw new DaemonTransportError(
+      ERROR_CODES.DAEMON_INSTANCE_CHANGED,
+      "A different daemon now answers at this address. No stop was requested.",
+      { instanceId: expectedInstanceId, currentInstanceId: info.instanceId }
+    );
 
   let reason: StopDaemonResult["reason"] =
     info.stopReason ?? (mode === "ifIdle" ? "replacement" : "explicit");

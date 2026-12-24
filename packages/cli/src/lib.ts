@@ -13,6 +13,7 @@ export {
   createEmptyConfig,
   getDefaultCliConfigPath,
   resolveRemoteCommandConfig,
+  selectClientDaemonUrl,
   type CliConfigStore
 } from "./config.js";
 export { localErrorEnvelope, localSuccessEnvelope } from "./envelopes.js";

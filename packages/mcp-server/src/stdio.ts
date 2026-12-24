@@ -15,7 +15,11 @@ export interface StdioOptions {
 export async function startStdio(options: StdioOptions) {
   const env = options.env ?? process.env;
   const configStore = options.configStore ?? createCliConfigStore();
-  const spawn = createDetachedDaemonSpawner({ ...options.daemonCommand, env });
+  const spawn = createDetachedDaemonSpawner({
+    command: options.daemonCommand.command,
+    args: ({ daemonUrl }) => [...options.daemonCommand.args, "--daemon-url", daemonUrl],
+    env
+  });
   let server: Awaited<ReturnType<typeof createMcpServer>> | undefined;
   let closing: Promise<void> | undefined;
   let resolveClosed: () => void = () => {};
