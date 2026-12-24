@@ -24,10 +24,6 @@ const TOKEN = "Token";
 export function createSceneTokenHandlers() {
   const placeables = createScenePlaceableHandlers({
     type: TOKEN,
-    prefix: "scene.token",
-    idField: "tokenId",
-    resultKey: "token",
-    pluralKey: "tokens",
     notFoundCode: ERROR_CODES.TOKEN_NOT_FOUND,
     serialize: (document, params) => serializeToken(document, { include: params?.include }),
     serializeSummary: (document, params) => serializeTokenSummary(document, { include: params?.include }),
@@ -41,8 +37,7 @@ export function createSceneTokenHandlers() {
         params.placement
       ),
 
-    summarize: (document) => ({ name: tokenName(document) }),
-    omitVerbs: ["get"]
+    summarize: (document) => ({ name: tokenName(document) })
   });
 
   return {
@@ -55,20 +50,6 @@ export function createSceneTokenHandlers() {
         ...result,
         warning:
           "Each element was prepared against the scene as it is now. The write prepares each token again after the tokens before it are placed, so appended numbers advance and random adjectives and images are drawn again; the created names can differ from these."
-      };
-    },
-
-    async "scene.token.get"(params) {
-      const { document } = getSceneEmbeddedById(
-        params.sceneId,
-        TOKEN,
-        params.tokenId,
-        ERROR_CODES.TOKEN_NOT_FOUND,
-        "tokenId"
-      );
-      return {
-        sceneId: params.sceneId,
-        token: serializeToken(document, { include: params.include })
       };
     },
 

@@ -5,13 +5,9 @@ import { createScenePlaceableHandlers } from "./scene-placeables.js";
 export function createSceneLightHandlers() {
   return createScenePlaceableHandlers({
     type: "AmbientLight",
-    prefix: "scene.light",
-    idField: "lightId",
-    resultKey: "light",
-    pluralKey: "lights",
     notFoundCode: ERROR_CODES.LIGHT_NOT_FOUND,
-    serialize: (document) => serializeAmbientLight(document),
-    serializeSummary: (document) => serializeAmbientLightSummary(document),
+    serialize: serializeAmbientLight,
+    serializeSummary: serializeAmbientLightSummary,
     summarize: (document) => ({ name: placeableName(document) })
   });
 }

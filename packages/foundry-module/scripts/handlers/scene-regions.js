@@ -248,16 +248,11 @@ export function createSceneRegionHandlers() {
   return {
     ...createScenePlaceableHandlers({
       type: REGION,
-      prefix: "scene.region",
-      idField: "regionId",
-      resultKey: "region",
-      pluralKey: "regions",
       notFoundCode: ERROR_CODES.REGION_NOT_FOUND,
       serialize: (document) => serializeRegion(document),
       serializeSummary: (document) => serializeRegionSummary(document),
       listFilter: (regions, params) => filterByName(regions, params.name),
-      summarize: (document) => ({ name: placeableName(document) }),
-      omitVerbs: ["create", "update", "clone"]
+      summarize: (document) => ({ name: placeableName(document) })
     }),
 
     async "scene.region.create"(params) {

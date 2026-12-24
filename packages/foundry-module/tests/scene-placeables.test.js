@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { COMMAND_NAMES } from "../scripts/generated/protocol.js";
 import { installFakeFoundry } from "./helpers/fake-foundry.js";
-import { createScenePlaceableHandlers } from "../scripts/handlers/scene-placeables.js";
 import { createSceneDrawingHandlers } from "../scripts/handlers/scene-drawings.js";
 import { createSceneLevelHandlers } from "../scripts/handlers/scene-levels.js";
 import { createSceneLightHandlers } from "../scripts/handlers/scene-lights.js";
@@ -41,17 +40,6 @@ function directVerbs(names, prefix) {
     .sort();
 }
 
-const probeConfig = {
-  type: "Wall",
-  prefix: "scene.wall",
-  idField: "wallId",
-  resultKey: "wall",
-  pluralKey: "walls",
-  notFoundCode: "WALL_NOT_FOUND",
-  serialize: (document) => document,
-  serializeSummary: (document) => document
-};
-
 describe("scene placeable handler factory", () => {
   it("covers every scene placeable family the protocol registry declares", () => {
     expect(registryPlaceablePrefixes).toEqual(Object.keys(FAMILY_FACTORIES).sort());
@@ -60,24 +48,6 @@ describe("scene placeable handler factory", () => {
   it.each(registryPlaceablePrefixes)("registers exactly the verbs %s declares", (prefix) => {
     const handlers = FAMILY_FACTORIES[prefix]();
     expect(directVerbs(Object.keys(handlers), prefix)).toEqual(directVerbs(COMMAND_NAMES, prefix));
-  });
-
-  it("registers the CRUD and batch verbs for a family that overrides nothing", () => {
-    expect(Object.keys(createScenePlaceableHandlers(probeConfig)).sort()).toEqual(
-      directVerbs(COMMAND_NAMES, "scene.wall")
-    );
-  });
-
-  it("leaves omitted verbs to the family so it can implement them itself", () => {
-    const omitted = ["create", "update"];
-    const generated = Object.keys(createScenePlaceableHandlers({ ...probeConfig, omitVerbs: omitted }));
-    expect(generated).not.toContain("scene.wall.create");
-    expect(generated).not.toContain("scene.wall.update");
-    expect(generated.sort()).toEqual(
-      directVerbs(COMMAND_NAMES, "scene.wall").filter(
-        (name) => !omitted.some((verb) => name === `scene.wall.${verb}`)
-      )
-    );
   });
 });
 

@@ -17,13 +17,9 @@ function assertLevelsRemain(scene, ids) {
 export function createSceneLevelHandlers() {
   return createScenePlaceableHandlers({
     type: "Level",
-    prefix: "scene.level",
-    idField: "levelId",
-    resultKey: "level",
-    pluralKey: "levels",
     notFoundCode: ERROR_CODES.LEVEL_NOT_FOUND,
-    serialize: (document) => serializeLevel(document),
-    serializeSummary: (document) => serializeLevelSummary(document),
+    serialize: serializeLevel,
+    serializeSummary: serializeLevelSummary,
     assertSupported: () => assertLevelsSupported({ family: "scene.level" }),
     assertDeleteAllowed: assertLevelsRemain,
     summarize: (document) => ({ name: placeableName(document) })

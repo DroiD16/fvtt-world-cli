@@ -5,13 +5,9 @@ import { createScenePlaceableHandlers } from "./scene-placeables.js";
 export function createSceneDrawingHandlers() {
   return createScenePlaceableHandlers({
     type: "Drawing",
-    prefix: "scene.drawing",
-    idField: "drawingId",
-    resultKey: "drawing",
-    pluralKey: "drawings",
     notFoundCode: ERROR_CODES.DRAWING_NOT_FOUND,
-    serialize: (document) => serializeDrawing(document),
-    serializeSummary: (document) => serializeDrawingSummary(document),
+    serialize: serializeDrawing,
+    serializeSummary: serializeDrawingSummary,
     summarize: (document) => ({ name: placeableName(document) })
   });
 }

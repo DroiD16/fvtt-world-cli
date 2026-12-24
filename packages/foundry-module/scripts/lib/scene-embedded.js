@@ -42,7 +42,7 @@ export function previewSceneEmbeddedCreate(scene, type, data) {
  */
 export function previewPreparedSceneEmbeddedCreate(scene, type, preparedData) {
   return previewDocumentCreate(
-    resolveEmbeddedDocumentClass(sceneEmbeddedCollection(scene, type), type),
+    resolveEmbeddedDocumentClass(getSceneEmbeddedCollection(scene, type), type),
     preparedData,
     {
       parent: scene
@@ -55,7 +55,8 @@ export function previewPreparedSceneEmbeddedCreate(scene, type, preparedData) {
  * @param {string} type
  */
 export function getSceneEmbeddedCollection(scene, type) {
-  return sceneEmbeddedCollection(scene, type);
+  const key = SCENE_PLACEABLE_KEYS[type];
+  return key ? (scene[`${key}s`] ?? null) : null;
 }
 
 export async function createSceneEmbeddedMany(scene, type, payloads) {
@@ -79,36 +80,18 @@ export async function deleteSceneEmbeddedMany(scene, type, ids) {
   return scene.deleteEmbeddedDocuments(type, ids, { render: true });
 }
 
-const SCENE_EMBEDDED_COLLECTIONS = Object.freeze({
-  Token: "tokens",
-  Tile: "tiles",
-  AmbientSound: "sounds",
-  Wall: "walls",
-  Note: "notes",
-  Drawing: "drawings",
-  AmbientLight: "lights",
-  MeasuredTemplate: "templates",
-  Region: "regions",
-  Level: "levels"
+export const SCENE_PLACEABLE_KEYS = Object.freeze({
+  Token: "token",
+  Tile: "tile",
+  AmbientSound: "sound",
+  Wall: "wall",
+  Note: "note",
+  Drawing: "drawing",
+  AmbientLight: "light",
+  MeasuredTemplate: "template",
+  Region: "region",
+  Level: "level"
 });
-
-const SCENE_EMBEDDED_LIST_COMMANDS = Object.freeze({
-  Token: "scene.token.list",
-  Tile: "scene.tile.list",
-  AmbientSound: "scene.sound.list",
-  Wall: "scene.wall.list",
-  Note: "scene.note.list",
-  Drawing: "scene.drawing.list",
-  AmbientLight: "scene.light.list",
-  MeasuredTemplate: "scene.template.list",
-  Region: "scene.region.list",
-  Level: "scene.level.list"
-});
-
-function sceneEmbeddedCollection(scene, type) {
-  const property = SCENE_EMBEDDED_COLLECTIONS[type];
-  return property ? (scene[property] ?? null) : null;
-}
 
 export function assertSceneTemplatesSupported(scene) {
   const source = typeof scene?.toObject === "function" ? scene.toObject() : scene;
@@ -176,7 +159,7 @@ function assertPlaceableLevelFieldsSupported(type, data) {
   throw createBridgeError(
     ERROR_CODES.UNSUPPORTED_OPERATION,
     `Placeable level membership exists only on Foundry v14 and later: ${type} documents on this Foundry version have no \`level\` or \`levels\` field, and Foundry would silently discard the value. Remove ${fields.join(" and ")} from the data; on v13 every placeable belongs to the scene's single map. Nothing was written`,
-    { family: SCENE_EMBEDDED_LIST_COMMANDS[type].slice(0, -".list".length), fields }
+    { family: `scene.${SCENE_PLACEABLE_KEYS[type]}`, fields }
   );
 }
 
@@ -217,10 +200,10 @@ export function resolveSceneLevel(scene, levelId, command) {
 
 export function getSceneEmbeddedById(sceneId, type, embeddedId, notFoundCode, idField) {
   const scene = getSceneById(sceneId);
-  const document = sceneEmbeddedCollection(scene, type)?.get?.(embeddedId) ?? null;
+  const document = getSceneEmbeddedCollection(scene, type)?.get?.(embeddedId) ?? null;
   if (!document) {
-    const listCommand = SCENE_EMBEDDED_LIST_COMMANDS[type];
-    const hint = listCommand ? `; use ${listCommand} to find valid ids` : "";
+    const key = SCENE_PLACEABLE_KEYS[type];
+    const hint = key ? `; use scene.${key}.list to find valid ids` : "";
     throw createBridgeError(notFoundCode, `${type} ${embeddedId} was not found${hint}`, {
       sceneId,
       [idField]: embeddedId
@@ -322,7 +305,7 @@ export async function updateSceneEmbedded(
     details: { sceneId, [idField]: embeddedId }
   });
 
-  return sceneEmbeddedCollection(scene, type).get(embeddedId);
+  return getSceneEmbeddedCollection(scene, type).get(embeddedId);
 }
 
 export async function deleteSceneEmbedded(
