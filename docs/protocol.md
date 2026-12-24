@@ -651,7 +651,11 @@ pending fields and uses the same file-path omission rule as delivery. The 1,024-
 does not guarantee that every command or key can be admitted.
 
 Download continuation ids have the reserved `mcp-download-` prefix followed by a UUID. They are
-valid only in their creating MCP process. The local adapter codes are
+valid only in their creating MCP process. Once a download finishes, it frees its slot and
+discards the file content. The process keeps the last 100 download continuation results for
+up to 15 minutes. Asking again returns the saved outcome without writing the file again.
+After eviction or expiry, check the destination before starting a new download.
+The local adapter codes are
 `MCP_OPERATION_CONTEXT_LOST`, `MCP_OPERATION_LIMIT`, `MCP_LOCAL_WRITE_IN_PROGRESS`,
 `LOCAL_FILE_EXISTS`, `LOCAL_PATH_CHANGED`, and `LOCAL_FILE_WRITE_FAILED`; they describe the entire
 download, not the success of its managed read.

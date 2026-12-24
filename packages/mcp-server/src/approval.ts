@@ -27,7 +27,7 @@ export interface OperationResult {
 }
 interface Context {
   identity: Operation;
-  response?: CommandResponseEnvelope;
+  continuationIssued?: boolean;
   pending?: ReturnType<typeof readPendingApproval>;
   wait?: ApprovalWait;
   approvalOutcome?: ApprovalOutcome;
@@ -70,6 +70,7 @@ export function createApprovalManager(
   { maxContexts = 100, results }: { maxContexts?: number; results?: ResultStore } = {}
 ) {
   const contexts = new Map<string, Context>();
+  const completedDownloads = new Map<string, { final: OperationResult; expiresAt: number }>();
   const active = new Set<Context>();
   const send = async (request: {
     command: string;
@@ -84,6 +85,8 @@ export function createApprovalManager(
   function prune() {
     for (const [id, context] of contexts)
       if (context.expiresAt < Date.now() && !context.writing) contexts.delete(id);
+    for (const [id, result] of completedDownloads)
+      if (result.expiresAt < Date.now()) completedDownloads.delete(id);
   }
   function pendingResult(context: Context): OperationResult {
     const pending = {
@@ -139,6 +142,14 @@ export function createApprovalManager(
     };
     context.expiresAt = Date.now() + RETENTION_MS;
     context.owned = false;
+    if (context.adapterId && contexts.get(context.adapterId) === context) {
+      contexts.delete(context.adapterId);
+      if (context.continuationIssued || context.pending) {
+        if (completedDownloads.size >= maxContexts)
+          completedDownloads.delete(completedDownloads.keys().next().value!);
+        completedDownloads.set(context.adapterId, { final: context.final, expiresAt: context.expiresAt });
+      }
+    }
     return context.final;
   }
   async function finish(
@@ -146,7 +157,6 @@ export function createApprovalManager(
     response: CommandResponseEnvelope,
     call: Call
   ): Promise<OperationResult> {
-    context.response = response;
     if (!response.ok || !context.finalize) return settle(context, response);
     if (!context.writing && !context.final) {
       context.writing = context
@@ -164,7 +174,9 @@ export function createApprovalManager(
         });
     }
     if (context.writing) await untilAborted(context.writing, call.signal);
-    return context.final ?? pendingResult(context);
+    if (context.final) return context.final;
+    context.continuationIssued = true;
+    return pendingResult(context);
   }
   function attachPending(context: Context, response: CommandResponseEnvelope) {
     const pending = readPendingApproval(response);
@@ -175,7 +187,6 @@ export function createApprovalManager(
       return known;
     }
     context.pending = pending;
-    context.response = response;
     context.wait = createApprovalWait({ pendingResponse: response, send })!;
     context.owned = response.error?.details?.createdForRequest === true;
     context.expiresAt = Math.max(Date.now(), pending.expiresAt) + RETENTION_MS;
@@ -198,6 +209,8 @@ export function createApprovalManager(
     prune();
     const known = contexts.get(approvalId);
     if (known) return known;
+    const completed = completedDownloads.get(approvalId);
+    if (completed) return { ...completed, identity: completed.final.operation, owned: false };
     if (approvalId.startsWith(ADAPTER_PREFIX))
       throw new McpAdapterError(
         "MCP_OPERATION_CONTEXT_LOST",
@@ -253,6 +266,7 @@ export function createApprovalManager(
       };
       if (options.finalize) {
         context.adapterId = ADAPTER_PREFIX + randomUUID();
+        contexts.set(context.adapterId, context);
       }
       active.add(context);
       let dispatched = false;
@@ -280,7 +294,6 @@ export function createApprovalManager(
               pending: { approvalId: "A".repeat(22), expiresAt: Number.MAX_SAFE_INTEGER, command }
             }).operation
           );
-          if (context.adapterId) contexts.set(context.adapterId, context);
           dispatched = true;
           const dispatch = (sendCall: Call, warnTimeout?: false) =>
             client.send({
@@ -318,6 +331,7 @@ export function createApprovalManager(
             };
           return settle(context, envelope);
         } finally {
+          if (!dispatched && context.adapterId) contexts.delete(context.adapterId);
           active.delete(context);
         }
       });

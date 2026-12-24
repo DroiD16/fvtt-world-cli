@@ -288,6 +288,49 @@ describe("MCP approval continuation", () => {
       approval: { approvalId, outcome: "approved" }
     });
   });
+  it("releases the download slot after success, failed reads and failed saves", async () => {
+    const send = vi.fn(async () => localSuccessEnvelope({ content: "YWJj" }));
+    const manager = createApprovalManager(harness(send), { maxContexts: 1 });
+    const finalize = vi.fn(async () => ({ destinationPath: "destination", size: 3 }));
+    const download = () => manager.execute("file.read", {}, scope(), { tool: "file_download", finalize });
+    expect((await download()).data).toEqual({ destinationPath: "destination", size: 3 });
+    send.mockResolvedValueOnce(localErrorEnvelope("DOCUMENT_NOT_FOUND", "Missing"));
+    expect((await download()).isError).toBe(true);
+    finalize.mockRejectedValueOnce(new Error("Cannot save"));
+    expect((await download()).isError).toBe(true);
+    expect((await manager.execute("actor.get", {}, scope())).operation.status).toBe("succeeded");
+    expect(finalize).toHaveBeenCalledTimes(2);
+  });
+  it("retains only the newest completed download continuations separately from active work", async () => {
+    vi.useFakeTimers();
+    const send = vi.fn(async ({ command }) =>
+      command === "file.read"
+        ? pending()
+        : localSuccessEnvelope({
+            status: "resolved",
+            outcome: "approved",
+            response: localSuccessEnvelope({ content: "YWJj" })
+          })
+    );
+    const manager = createApprovalManager(harness(send), { maxContexts: 1 });
+    const finalize = vi.fn(async () => ({ destinationPath: "destination", size: 3 }));
+    const download = () => manager.execute("file.read", {}, scope(), { tool: "file_download", finalize });
+    const first = download();
+    await expect(download()).rejects.toMatchObject({ code: "MCP_OPERATION_LIMIT" });
+    const firstId = ((await first).operation.approval as { approvalId: string }).approvalId;
+    expect(await manager.await(firstId, scope())).toEqual(await first);
+    const second = await download();
+    const secondId = (second.operation.approval as { approvalId: string }).approvalId;
+    await expect(manager.await(firstId, scope())).rejects.toMatchObject({
+      code: "MCP_OPERATION_CONTEXT_LOST"
+    });
+    expect(await manager.cancel(secondId, scope())).toEqual(second);
+    await vi.advanceTimersByTimeAsync(15 * 60_000 + 1);
+    await expect(manager.await(secondId, scope())).rejects.toMatchObject({
+      code: "MCP_OPERATION_CONTEXT_LOST"
+    });
+    expect(finalize).toHaveBeenCalledTimes(2);
+  });
   it("uses one download write across concurrent awaits and rejects lost adapter contexts", async () => {
     vi.useFakeTimers();
     let finishWrite: (value: unknown) => void = () => {};
