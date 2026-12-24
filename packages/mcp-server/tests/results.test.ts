@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { RENDERED_IMAGE_MAX_BYTES, SCENE_THUMBNAIL_RESPONSE_MAX_BYTES } from "@fvtt-world-cli/protocol";
 
 import { ResultStore, resultByteLength, type McpToolResult } from "../src/results.js";
 
@@ -18,6 +19,61 @@ function envelope(result: McpToolResult) {
 }
 
 describe("MCP result delivery", () => {
+  it("caches only the metadata and keeps the image on the original response", () => {
+    const store = new ResultStore({ inlineResultBytes: 1024 });
+    const result = store.deliver(
+      { command: "scene.snapshot", status: "succeeded" },
+      {
+        image: { dataUrl: "data:image/png;base64,QUJD", width: 512 },
+        other: "x".repeat(2000)
+      }
+    );
+    expect(result.content[1]).toEqual({ type: "image", mimeType: "image/png", data: "QUJD" });
+    const resultId = result.structuredContent.delivery.resultId!;
+    const page = store.fetch({ resultId, pointer: "/image" });
+    expect(page.content).toHaveLength(1);
+    expect(envelope(page).delivery.preview).toBe('{"width":512}');
+  });
+
+  it("leaves files, unrelated data URLs, errors and thumbnails without an image alone", () => {
+    const store = new ResultStore();
+    const image = { dataUrl: "data:image/png;base64,QUJD" };
+    for (const [command, data, isError] of [
+      ["file.read", { encoding: "base64", content: "QUJD" }, false],
+      ["macro.execute", { image }, false],
+      ["canvas.capture", { error: { details: { image } } }, true],
+      ["scene.thumbnail.generate", { thumbnail: { thumb: null } }, false]
+    ] as const) {
+      const result = store.deliver({ command, status: isError ? "failed" : "succeeded" }, data, isError);
+      expect(result.content).toHaveLength(1);
+      expect(result.structuredContent.data).toEqual(data);
+    }
+  });
+
+  it("rejects malformed or oversized image blocks before caching", () => {
+    const store = new ResultStore();
+    for (const [command, data] of [
+      ["canvas.capture", { image: { dataUrl: "data:image/png;base64,???" } }],
+      ["scene.snapshot", { image: { dataUrl: "data:text/html;base64,QUJD" } }],
+      [
+        "scene.snapshot",
+        {
+          image: {
+            dataUrl: "data:image/png;base64," + Buffer.alloc(RENDERED_IMAGE_MAX_BYTES + 1).toString("base64")
+          }
+        }
+      ],
+      [
+        "scene.thumbnail.generate",
+        { thumbnail: { thumb: "data:image/webp;base64," + "A".repeat(SCENE_THUMBNAIL_RESPONSE_MAX_BYTES) } }
+      ]
+    ]) {
+      expect(() => store.deliver({ command, status: "succeeded" }, data)).toThrow(
+        expect.objectContaining({ code: "MCP_INVALID_IMAGE" })
+      );
+    }
+  });
+
   it("preserves operation outcomes and errors in complete inline envelopes", () => {
     const store = new ResultStore({ inlineResultBytes: 1024 });
     for (const outcome of ["complete", "partial", "indeterminate"]) {

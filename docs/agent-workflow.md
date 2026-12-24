@@ -95,10 +95,10 @@ and `canvas.pan` move the screen of a GM who may be working in it; restore the v
 
 Verify changes with fresh reads, especially for open schemas, bulk operations, and actions.
 Values requested through include flags may be derived or version-dependent; write them only when
-explicitly accepted by the update schema. Where the interface saves images (CLI `--out`), check
-placed or moved placeables with `scene.snapshot` and look at the image: it draws the scene's
-documents over the map and writes nothing. To judge lighting or vision, use `canvas.capture`, which
-captures the GM client's view. Over MCP, verify placement with reads.
+explicitly accepted by the update schema. Check placement with `scene.snapshot`. It draws the
+scene's documents over the map and writes nothing. To judge lighting or vision, use
+`canvas.capture` for the GM client's view. Both return `view` and `transform`. Convert image pixels
+to canvas coordinates with `x = (pixelX - offsetX) / scale` and the same formula for y.
 
 Macros can change state before throwing. A macro that catches its errors can return null without
 proving success. Verify its effects. A macro timeout, including the daemon's forward timeout
@@ -203,9 +203,10 @@ The cache is process-local, expires, and has size limits. A missing cached resul
 successful write. Recover information with reads; never repeat a mutation just to refill the cache.
 A result too large to cache still preserves the reported outcome and its limitations.
 
-`scene.snapshot` and `canvas.capture` return the image as a base64 data URL of up to 8 MiB in
-`image.dataUrl`. The CLI saves it to a file. Over MCP the image is not viewable: do not fetch
-`image.dataUrl`; fetch only the other fields of the cached result by JSON Pointer.
+For `scene.snapshot` and `canvas.capture`, open the CLI's `image.path` or inspect the MCP image
+block in the completed call. Request a smaller `size` if the client cannot display a large image.
+`scene.thumbnail.generate` saves a thumbnail in Foundry. Set `includeThumb: true` to see it in
+the MCP response. `result_fetch` retrieves only the accompanying JSON.
 
 CLI examples: targeted `jq` projections, filtered `list`, bounded `get-many`, and independent
 `exec --stdin` NDJSON requests. Judge each batch response separately.

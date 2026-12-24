@@ -367,8 +367,12 @@ release. [Connect an MCP app](getting-started.md#connect-an-mcp-app) shows the c
 `--allow-dir <path>` is repeatable and grants local file access beneath each selected directory.
 Explicit flags replace the optional `fileSourceDirectories` array in the local config. No
 directories means no local listing, upload, or download tools. `--inline-result-bytes <bytes>` sets
-the inline response budget, 32 KiB (32,768 bytes) by default; `--idle-minutes <minutes>` sets the
+the inline JSON budget, 32 KiB by default. `--idle-minutes <minutes>` sets the
 managed daemon's idle grace when starting it.
+
+`scene.snapshot` and `canvas.capture` return an MCP image block alongside the JSON metadata.
+`scene.thumbnail.generate` includes the image when you set `includeThumb: true` on a real write.
+These images have separate [size limits](protocol.md#mcp-adapter) and need no local directory.
 
 The tools are:
 

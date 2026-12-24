@@ -631,9 +631,18 @@ error. Cached delivery replaces `data` with `resultId`, UTF-8 `byteLength`, a te
 retains the operation outcome when its payload exceeds cache capacity. Cached data expires after
 15 minutes and the process retains at most 50 results and 64 MiB.
 `inlineResultBytes` bounds the serialized tool result, including its text copy, structured content,
-and server identity metadata. It excludes the outer JSON-RPC message framing. The default is
+and server identity metadata. It excludes the image block and outer JSON-RPC framing. The default is
 32 KiB (32,768 bytes), and `mcp serve --inline-result-bytes` overrides it. Because the result
 appears twice, command data fits inline at the default only up to roughly 14 KiB.
+
+For `scene.snapshot` and `canvas.capture`, MCP moves `image.dataUrl` into a second `content` block
+of type `image`. It carries the MIME type in `mimeType` and the base64 body in `data`. The decoded
+image can be up to 8 MiB. For `scene.thumbnail.generate`, MCP moves a non-null `thumbnail.thumb`
+into the same kind of block. The thumbnail data URL can be up to 1 MiB. The JSON retains the
+other fields, including the saved thumbnail path or the capture's `view` and `transform`.
+The call that completes the operation returns the image, including an `approval_await` that
+resumes it in the same process. Only the JSON goes into the result cache. An invalid or oversized
+image produces `delivery.mode: unavailable` with `reason: MCP_INVALID_IMAGE`.
 
 A delivery error after completion also returns `delivery.mode: unavailable`, with the delivery
 error code in `reason`. It preserves the operation's status, outcome, correlation and confirmation;

@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { SERVER_INFO_META_KEY } from "@modelcontextprotocol/server";
-import { PROTOCOL_VERSION } from "@fvtt-world-cli/protocol";
+import { SERVER_INFO_META_KEY, type ImageContent } from "@modelcontextprotocol/server";
+import {
+  PROTOCOL_VERSION,
+  RENDERED_IMAGE_MAX_BYTES,
+  SCENE_THUMBNAIL_RESPONSE_MAX_BYTES
+} from "@fvtt-world-cli/protocol";
 
 import { McpAdapterError } from "./errors.js";
 
@@ -29,7 +33,7 @@ export interface ResultEnvelope {
 
 export interface McpToolResult {
   [key: string]: unknown;
-  content: Array<{ type: "text"; text: string }>;
+  content: [{ type: "text"; text: string }, ...ImageContent[]];
   structuredContent: ResultEnvelope & Record<string, unknown>;
   isError?: boolean;
 }
@@ -108,6 +112,33 @@ function cloneOperation(operation: Operation): Operation {
   return JSON.parse(JSON.stringify(operation)) as Operation;
 }
 
+function imageBlock(url: unknown, thumbnail: boolean): ImageContent {
+  const invalid = () =>
+    new McpAdapterError("MCP_INVALID_IMAGE", "The command returned an invalid or oversized image.");
+  if (typeof url !== "string" || (thumbnail && url.length > SCENE_THUMBNAIL_RESPONSE_MAX_BYTES))
+    throw invalid();
+  const header = /^data:(image\/(?:png|webp|jpeg));base64,/u.exec(url);
+  if (!header) throw invalid();
+  const data = url.slice(header[0].length);
+  const size = Buffer.byteLength(data, "base64");
+  if (!size || size > RENDERED_IMAGE_MAX_BYTES || Buffer.from(data, "base64").toString("base64") !== data)
+    throw invalid();
+  return { type: "image", mimeType: header[1], data };
+}
+
+function separateImage(command: unknown, data: unknown) {
+  const result = data as { image?: { dataUrl?: unknown }; thumbnail?: { thumb?: unknown } };
+  if (command === "scene.snapshot" || command === "canvas.capture") {
+    const { dataUrl, ...image } = result?.image ?? {};
+    return { data: { ...result, image }, block: imageBlock(dataUrl, false) };
+  }
+  if (command === "scene.thumbnail.generate" && result?.thumbnail?.thumb != null) {
+    const { thumb, ...thumbnail } = result.thumbnail;
+    return { data: { ...result, thumbnail }, block: imageBlock(thumb, true) };
+  }
+  return undefined;
+}
+
 export class ResultStore {
   readonly inlineResultBytes: number;
   private readonly maxEntries: number;
@@ -141,6 +172,13 @@ export class ResultStore {
   }
 
   deliver(operation: Operation, data: unknown, isError = false): McpToolResult {
+    const image = !isError && operation.status === "succeeded" && separateImage(operation.command, data);
+    const result = this.deliverJson(operation, image ? image.data : data, isError);
+    if (image) result.content.push(image.block);
+    return result;
+  }
+
+  private deliverJson(operation: Operation, data: unknown, isError: boolean): McpToolResult {
     const source = cloneOperation(operation);
     const json = JSON.stringify(data ?? null);
     const inline = wrap({ operation: source, data: JSON.parse(json), delivery: { mode: "inline" } }, isError);

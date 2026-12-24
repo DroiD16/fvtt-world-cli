@@ -33,7 +33,10 @@ export function registerMcp({ program, dependencies }: RegistrationContext) {
       (value: string, previous: string[] = []) => [...previous, value]
     )
     .addOption(
-      new Option("--inline-result-bytes <bytes>", "Maximum inline result size").argParser(parsePositiveInt)
+      new Option(
+        "--inline-result-bytes <bytes>",
+        "Maximum inline result size excluding image blocks"
+      ).argParser(parsePositiveInt)
     )
     .addOption(
       new Option("--idle-minutes <minutes>", "Managed daemon idle grace").argParser(parsePositiveInt)

@@ -112,7 +112,7 @@ command mcp serve
   aliases=[]
   summary=Serve MCP over stdio; stdout is reserved for MCP messages
   opt --allow-dir <path> | parser=<anonymous> | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Allow local file access beneath this directory (repeatable)
-  opt --inline-result-bytes <bytes> | parser=parsePositiveInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Maximum inline result size
+  opt --inline-result-bytes <bytes> | parser=parsePositiveInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Maximum inline result size excluding image blocks
   opt --idle-minutes <minutes> | parser=parsePositiveInt | conflicts=[] | choices=- | required=false | hidden=false | default=- | help=Managed daemon idle grace
 
 command commands

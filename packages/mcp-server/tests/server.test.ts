@@ -68,6 +68,81 @@ async function harness(
 }
 
 describe("MCP tools", () => {
+  it.each([
+    ["scene.snapshot", "image/webp", "2025-11-25"],
+    ["canvas.capture", "image/png", "2026-07-28"]
+  ] as const)("returns %s as a native image outside the JSON budget", async (name, mimeType, revision) => {
+    const { client, send } = await harness(DEFAULT_INLINE_RESULT_BYTES, revision);
+    const bytes = Buffer.alloc(DEFAULT_INLINE_RESULT_BYTES, 7).toString("base64");
+    const metadata = {
+      sceneId: "s",
+      image: { width: 1024, height: 768, mimeType, sizeBytes: DEFAULT_INLINE_RESULT_BYTES },
+      view: { x: 200, y: 120, width: 2048, height: 1536 },
+      transform: { scale: 0.5, offsetX: -100, offsetY: -60 }
+    };
+    send.mockResolvedValue(
+      localSuccessEnvelope({
+        ...metadata,
+        image: { ...metadata.image, dataUrl: `data:${mimeType};base64,${bytes}` }
+      })
+    );
+    const result = await client.callTool({
+      name: "command_read",
+      arguments: { name, params: name === "scene.snapshot" ? { sceneId: "s" } : { format: "png" } }
+    });
+    expect(result.structuredContent).toEqual({
+      operation: expect.objectContaining({ command: name }),
+      data: metadata,
+      delivery: { mode: "inline" }
+    });
+    expect(result.content).toEqual([
+      { type: "text", text: JSON.stringify(result.structuredContent) },
+      { type: "image", mimeType, data: bytes }
+    ]);
+  });
+  it("keeps the saved thumbnail path and sends the image when approval completes", async () => {
+    const { client, send } = await harness();
+    const approvalId = "T".repeat(22);
+    const name = "scene.thumbnail.generate";
+    send.mockResolvedValueOnce(
+      localErrorEnvelope("APPROVAL_PENDING", "Waiting for GM", {
+        approvalId,
+        command: name,
+        expiresAt: Date.now() + 60000
+      })
+    );
+    send.mockResolvedValue(localSuccessEnvelope({ status: "pending" }));
+    const pending = await client.callTool({
+      name: "command_write",
+      arguments: { name, params: { sceneId: "s", includeThumb: true } }
+    });
+    expect(pending.content).toHaveLength(1);
+    expect(pending.structuredContent).toMatchObject({
+      operation: { status: "approval_pending", approvalId }
+    });
+    const thumbnail = { storedPath: "worlds/w/thumb.webp", persisted: true };
+    send.mockResolvedValueOnce(
+      localSuccessEnvelope({
+        status: "resolved",
+        outcome: "approved",
+        response: localSuccessEnvelope({
+          sceneId: "s",
+          thumbnail: { ...thumbnail, thumb: "data:image/webp;base64,QUJD" }
+        })
+      })
+    );
+    const result = await client.callTool({ name: "approval_await", arguments: { approvalId, waitMs: 0 } });
+    expect(result.structuredContent).toEqual({
+      operation: expect.objectContaining({
+        command: name,
+        status: "succeeded",
+        approval: { approvalId, outcome: "approved" }
+      }),
+      data: { sceneId: "s", thumbnail },
+      delivery: { mode: "inline" }
+    });
+    expect(result.content[1]).toEqual({ type: "image", mimeType: "image/webp", data: "QUJD" });
+  });
   it.each(["2026-07-28", "2025-11-25"] as const)(
     "bounds pending identity and rejects oversized calls before dispatch over %s",
     async (revision) => {
