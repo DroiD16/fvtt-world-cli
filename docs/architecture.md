@@ -137,16 +137,6 @@ The bridge does not poll for a late daemon. When Foundry loaded the world before
 the bridge stops and the module tells the GM to choose *Connect*. A background retry would leave a
 minute of uncertainty and could attach whichever of two open GM browsers retried first.
 
-## Compatibility strategy
-
-The bridge targets Foundry VTT v14. For features added during the release series, the bridge
-checks whether the required API is present and returns `UNSUPPORTED_OPERATION` when it is missing.
-The CLI, daemon and module must share the same release version.
-
-Mocks check contracts and edge cases. Only the [live smoke workflow](../scripts/live-smoke.mjs)
-establishes which operations were exercised against Foundry. See
-[Foundry compatibility](compatibility.md) for runtime requirements.
-
 ## MCP server
 
 `packages/mcp-server` exposes a compact tool catalog over stdio. It imports daemon configuration,

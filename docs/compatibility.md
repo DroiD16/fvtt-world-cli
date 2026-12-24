@@ -8,8 +8,6 @@ World CLI release.
 
 - `macro.approve` and `macro.approve-many` require Foundry 14.371 or later. Earlier builds lack
   the macro approval API.
-- Read a document before editing it. Game systems and modules can change the available fields
-  and region behavior types.
 - Foundry accepts the update keys `-=key` for deletion and `==key` for forced replacement.
   It logs a deprecation warning in the GM browser console for each key. The bridge passes them
   through unchanged.
