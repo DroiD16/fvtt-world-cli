@@ -61,11 +61,10 @@ const sceneCreateSchema = closedObjectSchema(
     journal: nullableStringSchema,
     journalEntryPage: nullableStringSchema,
     environment: freeformObjectSchema,
-    fog: closedObjectSchema({
-      mode: { type: "number" },
-      reset: { type: ["number", "null"] },
-      colors: closedObjectSchema({ explored: nullableStringSchema, unexplored: nullableStringSchema })
-    }),
+    fog: {
+      ...freeformObjectSchema,
+      propertyNames: { pattern: "^(?!(?:==|-=)?overlay(?:\\.|$))" }
+    },
     initial: freeformObjectSchema,
     transition: freeformObjectSchema,
     flags: freeformObjectSchema

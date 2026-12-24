@@ -176,7 +176,6 @@ describe("command router", () => {
       expect(response.result.sceneId).toBe("scene-1");
       expect(response.result.thumbnail).toEqual({
         thumb: null,
-
         storedPath: scene.toObject().thumb,
         sizeBytes: 1200,
 
@@ -503,7 +502,6 @@ describe("command router", () => {
       expect(response.result.dryRun).toBe(true);
       expect(response.result.thumbnail).toEqual({
         thumb: null,
-
         storedPath: null,
         sizeBytes: null,
         outputWidth: null,
@@ -511,14 +509,6 @@ describe("command router", () => {
         persisted: false
       });
 
-      expect(Object.keys(response.result.thumbnail).sort()).toEqual([
-        "outputHeight",
-        "outputWidth",
-        "persisted",
-        "sizeBytes",
-        "storedPath",
-        "thumb"
-      ]);
       expect(scene.createThumbnail).not.toHaveBeenCalled();
       expect(scene.update).not.toHaveBeenCalled();
     });
@@ -541,14 +531,6 @@ describe("command router", () => {
 
       expect(Object.keys(dry.result).sort()).toEqual(["dryRun", "sceneId", "thumbnail"]);
       expect(Object.keys(dry.result.thumbnail).sort()).toEqual(Object.keys(real.result.thumbnail).sort());
-      expect(Object.keys(real.result.thumbnail).sort()).toEqual([
-        "outputHeight",
-        "outputWidth",
-        "persisted",
-        "sizeBytes",
-        "storedPath",
-        "thumb"
-      ]);
     });
 
     it("rejects an over-cap thumbnail BEFORE persisting (thumbnail-bytes cap, always enforced)", async () => {

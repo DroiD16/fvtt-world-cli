@@ -93,7 +93,8 @@ back to the first level. A scene keeps at least one level, so `scene level delet
 refuse to remove the last one.
 
 Set `background.src`, `background.color`, `foreground.src` and `fog.src` on the level. The scene
-controls fog mode and colors.
+controls fog mode and colors. In `fog.colors`, Foundry accepts hex strings, numeric colors and
+RGB arrays such as `[1, 0, 0]`. To clear the reset timestamp, pass `--patch-json '{"fog":{"-=reset":null}}'`.
 
 Deleting a level also deletes its tokens and every placeable that exists only on that level. A dry
 run does not list them. Before deleting, check each token's `level` and the other placeables'

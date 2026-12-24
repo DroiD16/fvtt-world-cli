@@ -170,6 +170,10 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     "update"
   )
     .option("--patch-json <json>", "Extra scene patch fields (e.g. flags) as a JSON object (merged last)")
+    .addHelpText(
+      "after",
+      "\nUse scene level update for a map image, background color or fog image. Scene fog settings control mode and colors."
+    )
     .action(remote(createSceneUpdateParams));
   addSceneFieldOptions(
     addIdempotencyKeyOption(bindProtocolCommand(scene.command("create"), "scene.create")).requiredOption(
@@ -179,6 +183,10 @@ export function registerScene({ program, dependencies }: RegistrationContext) {
     "create"
   )
     .option("--data-json <json>", "Extra scene fields (e.g. flags) as a JSON object (merged last)")
+    .addHelpText(
+      "after",
+      `\nSet maps on levels, e.g. --data-json '{"levels":[{"name":"Ground","background":{"src":"maps/ground.webp"}}]}'.`
+    )
     .action(remote(createSceneCreateParams));
   addSceneFieldOptions(
     addIdempotencyKeyOption(bindProtocolCommand(scene.command("clone"), "scene.clone"))

@@ -1,6 +1,6 @@
 {
   "collection": "scenes",
-  "embedded": {},
+  "embedded": { "levels": "levels" },
   "documents": [
     {
       "_id": "fctlpackscene001",
@@ -15,7 +15,13 @@
       "active": true,
       "navigation": true,
       "navOrder": 7,
-      "backgroundColor": "#101010",
+      "levels": [
+        {
+          "_id": "fctlpacklevel001",
+          "name": "Ground",
+          "background": { "color": "#101010" }
+        }
+      ],
       "flags": {
         "fvtt-world-cli-test-packs": {
           "fixture": "scene"

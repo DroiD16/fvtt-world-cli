@@ -2255,12 +2255,19 @@ describe("protocol contract", () => {
       expectRejected("scene.clone", { sceneId: "s", patch: { [field]: null } }, field);
     }
     expectRejected("scene.snapshot", { sceneId: "s", layers: ["templates"] }, "layers");
-    expectValid("scene.update", {
-      sceneId: "s",
-      patch: { fog: { mode: 0, colors: { explored: "#001122", unexplored: null } } }
-    });
-    for (const key of ["overlay", "-=overlay", "==overlay"]) {
+    for (const key of ["overlay", "-=overlay", "==overlay", "overlay.src", "==overlay.src"]) {
       expectRejected("scene.update", { sceneId: "s", patch: { fog: { [key]: "map.webp" } } }, key);
+    }
+    expectRejected("scene.update", { sceneId: "s", patch: { "fog.overlay": "map.webp" } }, "fog.overlay");
+  });
+
+  it("accepts Foundry fog colors and update operators", () => {
+    for (const fog of [
+      { mode: 0, colors: { explored: "#001122", unexplored: null } },
+      { colors: { explored: 1122867, unexplored: [1, 0, 0] } },
+      { "-=reset": null, "==colors": { explored: 1122867, unexplored: [1, 0, 0] } }
+    ]) {
+      expectValid("scene.update", { sceneId: "s", patch: { fog } });
     }
   });
 
