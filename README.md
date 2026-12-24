@@ -38,6 +38,10 @@ See [Commands](docs/commands.md) for command families and usage examples.
 
 ## Setting up
 
+> [!IMPORTANT]
+> Using Foundry VTT v13? Follow the [v13 installation instructions](#staying-on-foundry-v13) to
+> install the last compatible release.
+
 One step always happens in Foundry itself: install the *World CLI for Foundry VTT* module
 (Foundry VTT v13–v14) by pasting this manifest URL into the *Install Module* dialog, then enable
 the module in the target world.
@@ -127,8 +131,35 @@ You control which browser connects and which commands the agent may run. The mai
 
 ## Foundry compatibility
 
-Supported and verified on Foundry VTT v13 and v14. Some commands are available only on certain
-Foundry versions. See [Compatibility](docs/compatibility.md) for the differences.
+World CLI 2.0.0 brings the full set of core features, including MCP support, to both Foundry VTT
+v13 and v14.
+
+With these features in place, we're retiring support for v13 to simplify the codebase and focus
+future development on newer versions of Foundry.
+
+### Staying on Foundry v13
+
+**2.0.0 is the last release that supports Foundry VTT v13.** Both the CLI and MCP remain available
+in this release.
+
+Paste this manifest URL into Foundry's *Install Module* dialog and enable the module in your world.
+
+```text
+https://github.com/DroiD16/fvtt-world-cli/releases/download/2.0.0/module.json
+```
+
+Install the matching npm package and skill with Node.js 20 or newer.
+
+```bash
+npm install -g fvtt-world-cli@2.0.0
+fvtt-world-cli skill install
+```
+
+Keep both components at 2.0.0 until you upgrade Foundry. Components from different releases cannot
+connect.
+
+See the [2.0.0 documentation](https://github.com/DroiD16/fvtt-world-cli/tree/2.0.0/docs) for setup
+instructions and version-specific behavior.
 
 ## Documentation
 

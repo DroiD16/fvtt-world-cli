@@ -5,6 +5,9 @@ import type { McpConnection } from "./connection.js";
 
 const BRIDGE_GUIDANCE_INFO_MS = 2000;
 
+const PACKAGE_UPDATE =
+  "On Foundry v13, keep the module at 2.0.0 and run npm install -g fvtt-world-cli@2.0.0. On v14, run npm install -g fvtt-world-cli@latest.";
+
 export const USER_GUIDANCE = {
   starting: "The local helper is still starting, so nothing was sent. Retry the request in a moment.",
   unavailable:
@@ -21,12 +24,10 @@ export const USER_GUIDANCE = {
     "Local file access is off. Add --allow-dir followed by a folder path to the mcp serve launch arguments in your app, once per folder, or list the folders under fileSourceDirectories in the fvtt-world-cli configuration file. Then restart the MCP connection.",
   stopped:
     "The local helper was intentionally stopped. Restart the MCP connection in your app when you want to connect again.",
-  mismatch:
-    "The client, local helper, and Foundry module must use the same release. Update the npm package with npm install -g fvtt-world-cli@latest and the Foundry module in Foundry's package manager. Restart the MCP connection in your app, then click Connect in the open Foundry world. A running older client does not update itself.",
+  mismatch: `The client, local helper, and Foundry module must use the same release. ${PACKAGE_UPDATE} Install the matching module in Foundry's package manager. Restart the MCP connection in your app, then click Connect in the open Foundry world. A running older client does not update itself.`,
   moduleOutdated:
     "The local helper refused the Foundry module because the module is from an older release. Update fvtt-world-cli in Foundry's package manager, then reload the Foundry world and click Connect if it does not connect by itself.",
-  helperOutdated:
-    "The local helper refused the Foundry module because the helper is from an older release. Update the npm package with npm install -g fvtt-world-cli@latest and restart the MCP connection in your app, then click Connect in the open Foundry world."
+  helperOutdated: `The local helper refused the Foundry module because the helper is from an older release. ${PACKAGE_UPDATE} Restart the MCP connection in your app, then click Connect in the open Foundry world.`
 } as const;
 
 function guidanceForRefusal(staleComponent: string) {

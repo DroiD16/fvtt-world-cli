@@ -16,9 +16,11 @@ Document APIs through fvtt-world-cli.
 - Use the fvtt-world-cli MCP tools when they are connected and available, with `workflow_guide`
   for the shared workflow.
 - Use the CLI as described here when those MCP tools are absent.
-- Install a missing CLI with `npm install -g fvtt-world-cli` (Node.js 20+) and
-  `fvtt-world-cli skill install`; run them yourself when the user confirms, or ask the user to run
-  them.
+- Check the Foundry version before installing or updating the CLI. On Foundry v13, keep the
+  module at 2.0.0 and run `npm install -g fvtt-world-cli@2.0.0`. On v14, run
+  `npm install -g fvtt-world-cli`. Both require Node.js 20 or newer. Install the skill with
+  `fvtt-world-cli skill install`. Run these commands when the user confirms or ask the user to
+  run them.
 - Suggest connecting the MCP server when CLI work is blocked: no shell, a sandbox closing the
   loopback connection to the daemon, or approval prompts on every command. The server runs as
   `fvtt-world-cli mcp serve` over stdio with the entry

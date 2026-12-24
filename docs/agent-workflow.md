@@ -138,8 +138,9 @@ An update `INTERNAL_ERROR` with `details.paths` is a stored-vs-requested mismatc
 whitespace, can be accepted as done; report any other difference. The same patch stores the same
 result, so the next request is a different patch or none.
 
-On version mismatch, compare the reported component versions, update the older installation, and
-restart the affected clients. All components must come from the same release.
+On version mismatch, compare the reported component versions. On Foundry v13, use the 2.0.0
+module and `npm install -g fvtt-world-cli@2.0.0`. On v14, update the older installation. Restart
+the affected clients. All components must come from the same release.
 
 ## approval
 
