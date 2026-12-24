@@ -1,41 +1,44 @@
 /**
- * @param {any} message
- * @returns {any}
- */
-function readRollTableFlag(message) {
-  if (typeof message?.getFlag === "function") {
-    return message.getFlag("core", "RollTable") ?? null;
-  }
-  return message?.flags?.core?.RollTable ?? null;
-}
-
-/**
  * @typedef {object} ChatCapture
  * @property {boolean} available
  * @property {() => string[]} stop
  */
 
 /**
- * @param {string} tableId
+ * @param {any} message
+ * @param {string} scope
+ * @param {string} key
+ * @returns {any}
+ */
+function readFlag(message, scope, key) {
+  if (typeof message?.getFlag === "function") {
+    return message.getFlag(scope, key) ?? null;
+  }
+  return message?.flags?.[scope]?.[key] ?? null;
+}
+
+/** @returns {(createdByUserId?: string) => boolean} */
+function currentUserFilter() {
+  const userId = globalThis.game?.user?.id ?? null;
+  return (createdByUserId) => !userId || !createdByUserId || createdByUserId === userId;
+}
+
+/**
+ * @param {(message: any, createdByUserId?: string) => boolean} matches
  * @returns {ChatCapture}
  */
-export function startRollTableChatCapture(tableId) {
+function startChatCapture(matches) {
   const hooks = globalThis.Hooks;
   if (!hooks || typeof hooks.on !== "function" || typeof hooks.off !== "function") {
     return { available: false, stop: () => [] };
   }
 
-  /** @type {string[]} */
-  const ids = [];
-  const userId = globalThis.game?.user?.id ?? null;
-
+  /** @type {Set<string>} */
+  const ids = new Set();
   const handler = (message, _options, createdByUserId) => {
-    if (userId && createdByUserId && createdByUserId !== userId) return;
-    if (readRollTableFlag(message) !== tableId) return;
+    if (!matches(message, createdByUserId)) return;
     const id = message?.id ?? message?._id ?? null;
-    if (typeof id === "string" && id !== "" && !ids.includes(id)) {
-      ids.push(id);
-    }
+    if (typeof id === "string" && id !== "") ids.add(id);
   };
 
   hooks.on("createChatMessage", handler);
@@ -50,6 +53,17 @@ export function startRollTableChatCapture(tableId) {
       return [...ids];
     }
   };
+}
+
+/**
+ * @param {string} tableId
+ * @returns {ChatCapture}
+ */
+export function startRollTableChatCapture(tableId) {
+  const isOwn = currentUserFilter();
+  return startChatCapture(
+    (message, createdByUserId) => isOwn(createdByUserId) && readFlag(message, "core", "RollTable") === tableId
+  );
 }
 
 export const BRIDGE_FLAG_SCOPE = "fvtt-world-cli";
@@ -66,35 +80,9 @@ export function newBridgeCorrelationId() {
  * @returns {ChatCapture}
  */
 export function startCombatInitiativeChatCapture(correlationId) {
-  const hooks = globalThis.Hooks;
-  if (!hooks || typeof hooks.on !== "function" || typeof hooks.off !== "function") {
-    return { available: false, stop: () => [] };
-  }
-
-  /** @type {string[]} */
-  const ids = [];
-  const handler = (message) => {
-    const flag =
-      typeof message?.getFlag === "function"
-        ? (message.getFlag(BRIDGE_FLAG_SCOPE, "correlationId") ?? null)
-        : (message?.flags?.[BRIDGE_FLAG_SCOPE]?.correlationId ?? null);
-    if (flag !== correlationId) return;
-    const id = message?.id ?? message?._id ?? null;
-    if (typeof id === "string" && id !== "" && !ids.includes(id)) ids.push(id);
-  };
-
-  hooks.on("createChatMessage", handler);
-  let stopped = false;
-  return {
-    available: true,
-    stop() {
-      if (!stopped) {
-        stopped = true;
-        hooks.off("createChatMessage", handler);
-      }
-      return [...ids];
-    }
-  };
+  return startChatCapture(
+    (message) => readFlag(message, BRIDGE_FLAG_SCOPE, "correlationId") === correlationId
+  );
 }
 
 /**
@@ -103,33 +91,8 @@ export function startCombatInitiativeChatCapture(correlationId) {
  * @returns {ChatCapture}
  */
 export function startAuthoredChatCapture() {
-  const hooks = globalThis.Hooks;
-  if (!hooks || typeof hooks.on !== "function" || typeof hooks.off !== "function") {
-    return { available: false, stop: () => [] };
-  }
-
-  /** @type {string[]} */
-  const ids = [];
-  const userId = globalThis.game?.user?.id ?? null;
-
-  const handler = (/** @type {any} */ message, /** @type {any} */ _options, createdByUserId) => {
-    if (userId && createdByUserId && createdByUserId !== userId) return;
-    const id = message?.id ?? message?._id ?? null;
-    if (typeof id === "string" && id !== "" && !ids.includes(id)) ids.push(id);
-  };
-
-  hooks.on("createChatMessage", handler);
-  let stopped = false;
-  return {
-    available: true,
-    stop() {
-      if (!stopped) {
-        stopped = true;
-        hooks.off("createChatMessage", handler);
-      }
-      return [...ids];
-    }
-  };
+  const isOwn = currentUserFilter();
+  return startChatCapture((_message, createdByUserId) => isOwn(createdByUserId));
 }
 
 /**
